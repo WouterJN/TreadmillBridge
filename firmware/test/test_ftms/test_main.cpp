@@ -1,0 +1,102 @@
+// Run on the laptop: pio test -e native
+#include <string.h>
+#include <unity.h>
+
+#include "ftms.h"
+
+using namespace ftms;
+
+void setUp() {}
+void tearDown() {}
+
+void test_speed_only() {
+  // flags 0x0000 -> speed present; 0x0320 = 800 -> 8.00 km/h
+  const uint8_t d[] = {0x00, 0x00, 0x20, 0x03};
+  TreadmillData t;
+  TEST_ASSERT_TRUE(parseTreadmillData(d, sizeof(d), t));
+  TEST_ASSERT_TRUE(t.hasSpeed);
+  TEST_ASSERT_EQUAL_FLOAT(8.0f, t.speedKmh);
+  TEST_ASSERT_FALSE(t.hasDistance);
+}
+
+void test_more_data_bit_means_no_speed() {
+  // flags bit0 set (more data) + bit10 elapsed time
+  const uint8_t d[] = {0x01, 0x04, 0x2C, 0x01};
+  TreadmillData t;
+  TEST_ASSERT_TRUE(parseTreadmillData(d, sizeof(d), t));
+  TEST_ASSERT_FALSE(t.hasSpeed);
+  TEST_ASSERT_TRUE(t.hasElapsed);
+  TEST_ASSERT_EQUAL_UINT16(300, t.elapsedS);
+}
+
+void test_typical_treadmill_packet() {
+  // flags: distance(2) incline(3) energy(7) HR(8) elapsed(10) = 0x058C
+  const uint8_t d[] = {
+      0x8C, 0x05,              // flags
+      0x20, 0x03,              // speed 8.00 km/h
+      0xE8, 0x03, 0x00,        // distance 1000 m
+      0x14, 0x00, 0xF6, 0xFF,  // incline 2.0 %, ramp -1.0 deg
+      0x2D, 0x00,              // 45 kcal total
+      0x58, 0x02,              // 600 kcal/h
+      0x0A,                    // 10 kcal/min
+      0x78,                    // HR 120
+      0x08, 0x07,              // elapsed 1800 s
+  };
+  TreadmillData t;
+  TEST_ASSERT_TRUE(parseTreadmillData(d, sizeof(d), t));
+  TEST_ASSERT_EQUAL_FLOAT(8.0f, t.speedKmh);
+  TEST_ASSERT_EQUAL_UINT32(1000, t.distanceM);
+  TEST_ASSERT_EQUAL_FLOAT(2.0f, t.inclinePct);
+  TEST_ASSERT_EQUAL_FLOAT(-1.0f, t.rampDeg);
+  TEST_ASSERT_EQUAL_UINT16(45, t.kcalTotal);
+  TEST_ASSERT_EQUAL_UINT16(600, t.kcalPerHour);
+  TEST_ASSERT_EQUAL_UINT8(10, t.kcalPerMin);
+  TEST_ASSERT_EQUAL_UINT8(120, t.heartRate);
+  TEST_ASSERT_EQUAL_UINT16(1800, t.elapsedS);
+
+  char s[160];
+  formatTreadmillData(t, s, sizeof(s));
+  TEST_ASSERT_NOT_NULL(strstr(s, "8.00 km/h"));
+  TEST_ASSERT_NOT_NULL(strstr(s, "HR 120"));
+}
+
+void test_truncated_packet_rejected() {
+  const uint8_t d[] = {0x04, 0x00, 0x20, 0x03, 0xE8};  // says distance, too short
+  TreadmillData t;
+  TEST_ASSERT_FALSE(parseTreadmillData(d, sizeof(d), t));
+}
+
+void test_ranges_and_features() {
+  const uint8_t speed[] = {0x64, 0x00, 0x40, 0x06, 0x0A, 0x00};  // 1.00 .. 16.00 step 0.10
+  float lo, hi, step;
+  TEST_ASSERT_TRUE(parseSpeedRange(speed, sizeof(speed), lo, hi, step));
+  TEST_ASSERT_EQUAL_FLOAT(1.0f, lo);
+  TEST_ASSERT_EQUAL_FLOAT(16.0f, hi);
+  TEST_ASSERT_EQUAL_FLOAT(0.1f, step);
+
+  const uint8_t incl[] = {0x00, 0x00, 0x96, 0x00, 0x0A, 0x00};  // 0 .. 15.0 % step 1.0
+  TEST_ASSERT_TRUE(parseInclineRange(incl, sizeof(incl), lo, hi, step));
+  TEST_ASSERT_EQUAL_FLOAT(15.0f, hi);
+
+  const uint8_t feat[] = {0x0C, 0x14, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00};
+  Features f;
+  TEST_ASSERT_TRUE(parseFeatures(feat, sizeof(feat), f));
+  TEST_ASSERT_TRUE(f.canSetSpeed());
+  TEST_ASSERT_TRUE(f.canSetIncline());
+}
+
+void test_status_names() {
+  TEST_ASSERT_EQUAL_STRING("stopped by safety key", machineStatusName(0x03));
+  TEST_ASSERT_EQUAL_STRING("manual mode", trainingStatusName(0x0D));
+}
+
+int main(int, char**) {
+  UNITY_BEGIN();
+  RUN_TEST(test_speed_only);
+  RUN_TEST(test_more_data_bit_means_no_speed);
+  RUN_TEST(test_typical_treadmill_packet);
+  RUN_TEST(test_truncated_packet_rejected);
+  RUN_TEST(test_ranges_and_features);
+  RUN_TEST(test_status_names);
+  return UNITY_END();
+}

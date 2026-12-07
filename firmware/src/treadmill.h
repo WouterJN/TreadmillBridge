@@ -1,0 +1,39 @@
+#pragma once
+#include <Arduino.h>
+
+#include "fitshow.h"
+#include "ftms.h"
+
+// BLE client side: find the treadmill, connect, and test both protocols:
+// - FitShow (proprietary, FFF0): ask for info and poll status every second
+// - FTMS (standard, 0x1826): read capabilities, subscribe to data + status
+// Belt control is only reachable through control.cpp (test mode with safety limits).
+
+void treadmillSetup();
+void treadmillLoop();
+
+// Frames and sends a payload (e.g. {0x50, 0x02}). Only read-only commands
+// are accepted. Returns false if not connected or refused.
+bool treadmillSendPayload(const uint8_t* payload, size_t len, String& error);
+
+String treadmillStateText();   // "scanning", "connected to FS-xxxx (aa:bb..)"
+String treadmillServices();    // GATT dump made at connect time
+bool treadmillLastStatus(fitshow::Status& out, uint32_t& ageMs);
+bool treadmillLastFtms(ftms::TreadmillData& out, uint32_t& ageMs);  // standard FTMS data
+
+// ---- Low-level control. ONLY for control.cpp, which enforces the safety limits. ----
+bool treadmillConnected();
+bool treadmillHasFitshow();
+bool treadmillHasFtmsControl();
+bool treadmillFitshowControl(const uint8_t* payload, size_t len);  // no read-only check
+bool treadmillFtmsControl(const uint8_t* data, size_t len);        // writes the FTMS control point
+bool treadmillFtmsLastResponse(uint8_t& op, uint8_t& result, uint32_t& ageMs);
+
+// ---- Setup helpers ----
+String treadmillCandidatesJson();                          // FitShow/FTMS devices seen while scanning
+bool treadmillRange(float& maxSpeedKmh, int& maxIncline);
+bool treadmillFtmsStatus(String& machine, String& training);  // last FTMS status events  // the treadmill's own maximums (FTMS), if known
+
+// ---- Relay: raw writes from the FitShow app (relay.cpp), unchanged ----
+bool treadmillRelayWriteFitshow(const uint8_t* data, size_t len);
+bool treadmillRelayWriteFtmsCp(const uint8_t* data, size_t len);

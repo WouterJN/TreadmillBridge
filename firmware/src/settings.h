@@ -1,0 +1,46 @@
+#pragma once
+#include <Arduino.h>
+
+// Runtime settings, editable on the web page (Settings tab) and stored in flash (NVS namespace "tb").
+// Defaults come from include/config.h / secrets.h. "Reset to defaults" erases the stored values.
+struct Settings {
+  // Bluetooth
+  String bridgeName;      // advertised to the FitShow app (max 29 chars)        [restart]
+  bool relayEnabled;      // pose as the treadmill for the FitShow app            [restart]
+  String treadmillAddr;   // lock onto this treadmill ("" = first FitShow/FTMS)   [restart]
+  // Control
+  bool requireArm;        // START needs "Arm" first (user may turn this off)
+  float maxSpeed;         // km/h, 1..18
+  int maxIncline;         // 0..15
+  int maxRunMin;          // 0 = no limit
+  int heartbeatS;         // belt stops when the controller is silent this long (5..120)
+  float startSpeed;       // km/h used when Start is pressed without a target
+  String speedPresets;    // "2,3,4,5,6,8,10,12"
+  String inclinePresets;  // "0,2,4,6,8,10,15"
+  // Home Assistant (MQTT)                                                       [restart]
+  String mqttHost;        // "" = MQTT off
+  int mqttPort;
+  String mqttUser;
+  String mqttPass;
+  // Wi-Fi ("" = use the network stored in the ESP32 by an earlier firmware)       [restart]
+  String wifiSsid;
+  String wifiPass;
+  bool hrEnabled;         // heart-rate strap on/off (default off)
+  String hrAddr;          // heart-rate strap address ("" = off)
+  // Clock (for the workout history)
+  String timezone;        // POSIX TZ, default Europe/Amsterdam
+  // Web / OTA
+  String adminPass;       // web login "admin" + Wi-Fi firmware upload           [restart for OTA]
+};
+
+extern Settings cfg;
+
+void settingsLoad();
+// Applies the given key=value pairs (only known keys; values validated and clamped). Returns false and sets
+// error on invalid input. restartNeeded is set when a [restart] setting changed.
+bool settingsUpdate(const std::function<bool(const char* key, String& value)>& get, bool& restartNeeded, String& error);
+void settingsReset();
+void settingsSetRequireArm(bool on);
+void settingsSetWifi(const String& ssid, const String& pass);  // from the setup page
+void settingsSetAdminPassword(const String& pass);           // first start  // from Home Assistant (switch "Arming required")
+String settingsJson();  // passwords are never returned, only whether they are set

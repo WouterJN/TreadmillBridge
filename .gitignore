@@ -1,0 +1,7 @@
+# Your own passwords
+firmware/include/secrets.h
+# Build output / editor
+firmware/.pio/
+firmware/.vscode/
+*.bak
+.DS_Store
