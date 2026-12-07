@@ -217,8 +217,10 @@ table.hist{width:100%;border-collapse:collapse;font-size:13px}table.hist th,tabl
   <label for="s-incline_presets">Incline presets</label><input id="s-incline_presets" type="text"><div class="h">Comma-separated, e.g. 0,2,4,6</div>
  </div></div>
  <div class="card"><h2>Bluetooth</h2><div class="f">
-  <label for="s-bridge_name">Name in FitShow app</label><input id="s-bridge_name" type="text" maxlength="29">
-  <label for="s-relay_enabled">FitShow app relay</label><select id="s-relay_enabled"><option value="1">on</option><option value="0">off</option></select>
+  <label for="s-bridge_name">Name in apps</label><input id="s-bridge_name" type="text" maxlength="29">
+  <label for="s-relay_enabled">App relay</label><select id="s-relay_enabled"><option value="1">on</option><option value="0">off</option></select>
+  <label for="s-ftms_mode">FTMS for apps</label><select id="s-ftms_mode"><option value="auto">auto</option><option value="translate">always translate from FitShow</option></select>
+  <div class="h">For Zwift, Kinomap, QZ and other FTMS apps. Auto: the treadmill's own FTMS, or translated from FitShow if it has none. "Always translate" helps when a treadmill's own FTMS is limited.</div>
   <label for="s-treadmill_address">Treadmill address</label><input id="s-treadmill_address" type="text" placeholder="empty = first FitShow/FTMS treadmill">
   <label></label><div><button id="b-findtm" type="button">Show treadmills found</button><div id="tmlist" class="chips" style="margin-top:6px"></div></div>
   <div class="h">Changes here need a restart.</div>
@@ -380,7 +382,7 @@ async function restart(){if(!confirm('Restart the bridge? The page reconnects by
  toast(r.ok?'Restarting…':r.error)}
 $('b-restart').onclick=restart;$('b-restart2').onclick=restart;
 // settings
-const SK=['require_arm','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','treadmill_address','hr_enabled','hr_address','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid'];
+const SK=['require_arm','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid'];
 async function loadSettings(force){if(loadSettings.done&&!force)return;try{const j=await (await fetch('/api/settings',{cache:'no-store'})).json();
  SK.forEach(k=>{const e=$('s-'+k);if(e)e.value=(k==='relay_enabled'||k==='require_arm'||k==='hr_enabled')?(j[k]?'1':'0'):j[k]});
  $('s-mqtt_password').placeholder=j.mqtt_password_set?'unchanged (set)':'not set';

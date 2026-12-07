@@ -6,7 +6,8 @@
 struct Settings {
   // Bluetooth
   String bridgeName;      // advertised to the FitShow app (max 29 chars)        [restart]
-  bool relayEnabled;      // pose as the treadmill for the FitShow app            [restart]
+  bool relayEnabled;
+  uint8_t ftmsMode;       // FTMS for apps: 0 = auto (treadmill's own if it has one, else translated), 1 = always translate      // pose as the treadmill for the FitShow app            [restart]
   String treadmillAddr;   // lock onto this treadmill ("" = first FitShow/FTMS)   [restart]
   // Control
   bool requireArm;        // START needs "Arm" first (user may turn this off)

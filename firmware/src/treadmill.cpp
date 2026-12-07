@@ -529,7 +529,7 @@ void treadmillLoop() {
 
     case State::Connected:
       drainRx();
-      if (gWriteChr && !relayAppConnected()) {  // while the app is connected it polls; we only listen
+      if (gWriteChr && !relayFitshowAppActive()) {  // while the FitShow app talks to it, the app polls; we only listen
         if (gInfoSent < sizeof(kInfoRequests) / sizeof(kInfoRequests[0])) {
           if (now - gLastTx > 300) sendFrame(kInfoRequests[gInfoSent++], 2);
         } else if (now - gLastTx > 1000) {
@@ -607,6 +607,7 @@ bool treadmillLastFtms(ftms::TreadmillData& out, uint32_t& ageMs) {
 bool treadmillConnected() { return gState == State::Connected && gClient && gClient->isConnected(); }
 bool treadmillHasFitshow() { return treadmillConnected() && gWriteChr; }
 bool treadmillHasFtmsControl() { return treadmillConnected() && gFtmsCp; }
+bool treadmillHasFtms() { return treadmillConnected() && gHasFtms; }
 
 bool treadmillFitshowControl(const uint8_t* payload, size_t len) {
   if (!treadmillHasFitshow()) return false;

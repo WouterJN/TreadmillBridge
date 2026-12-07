@@ -17,4 +17,6 @@ void relayTreadmillReady(bool ready);                                     // sta
 void relayFromTreadmill(uint8_t src, const uint8_t* data, size_t len);    // notifications → app (src = treadmill Source)
 
 bool relayAppConnected();
+bool relayFitshowAppActive();  // an app is using the FitShow service (wrote to FFF2 in the last 5 s)
+bool relayFtmsTranslated();    // FTMS for apps is made by the bridge from FitShow data
 String relayStateText();

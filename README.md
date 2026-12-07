@@ -1,34 +1,45 @@
 # Treadmill Bridge
 
-**An ESP32 that connects your Bluetooth treadmill to Home Assistant — while you keep using the FitShow app.**
+**An ESP32 that connects any Bluetooth treadmill to Home Assistant — and lets your training apps keep working.**
 
-Most treadmills accept only one Bluetooth connection at a time: either the app or your smart home, never both.
-Treadmill Bridge sits in the middle. It connects to the treadmill, re-advertises it for the FitShow app, and
-reports everything to Home Assistant over MQTT. It also has its own web dashboard, keeps lifetime statistics
-and can add a heart-rate strap.
+Works with **FTMS treadmills** (the standard Bluetooth *Fitness Machine Service* used by most modern treadmills)
+and with treadmills that use the **FitShow** protocol. Most treadmills accept only one Bluetooth connection at a
+time: either your training app or your smart home, never both. Treadmill Bridge sits in the middle: it connects
+to the treadmill, shows up as a treadmill for your app (Zwift, Kinomap, QZ, FitShow, …) and reports everything to
+Home Assistant over MQTT. It also has its own web dashboard, keeps lifetime statistics and can add a heart-rate
+strap.
 
 ![Workout dashboard](docs/screenshots/workout.png)
 
 ```
- Treadmill  ◄── BLE ──►  ESP32 Treadmill Bridge  ◄── BLE ──►  FitShow app
- (FitShow / FTMS)              │
+                                                       ┌─►  FTMS apps (Zwift, Kinomap, QZ, …)
+ Treadmill  ◄── BLE ──►  ESP32 Treadmill Bridge  ◄─BLE─┤
+ (FTMS and/or FitShow)         │                       └─►  FitShow app
                                ├── MQTT ──►  Home Assistant (auto-discovery)
                                ├── Wi-Fi ─►  Web dashboard
                                └── BLE ◄──  Heart-rate strap (optional)
 ```
 
+## Supported treadmills
+
+| Your treadmill speaks | What the bridge does |
+|---|---|
+| **FTMS** (Bluetooth Fitness Machine Service, `0x1826`) | Reads and controls it over FTMS, and passes FTMS through 1:1 to your app |
+| **FitShow** (service `FFF0`) | Reads and controls it over FitShow, **and translates it to FTMS**, so FTMS-only apps such as Zwift and Kinomap work with it too |
+| **Both** | Uses both; you choose whether apps get the treadmill's own FTMS or the translated version |
+
 ## Features
 
-- **Works with FitShow and FTMS treadmills** — the FitShow protocol (service `FFF0`) and the standard
-  Bluetooth Fitness Machine Service (`0x1826`).
-- **FitShow app relay** — the bridge appears in the app as "*&lt;name&gt; Bridge*" and passes data and commands
-  through 1:1, so the app keeps working as before.
+- **FTMS for every app** — the bridge appears as a standard FTMS treadmill named "*&lt;name&gt; Bridge*", with
+  speed, distance, incline, calories, heart rate and time, and accepts start, stop, pause, target speed and
+  target incline from the app. Treadmills without FTMS get it translated from FitShow.
+- **FitShow app** — the FitShow service is passed through 1:1 as well, so the FitShow app keeps working.
 - **Home Assistant** via MQTT auto-discovery: speed, incline, distance, time, calories, steps, pace, heart rate,
   treadmill state and faults — plus control (start, stop, pause, target speed and incline).
 - **Web dashboard** — live workout view with big speed read-out, controls, speed/incline/heart-rate graph, log
   and settings. Works on a phone, tablet or desktop.
 - **Lifetime statistics** — total km, calories, time, steps and workouts, kept in the ESP32's flash. Every workout
-  counts, whether started from the bridge, Home Assistant, the app or the console.
+  counts, whether started from the bridge, Home Assistant, an app or the console.
 - **Workout history** — last 50 workouts with date and time, downloadable as CSV.
 - **Heart-rate strap** (optional) — any strap or watch with standard Bluetooth heart rate.
 - **Extra sensors appear automatically** when your treadmill reports them: average speed, elevation gain,
@@ -54,13 +65,20 @@ and can add a heart-rate strap.
 ## What you need
 
 - An ESP32 board with Bluetooth LE (classic ESP32 DevKit, ESP32-PICO, …), powered by USB.
-- A treadmill that speaks FitShow or FTMS over Bluetooth (most treadmills that work with the FitShow app).
+- A Bluetooth treadmill that speaks **FTMS** (most treadmills that work with Zwift, Kinomap or similar apps) or
+  **FitShow** (treadmills that work with the FitShow app).
 - [PlatformIO](https://platformio.org/) to build and flash.
 - Optional: Home Assistant with an MQTT broker (e.g. the Mosquitto app).
 
 ## Getting started
 
-### 1. Build and flash
+### 1. Flash the firmware
+
+**Easiest:** download `treadmill-bridge-full.bin` from the [latest release](../../releases/latest) and write it
+to the ESP32 at address `0x0` with the [ESP web flasher](https://espressif.github.io/esptool-js/) (Chrome or Edge,
+USB cable) or with `esptool.py write_flash 0x0 treadmill-bridge-full.bin`.
+
+**Or build it yourself** with PlatformIO:
 
 ```bash
 git clone <this repository>
@@ -101,11 +119,17 @@ A **Treadmill Bridge** device appears in Home Assistant with all entities, among
 The lifetime counters are `total_increasing` sensors, so Home Assistant can show them per day, week or month in
 a statistics graph, or you can add **utility meter** helpers such as "km today" and "km this week".
 
-### 5. FitShow app
+### 5. Apps
 
-Open the FitShow app and connect to **"&lt;treadmill&gt; Bridge"** instead of the treadmill itself.
-Everything works as before; Home Assistant can still read along, and adjust speed and incline during an app
-workout.
+In your training app, connect to **"&lt;treadmill&gt; Bridge"** instead of the treadmill itself:
+
+- **FTMS apps** (Zwift, Kinomap, QZ, and others that support Bluetooth treadmills): pick the bridge as your
+  treadmill. Speed, distance and incline come in live; apps that control the treadmill can set speed and incline.
+- **FitShow app**: everything works as before.
+
+Home Assistant keeps reading along, and can adjust speed and incline during an app workout.
+Under **Settings → Bluetooth → FTMS for apps** you choose whether apps get the treadmill's own FTMS ("auto") or
+FTMS translated from FitShow ("always translate", useful when a treadmill's own FTMS is limited).
 
 ### Updates
 
@@ -115,7 +139,8 @@ After the first USB flash, update over Wi-Fi:
 OTA_PASSWORD='your admin password' pio run -e esp32dev-ota -t upload --upload-port <bridge-ip>
 ```
 
-or upload `.pio/build/esp32dev/firmware.bin` at `http://<bridge-ip>/update`.
+or upload `treadmill-bridge-ota.bin` from the release (or your own `.pio/build/esp32dev/firmware.bin`) at
+`http://<bridge-ip>/update`.
 
 ## Settings
 
@@ -123,7 +148,8 @@ All settings live in the browser (**Settings** tab) and are stored on the ESP32:
 
 - **Control** — arming on/off, maximum speed and incline (never above what the treadmill reports itself),
   maximum run time, start speed, auto-stop delay, speed and incline presets.
-- **Bluetooth** — name shown in the FitShow app, relay on/off, fixed treadmill address.
+- **Bluetooth** — name shown in apps, app relay on/off, FTMS for apps (auto / always translate), fixed treadmill
+  address.
 - **Heart-rate strap** — on/off and strap picker.
 - **Clock** — time zone for the workout history (time comes from your router or `pool.ntp.org`).
 - **Home Assistant (MQTT)**, **Wi-Fi** and **web login**.
@@ -134,7 +160,7 @@ You are controlling a moving belt from a distance. Please:
 
 - Keep the treadmill's **safety key** attached and within reach. The console's stop button and the safety key
   always work, independent of the bridge.
-- **STOP** works from the web page (also with space or Esc), Home Assistant and the app, without a password.
+- **STOP** works from the web page (also with space or Esc), Home Assistant and apps, without a password.
 - When the belt was started from the bridge, it stops by itself when the controlling page or Home Assistant is
   silent for the auto-stop delay (default 20 s).
 - Only start the belt remotely when someone is standing on or next to the treadmill.
@@ -153,15 +179,15 @@ pio run -e esp32dev          # build
 pio test -e native           # protocol unit tests on your computer
 ```
 
-The code is split into small modules in `firmware/src/`: `treadmill` (BLE client), `relay` (BLE server for the
-app), `control` (belt control and safety), `mqtt` (Home Assistant), `network` (Wi-Fi, web server, API),
+The code is split into small modules in `firmware/src/`: `treadmill` (BLE client), `relay` (BLE server for apps,
+including the FitShow → FTMS translation), `control` (belt control and safety), `mqtt` (Home Assistant), `network` (Wi-Fi, web server, API),
 `webui.h` (dashboard), `stats` (counters and history), `hr` (heart-rate strap), `settings` and `health`.
 The FitShow and FTMS parsers are in `firmware/lib/`.
 
 ## Disclaimer
 
-This is an independent hobby project. It is not affiliated with or endorsed by FitShow or any treadmill
-manufacturer. Use it at your own risk.
+This is an independent hobby project. It is not affiliated with or endorsed by FitShow, Zwift, Kinomap or any
+treadmill manufacturer. Use it at your own risk.
 
 ## License
 

@@ -50,6 +50,7 @@ void settingsLoad() {
   prefs.begin("tb", true);
   cfg.bridgeName = prefs.getString("name", BRIDGE_NAME);
   cfg.relayEnabled = prefs.getBool("relay", RELAY_ENABLED);
+  cfg.ftmsMode = prefs.getUChar("ftmsmode", 0);
   cfg.treadmillAddr = prefs.getString("addr", TREADMILL_ADDRESS);
   cfg.requireArm = prefs.getBool("reqarm", true);
   cfg.maxSpeed = prefs.getFloat("maxspd", TEST_MAX_SPEED_KMH);
@@ -105,6 +106,7 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   float f;
   if (!str("bridge_name", n.bridgeName, 29, true, false)) return false;
   if (get("hr_enabled", v)) n.hrEnabled = v == "1" || v == "true" || v == "on";
+  if (get("ftms_mode", v)) { uint8_t m = v == "translate" || v == "1" ? 1 : 0; restart |= m != n.ftmsMode; n.ftmsMode = m; }
   if (get("relay_enabled", v)) { bool b = v == "1" || v == "true" || v == "on"; restart |= b != n.relayEnabled; n.relayEnabled = b; }
   if (!str("treadmill_address", n.treadmillAddr, 17, true, true)) return false;
   n.treadmillAddr.toLowerCase();
@@ -138,6 +140,7 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   prefs.begin("tb", false);
   prefs.putString("name", n.bridgeName);
   prefs.putBool("relay", n.relayEnabled);
+  prefs.putUChar("ftmsmode", n.ftmsMode);
   prefs.putString("addr", n.treadmillAddr);
   prefs.putBool("reqarm", n.requireArm);
   prefs.putFloat("maxspd", n.maxSpeed);
@@ -195,6 +198,7 @@ String settingsJson() {
   String j = "{";
   j += "\"bridge_name\":" + jsonStr(cfg.bridgeName);
   j += ",\"relay_enabled\":" + String(cfg.relayEnabled ? "true" : "false");
+  j += ",\"ftms_mode\":\"" + String(cfg.ftmsMode ? "translate" : "auto") + "\"";
   j += ",\"treadmill_address\":" + jsonStr(cfg.treadmillAddr);
   j += ",\"require_arm\":" + String(cfg.requireArm ? "true" : "false");
   j += ",\"max_speed\":" + String(cfg.maxSpeed, 1);
