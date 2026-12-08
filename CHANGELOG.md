@@ -3,7 +3,7 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
-## [Unreleased]
+## [0.16.0] - 2026-12-08
 
 ### New
 - **Treadmill report** (Bridge tab): one click collects what the bridge sees over Bluetooth (nearby devices, the
