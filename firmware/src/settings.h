@@ -10,7 +10,7 @@ struct Settings {
   uint8_t ftmsMode;       // FTMS for apps: 0 = auto (treadmill's own if it has one, else translated), 1 = always translate      // pose as the treadmill for the FitShow app            [restart]
   String treadmillAddr;   // lock onto this treadmill ("" = first FitShow/FTMS)   [restart]
   // Control
-  bool requireArm;        // START needs "Arm" first (user may turn this off)
+  bool requireArm;        // START needs "Arm" first (off by default)
   float maxSpeed;         // km/h, 1..18
   int maxIncline;         // 0..15
   int maxRunMin;          // 0 = no limit
@@ -34,6 +34,7 @@ struct Settings {
   int maintDays;
   // Firmware updates: check GitHub (UPDATE_REPO) once a day for a newer release
   bool updateCheck;
+  bool updateBeta;  // also offer pre-releases (beta channel)
   // Clock (for the workout history)
   String timezone;        // POSIX TZ, default Europe/Amsterdam
   // Web / OTA

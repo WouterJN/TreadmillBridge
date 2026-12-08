@@ -13,7 +13,9 @@
 #include "relay.h"
 #include "settings.h"
 #include "stats.h"
+#include "release_pick.h"
 #include "update_ca.h"
+#include "version.h"
 
 #ifndef FW_VERSION
 #define FW_VERSION "dev"
@@ -28,20 +30,11 @@ uint32_t gChecked = 0;
 uint32_t gRestartAt = 0;  // millis: restart into update mode (after the web reply went out)
 Job gPending = JOB_NONE;
 
-// "v0.13.2" / "0.13.2" -> comparable number
-uint32_t versionNum(const String& v) {
-  int a = 0, b = 0, c = 0;
-  sscanf(v.c_str() + (v.startsWith("v") ? 1 : 0), "%d.%d.%d", &a, &b, &c);
-  return (uint32_t)a * 1000000 + b * 1000 + c;
-}
-
-String field(const String& j, const char* key, int from = 0) {
-  String k = String("\"") + key + "\":\"";
-  int p = j.indexOf(k, from);
-  if (p < 0) return "";
-  p += k.length();
-  int e = j.indexOf('"', p);
-  return e > p ? j.substring(p, e) : "";
+// v is newer than the running firmware (and allowed by the channel: pre-releases only with the beta setting)
+bool isNewer(const String& v) {
+  if (!v.length()) return false;
+  if (!cfg.updateBeta && bridge::versionIsPrerelease(v.c_str())) return false;
+  return bridge::versionCompare(v.c_str(), FW_VERSION) > 0;
 }
 
 void save() {
@@ -79,9 +72,19 @@ bool doCheck() {
   HTTPClient http;
   http.setUserAgent("TreadmillBridge/" FW_VERSION);
   http.setTimeout(15000);
-  if (!http.begin(tls, "https://api.github.com/repos/" UPDATE_REPO "/releases/latest")) { setState("check failed: no connection"); return false; }
+  // The list (not /releases/latest) so the beta channel can see pre-releases too. Plenty of memory here:
+  // update mode runs without Bluetooth.
+  if (!http.begin(tls, "https://api.github.com/repos/" UPDATE_REPO "/releases?per_page=10")) { setState("check failed: no connection"); return false; }
   http.addHeader("Accept", "application/vnd.github+json");
   int code = http.GET();
+  if (code < 0) {  // connection error right after Wi-Fi came up: try once more
+    logf("UPDATE: %s, retrying", HTTPClient::errorToString(code).c_str());
+    http.end();
+    delay(3000);
+    if (!http.begin(tls, "https://api.github.com/repos/" UPDATE_REPO "/releases?per_page=10")) { setState("check failed: no connection"); return false; }
+    http.addHeader("Accept", "application/vnd.github+json");
+    code = http.GET();
+  }
   if (code != 200) {
     String e = code < 0 ? HTTPClient::errorToString(code) + " (" + tlsError(tls) + ")" : "HTTP " + String(code);
     setState("check failed: " + e);
@@ -91,18 +94,16 @@ bool doCheck() {
   }
   String j = http.getString();
   http.end();
-  String tag = field(j, "tag_name");
-  if (!tag.length()) { setState("check failed: no release found"); return false; }
-  String asset;
-  for (int p = 0; (p = j.indexOf("\"browser_download_url\":\"", p)) >= 0; p++) {
-    String u = field(j, "browser_download_url", p);
-    if (u.endsWith("/treadmill-bridge-ota.bin")) { asset = u; break; }
-  }
-  gLatest = tag.startsWith("v") ? tag.substring(1) : tag;
-  gAsset = asset;
-  gPage = field(j, "html_url");
+  bridge::Release rel;
+  bool ok = bridge::pickRelease(std::string(j.c_str(), j.length()), cfg.updateBeta, "treadmill-bridge-ota.bin", rel);
+  j = String();  // free it before a download
+  if (!ok) { setState("check failed: no release found"); return false; }
+  gLatest = rel.version.c_str();
+  gAsset = rel.asset.c_str();
+  gPage = rel.page.c_str();
   gChecked = (uint32_t)time(nullptr);
-  bool newer = versionNum(gLatest) > versionNum(FW_VERSION);
+  String asset = gAsset;
+  bool newer = isNewer(gLatest);
   setState(newer ? (asset.length() ? "update available" : "update available, but the release has no treadmill-bridge-ota.bin")
                  : "up to date");
   logf("UPDATE: latest release %s, running %s%s", gLatest.c_str(), FW_VERSION, newer ? " -> update available" : "");
@@ -157,7 +158,7 @@ void updateSetup() {
   prefs.end();
   // after an install the stored state would be stale: recompute against the running version
   if (gLatest.length() && !gState.startsWith("check failed") && !gState.startsWith("install failed"))
-    gState = versionNum(gLatest) > versionNum(FW_VERSION) ? "update available" : "up to date";
+    gState = isNewer(gLatest) ? "update available" : "up to date";
 }
 
 bool updateModePending() {
@@ -186,7 +187,7 @@ void updateModeRun() {
     while (time(nullptr) < 1700000000 && millis() - t0 < 45000) delay(200);  // certificates need the date
     if (time(nullptr) < 1700000000) setState("check failed: clock not set (no NTP)");
     else if (doCheck() && job == JOB_INSTALL) {
-      if (versionNum(gLatest) > versionNum(FW_VERSION) && gAsset.length()) doInstall();
+      if (isNewer(gLatest) && gAsset.length()) doInstall();
       else setState("install skipped: no newer firmware");
     }
   }
@@ -224,7 +225,7 @@ bool updateInstall(String& error) {
   return request(JOB_INSTALL, error);
 }
 
-bool updateAvailable() { return gLatest.length() && gAsset.length() && versionNum(gLatest) > versionNum(FW_VERSION); }
+bool updateAvailable() { return gLatest.length() && gAsset.length() && isNewer(gLatest); }
 String updateLatest() { return gLatest; }
 String updateReleaseUrl() { return gPage; }
 bool updateBusy() { return gPending != JOB_NONE; }
@@ -232,7 +233,7 @@ bool updateBusy() { return gPending != JOB_NONE; }
 String updateJson() {
   String j = "{\"current\":\"" FW_VERSION "\",\"latest\":\"" + gLatest + "\",\"state\":\"" +
              (gPending ? String(gPending == JOB_CHECK ? "restarting to check…" : "restarting to install…") : gState) +
-             "\",\"release_url\":\"" + gPage + "\",\"auto\":" + (cfg.updateCheck ? "true" : "false") + ",\"repo\":\"" UPDATE_REPO "\"";
+             "\",\"release_url\":\"" + gPage + "\",\"auto\":" + (cfg.updateCheck ? "true" : "false") + ",\"beta\":" + (cfg.updateBeta ? "true" : "false") + ",\"repo\":\"" UPDATE_REPO "\"";
   if (gChecked) j += ",\"checked\":\"" + statsIsoTime(gChecked) + "\"";
   j += String(",\"available\":") + (updateAvailable() ? "true" : "false") + ",\"busy\":" + (gPending ? "true" : "false") + "}";
   return j;

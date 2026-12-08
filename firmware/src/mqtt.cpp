@@ -97,6 +97,11 @@ void publishUpdate() {
   gMqtt.publish(kUpdate, j.c_str(), true);
 }
 
+// An empty retained config removes the entity from Home Assistant.
+void removeEntity(const char* component, const char* id) {
+  gMqtt.publish((String("homeassistant/") + component + "/treadmill_bridge_" + uid() + "/" + id + "/config").c_str(), "", true);
+}
+
 void sendDiscovery() {
   // sensors
   announce("sensor", "speed", "Speed", sensor("speed", "km/h", "speed", "measurement", nullptr));
@@ -110,8 +115,6 @@ void sendDiscovery() {
   announce("sensor", "control_phase", "Control phase", sensor("phase", nullptr, nullptr, nullptr, "mdi:state-machine"));
   announce("sensor", "last_event", "Last control event",
            sensor("event", nullptr, nullptr, nullptr, "mdi:message-text") + ",\"ent_cat\":\"diagnostic\"");
-  announce("sensor", "arm_left", "Control armed time left",
-           sensor("armed_left", "s", "duration", nullptr, nullptr) + ",\"ent_cat\":\"diagnostic\"");
   announce("sensor", "rssi", "Wi-Fi signal",
            sensor("rssi", "dBm", "signal_strength", "measurement", nullptr) + ",\"ent_cat\":\"diagnostic\"");
 
@@ -169,9 +172,17 @@ void sendDiscovery() {
            String("\"stat_t\":\"") + kState + "\",\"val_tpl\":\"{{ value_json.running }}\",\"dev_cla\":\"running\"" + on);
 
   // controls (all through control.cpp)
-  announce("switch", "armed", "Control armed",
-           String("\"stat_t\":\"") + kState + "\",\"val_tpl\":\"{{ value_json.armed }}\",\"cmd_t\":\"" + cmd("arm") +
-               "\",\"ic\":\"mdi:shield-key\"");
+  // "Control armed" and its time left only exist while arming is required (otherwise they are removed)
+  if (cfg.requireArm) {
+    announce("switch", "armed", "Control armed",
+             String("\"stat_t\":\"") + kState + "\",\"val_tpl\":\"{{ value_json.armed }}\",\"cmd_t\":\"" + cmd("arm") +
+                 "\",\"ic\":\"mdi:shield-key\"");
+    announce("sensor", "arm_left", "Control armed time left",
+             sensor("armed_left", "s", "duration", nullptr, nullptr) + ",\"ent_cat\":\"diagnostic\"");
+  } else {
+    removeEntity("switch", "armed");
+    removeEntity("sensor", "arm_left");
+  }
   announce("switch", "require_arm", "Arming required",
            String("\"stat_t\":\"") + kState + "\",\"val_tpl\":\"{{ value_json.require_arm }}\",\"cmd_t\":\"" +
                cmd("require_arm") + "\",\"ic\":\"mdi:shield-lock-outline\",\"ent_cat\":\"config\"");
@@ -202,7 +213,7 @@ void sendDiscovery() {
     bool keep = statsMaintEnabled();
     if (!strcmp(m.id, "maintenance_km_left")) keep = keep && cfg.maintKm > 0;
     if (!strcmp(m.id, "maintenance_days_left")) keep = keep && cfg.maintDays > 0;
-    if (!keep) gMqtt.publish((String("homeassistant/") + m.comp + "/treadmill_bridge_" + uid() + "/" + m.id + "/config").c_str(), "", true);
+    if (!keep) removeEntity(m.comp, m.id);
   }
 
   // firmware update (GitHub releases): install from HA
@@ -349,6 +360,7 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
     controlStop(c == "pause", "Home Assistant");
   } else if (c == "require_arm") {
     settingsSetRequireArm(v == "ON");
+    gDiscoverySent = false;  // show or remove "Control armed"
   } else if (c == "arm") {
     if (v == "ON") controlArm();
     else { gStartedByHa = false; controlDisarm(); }

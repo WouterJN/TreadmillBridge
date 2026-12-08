@@ -1,0 +1,11 @@
+# Keeps the GitHub Actions in .github/workflows up to date (a pull request when a new version is out).
+# PlatformIO libraries are not supported by Dependabot: their exact versions are in firmware/platformio.ini.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

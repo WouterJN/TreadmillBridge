@@ -1,5 +1,7 @@
 #include "stats.h"
 
+#include "tcx.h"
+
 #include <LittleFS.h>
 #include <Preferences.h>
 #include <climits>
@@ -134,14 +136,7 @@ void removeTracks() {
   for (auto& n : names) LittleFS.remove(n);
 }
 
-String isoUtc(uint32_t epoch) {
-  time_t t = epoch;
-  struct tm tmv;
-  gmtime_r(&t, &tmv);
-  char b[24];
-  strftime(b, sizeof(b), "%Y-%m-%dT%H:%M:%SZ", &tmv);
-  return String(b);
-}
+String isoUtc(uint32_t epoch) { return bridge::isoUtc(epoch).c_str(); }
 
 void save() {
   prefs.begin("stats", false);
@@ -429,31 +424,31 @@ bool statsTcx(uint32_t start, const std::function<void(const String&)>& out) {
   for (uint16_t i = 0; i < h.n && f.read((uint8_t*)&sm, sizeof(sm)) == sizeof(sm); i++)
     if (sm.hr) { hrSum += sm.hr; hrN++; hrMax = max<uint32_t>(hrMax, sm.hr); }
   f.seek(sizeof(h));
-  String t0 = isoUtc(h.start);
-  String o = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-             "<TrainingCenterDatabase xmlns=\"http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2\" "
-             "xmlns:ns3=\"http://www.garmin.com/xmlschemas/ActivityExtension/v2\">\n"
-             "<Activities><Activity Sport=\"Running\"><Id>" + t0 + "</Id>\n<Lap StartTime=\"" + t0 + "\">"
-             "<TotalTimeSeconds>" + String(h.timeS) + "</TotalTimeSeconds><DistanceMeters>" + String(h.distM) +
-             "</DistanceMeters><MaximumSpeed>" + String(h.max100 / 360.0, 3) + "</MaximumSpeed><Calories>" +
-             String(min<uint32_t>(h.kcal, 65535)) + "</Calories>";
-  if (hrN)
-    o += "<AverageHeartRateBpm><Value>" + String((hrSum + hrN / 2) / hrN) + "</Value></AverageHeartRateBpm>"
-         "<MaximumHeartRateBpm><Value>" + String(hrMax) + "</Value></MaximumHeartRateBpm>";
-  o += "<Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod>\n<Track>\n";
+  bridge::TcxLap lap;
+  lap.start = h.start;
+  lap.timeS = h.timeS;
+  lap.distM = h.distM;
+  lap.maxSpeed100 = h.max100;
+  lap.kcal = h.kcal;
+  lap.steps = h.steps;
+  if (hrN) {
+    lap.avgHr = (uint8_t)((hrSum + hrN / 2) / hrN);
+    lap.maxHr = (uint8_t)hrMax;
+  }
+  String o = bridge::tcxHead(lap).c_str();
   out(o);
   o = "";
   for (uint16_t i = 0; i < h.n && f.read((uint8_t*)&sm, sizeof(sm)) == sizeof(sm); i++) {
-    o += "<Trackpoint><Time>" + isoUtc(h.start + sm.t) + "</Time><DistanceMeters>" + String(sm.distM) + "</DistanceMeters>";
-    if (sm.hr) o += "<HeartRateBpm><Value>" + String(sm.hr) + "</Value></HeartRateBpm>";
-    o += "<Extensions><ns3:TPX><ns3:Speed>" + String(sm.speed100 / 360.0, 3) + "</ns3:Speed></ns3:TPX></Extensions></Trackpoint>\n";
+    bridge::TcxPoint p;
+    p.t = sm.t;
+    p.distM = sm.distM;
+    p.speed100 = sm.speed100;
+    p.hr = sm.hr;
+    o += bridge::tcxPoint(lap, p).c_str();
     if (o.length() > 1200) { out(o); o = ""; }
   }
   f.close();
-  o += "</Track>\n<Notes>Treadmill Bridge: " + String(h.steps) + " steps</Notes></Lap>\n"
-       "<Creator xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"Device_t\"><Name>Treadmill Bridge</Name>"
-       "<UnitId>0</UnitId><ProductID>0</ProductID><Version><VersionMajor>0</VersionMajor><VersionMinor>0</VersionMinor>"
-       "</Version></Creator></Activity></Activities>\n</TrainingCenterDatabase>\n";
+  o += bridge::tcxTail(lap).c_str();
   out(o);
   return true;
 }

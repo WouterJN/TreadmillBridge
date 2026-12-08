@@ -57,10 +57,17 @@ static String esc(const String& s) {
 
 static bool requireAuth();
 
+// A gzipped page from webui.h (every browser unpacks it by itself).
+static void sendPage(const uint8_t* gz, size_t len) {
+  server.sendHeader("Content-Encoding", "gzip");
+  server.sendHeader("Cache-Control", "no-cache");
+  server.send_P(200, "text/html", (const char*)gz, len);
+}
+
 // The dashboard (src/webui.h). It needs the password because it can control the belt.
 static void handleRoot() {
   if (!requireAuth()) return;
-  server.send_P(200, "text/html", kIndexHtml);
+  sendPage(kIndexHtmlGz, kIndexHtmlGzLen);
 }
 
 // ---------- JSON API + test control ----------
@@ -315,7 +322,7 @@ static void handleUpdateUpload() {
 
 static void handleSetupPage() {
   if (cfg.adminPass.length() && !requireAuth()) return;  // open only until a password exists
-  server.send_P(200, "text/html", kSetupHtml);
+  sendPage(kSetupHtmlGz, kSetupHtmlGzLen);
 }
 
 static void handleWifiStatus() {

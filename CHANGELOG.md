@@ -10,9 +10,25 @@ update when its version is higher than the installed one.
   <https://wouterjn.github.io/TreadmillBridge/>, no tools needed.
 - **Wi-Fi over USB**: right after installing, the web installer asks for your Wi-Fi network and sends it to the
   bridge over the USB cable (Improv Wi-Fi), then opens the setup page. The setup hotspot still works as before.
+- **Beta channel**: under Settings → Updates and backup you can choose to also get pre-releases (e.g.
+  0.16.0-beta.1) before everyone else.
+
+### Changed
+- **Arming is off by default**: Start works directly on a new bridge (an existing bridge keeps its setting).
+  The other safety features (STOP always allowed, auto-stop when the page or Home Assistant goes silent, speed and
+  incline limits) stay as they are.
+- **Home Assistant**: "Control armed" and "Control armed time left" only appear while "Arming required" is on.
+- **Faster dashboard**: the web pages are sent compressed (about 14 kB instead of 45 kB), which also frees
+  33 kB of flash.
+- The update check retries once after a network error.
 
 ### Project
 - Releases are now built and published automatically by GitHub Actions; every change is built and tested.
+- Exact versions of the platform and libraries, so the same source always gives the same firmware; Dependabot
+  keeps the GitHub Actions up to date.
+- More unit tests: backup/settings JSON, version comparison (including pre-releases), release selection and TCX
+  output.
+- The web pages are now normal files in `firmware/web/`.
 - Changelog and issue templates (bug report, treadmill report, feature request).
 
 ## [0.14.0] - 2026-12-08

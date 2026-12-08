@@ -1,5 +1,10 @@
 # Treadmill Bridge
 
+[![Build](https://github.com/WouterJN/TreadmillBridge/actions/workflows/build.yml/badge.svg)](https://github.com/WouterJN/TreadmillBridge/actions/workflows/build.yml)
+[![Latest release](https://img.shields.io/github/v/release/WouterJN/TreadmillBridge)](https://github.com/WouterJN/TreadmillBridge/releases/latest)
+[![License: MIT](https://img.shields.io/github/license/WouterJN/TreadmillBridge)](LICENSE)
+[![Web installer](https://img.shields.io/badge/install-from%20your%20browser-38bdf8)](https://wouterjn.github.io/TreadmillBridge/)
+
 **An ESP32 that connects any Bluetooth treadmill to Home Assistant — and lets your training apps keep working.**
 
 Works with **FTMS treadmills** (the standard Bluetooth *Fitness Machine Service* used by most modern treadmills)
@@ -126,7 +131,7 @@ A **Treadmill Bridge** device appears in Home Assistant with all entities, among
 | Sensors | speed, incline, distance, workout time, calories, steps, pace, heart rate, treadmill state |
 | Lifetime | total distance, total calories, total time, total steps, workouts, last workout |
 | Problem | problem (fault / safety key / sleep), fault code |
-| Control | start, stop, pause buttons; target speed and target incline numbers; arming switches |
+| Control | start, stop, pause buttons; target speed and target incline numbers; "Arming required" switch (plus "Control armed" while arming is required) |
 | Maintenance | distance and days until maintenance, maintenance due, "maintenance done" button |
 | Firmware | update entity: shows a new release and installs it |
 | Health | IP address, Wi-Fi signal, uptime, free memory, firmware, restart reason, restart button |
@@ -152,7 +157,9 @@ The bridge checks GitHub for a new release every Sunday night (turn this off und
 backup**). Under **Bridge → Firmware** you can check now and install with one click; Home Assistant shows the
 same as an update entity. Checking and installing restart the bridge into a short update mode without Bluetooth
 (about 30 s for a check, 1–2 minutes for an install), and only happen while the belt is idle and no app is
-connected.
+connected. Choose the **beta** channel to also get pre-releases before everyone else.
+
+See the [changelog](CHANGELOG.md) for what changed in each version.
 
 You can also update by hand over Wi-Fi:
 
@@ -167,13 +174,14 @@ or upload `treadmill-bridge-ota.bin` from the release (or your own `.pio/build/e
 
 All settings live in the browser (**Settings** tab) and are stored on the ESP32:
 
-- **Control** — arming on/off, maximum speed and incline (never above what the treadmill reports itself),
+- **Control** — arming on/off (off by default), maximum speed and incline (never above what the treadmill reports itself),
   maximum run time, start speed, auto-stop delay, speed and incline presets.
 - **Bluetooth** — name shown in apps, app relay on/off, FTMS for apps (auto / always translate), fixed treadmill
   address.
 - **Heart-rate strap** — on/off, strap picker, and heart rate to apps (on/off).
 - **Maintenance** — interval in km and days (0 = off).
-- **Updates and backup** — weekly update check on/off, download a backup file, restore from it.
+- **Updates and backup** — weekly update check on/off, release channel (stable / beta), download a backup file,
+  restore from it.
 - **Clock** — time zone for the workout history (time comes from your router or `pool.ntp.org`).
 - **Home Assistant (MQTT)**, **Wi-Fi** and **web login**.
 
@@ -205,13 +213,14 @@ pio test -e native           # protocol unit tests on your computer
 
 The code is split into small modules in `firmware/src/`: `treadmill` (BLE client), `relay` (BLE server for apps,
 including the FitShow → FTMS translation), `control` (belt control and safety), `mqtt` (Home Assistant), `network` (Wi-Fi, web server, API),
-`webui.h` (dashboard), `stats` (counters and history), `hr` (heart-rate strap), `settings` and `health`.
+`web/` (dashboard and setup page, gzipped into the firmware at build time), `stats` (counters and history), `hr` (heart-rate strap), `settings` and `health`.
 The FitShow, FTMS and Improv protocol code is in `firmware/lib/`.
 
 Every push and pull request is built and unit-tested by GitHub Actions. To release: raise `FW_VERSION` in
 `firmware/platformio.ini`, add a section to [CHANGELOG.md](CHANGELOG.md) and push a tag such as `v0.15.0`. The
 release workflow then builds the binaries, creates the GitHub release (which running bridges offer as an update)
-and updates the web installer.
+and updates the web installer. A tag such as `v0.16.0-beta.1` becomes a pre-release for the beta channel only.
+Platform and library versions are pinned in `platformio.ini`; raise them on purpose.
 
 Found a problem or got the bridge working with your treadmill? Please [open an issue](../../issues/new/choose).
 

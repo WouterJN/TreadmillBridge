@@ -2,6 +2,8 @@ name: Release
 
 # Push a tag like v0.15.0 (it must match FW_VERSION in firmware/platformio.ini and have a section in CHANGELOG.md):
 # builds and tests the firmware, creates the GitHub release with the binaries and updates the web installer.
+# A tag with a suffix, like v0.16.0-beta.1, becomes a pre-release: only bridges on the beta channel get it, and the
+# web installer stays on the latest stable release.
 on:
   push:
     tags: ["v*"]
@@ -16,6 +18,8 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -28,14 +32,18 @@ jobs:
       - name: Install PlatformIO
         run: pip install --upgrade platformio
       - name: Check version
+        id: version
         run: |
-          V=$(grep -oP 'FW_VERSION=\\"\K[0-9.]+' firmware/platformio.ini)
+          V=$(grep -oP 'FW_VERSION=\\"\K[0-9A-Za-z.-]+' firmware/platformio.ini)
           echo "FW_VERSION=$V"
           if [ "v$V" != "$GITHUB_REF_NAME" ]; then
             echo "::error::tag $GITHUB_REF_NAME does not match FW_VERSION $V in firmware/platformio.ini"
             exit 1
           fi
           echo "VERSION=$V" >> "$GITHUB_ENV"
+          case "$V" in *-*) PRE=true ;; *) PRE=false ;; esac
+          echo "PRERELEASE=$PRE" >> "$GITHUB_ENV"
+          echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"
       - name: Release notes
         run: scripts/release-notes.sh "$VERSION" > "$RUNNER_TEMP/notes.md"
       - name: Unit tests
@@ -53,18 +61,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Treadmill Bridge $GITHUB_REF_NAME" \
+          PRE_FLAG=""
+          if [ "$PRERELEASE" = true ]; then PRE_FLAG="--prerelease"; fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag $PRE_FLAG --title "Treadmill Bridge $GITHUB_REF_NAME" \
             --notes-file "$RUNNER_TEMP/notes.md" \
             "$RUNNER_TEMP/out/treadmill-bridge-full.bin" "$RUNNER_TEMP/out/treadmill-bridge-ota.bin" \
             "$RUNNER_TEMP/out/SHA256SUMS.txt"
       - name: Web installer files
+        if: steps.version.outputs.prerelease == 'false'
         run: scripts/site.sh "$VERSION" "$RUNNER_TEMP/out/treadmill-bridge-full.bin" "$RUNNER_TEMP/site"
       - uses: actions/upload-pages-artifact@v5
+        if: steps.version.outputs.prerelease == 'false'
         with:
           path: ${{ runner.temp }}/site
 
   pages:
     needs: release
+    if: needs.release.outputs.prerelease == 'false'
     runs-on: ubuntu-latest
     permissions:
       pages: write

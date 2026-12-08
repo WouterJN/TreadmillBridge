@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Treadmill Bridge setup</title>
+<style>
+:root{--bg:#0f1216;--card:#181c22;--card2:#1f242c;--line:#2a313b;--txt:#e7ebf0;--mut:#8a94a3;--acc:#4cc2ff;--ok:#3ccf7e;--bad:#ff5a5f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:460px;margin:0 auto;padding:20px}h1{font-size:20px;margin:6px 0 2px}p{color:var(--mut);margin:4px 0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+.card h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:0 0 10px}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+input,select,button{font:inherit;width:100%;border-radius:10px;border:1px solid var(--line);background:var(--card2);color:var(--txt);padding:10px}
+button{cursor:pointer}.prim{background:var(--ok);border-color:var(--ok);color:#06140c;font-weight:700;margin-top:6px}
+.nets{display:flex;flex-direction:column;gap:6px;max-height:240px;overflow:auto}
+.nets button{display:flex;justify-content:space-between;text-align:left}.nets button.sel{border-color:var(--acc);color:var(--acc)}
+.mut{color:var(--mut);font-size:13px}.msg{padding:10px;border-radius:10px;margin-top:10px;display:none}
+.msg.err{display:block;background:#3a1517;color:#ffb3b5}.msg.ok{display:block;background:#123323;color:#a6f0c6}
+a{color:var(--acc)}
+</style></head><body><main>
+<h1>Treadmill Bridge setup</h1>
+<p id="intro">Connect the bridge to your Wi-Fi and choose a password.</p>
+<div class="card"><h2>Status</h2><div id="st" class="mut">loading…</div></div>
+<div class="card" id="pwcard"><h2>Admin password</h2>
+ <div class="mut" id="pwhint">Used for the web page (user <b>admin</b>) and firmware updates. At least 8 characters.</div>
+ <label for="a1">Password</label><input id="a1" type="password" autocomplete="new-password">
+ <label for="a2">Repeat</label><input id="a2" type="password" autocomplete="new-password"></div>
+<div class="card"><h2>Wi-Fi network</h2>
+ <div class="nets" id="nets"><div class="mut">Searching…</div></div>
+ <button id="rescan" style="margin-top:8px">Search again</button>
+ <label for="ssid">Network name</label><input id="ssid" autocomplete="off">
+ <label for="wp">Wi-Fi password</label><input id="wp" type="password" autocomplete="off">
+ <div class="mut" style="margin-top:6px">Leave the network empty to keep the current one.</div></div>
+<button class="prim" id="save">Save and connect</button>
+<div class="msg" id="msg"></div>
+<p class="mut" style="margin-top:16px"><a href="/">Open the dashboard</a></p>
+</main><script>
+const $=id=>document.getElementById(id);let W={};
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+function msg(t,ok){const m=$('msg');m.textContent=t;m.className='msg '+(ok?'ok':'err')}
+async function status(){try{W=await (await fetch('/api/wifi',{cache:'no-store'})).json();
+ $('st').innerHTML=(W.connected?'Connected to <b>'+esc(W.ssid)+'</b> ('+W.rssi+' dBm). Address: <a href="http://'+W.ip+'/">http://'+W.ip+'/</a>':'Not connected to Wi-Fi')+
+ (W.hotspot?'<br>Setup hotspot: <b>'+esc(W.hotspot_name)+'</b>':'');
+ $('pwhint').innerHTML=W.password_set?'A password is set. Fill in only to change it.':'Used for the web page (user <b>admin</b>) and firmware updates. At least 8 characters.';
+ $('intro').textContent=W.password_set?'Change the Wi-Fi network or password.':'Welcome! Choose a password and connect the bridge to your Wi-Fi.'}catch(e){}}
+async function scan(){$('nets').innerHTML='<div class="mut">Searching…</div>';for(let i=0;i<20;i++){
+ try{const j=await (await fetch('/api/wifi/scan',{cache:'no-store'})).json();if(!j.scanning){
+  const n=(j.networks||[]).sort((a,b)=>b.rssi-a.rssi);$('nets').innerHTML=n.length?'':'<div class="mut">No networks found</div>';
+  n.forEach(x=>{const b=document.createElement('button');b.innerHTML='<span>'+esc(x.ssid)+(x.open?' (open)':'')+'</span><span class="mut">'+x.rssi+' dBm</span>';
+   b.onclick=()=>{$('ssid').value=x.ssid;document.querySelectorAll('.nets button').forEach(e=>e.classList.toggle('sel',e===b));$('wp').focus()};$('nets').appendChild(b)});return}}catch(e){}
+ await new Promise(r=>setTimeout(r,1000))}$('nets').innerHTML='<div class="mut">Search failed</div>'}
+$('rescan').onclick=scan;
+$('save').onclick=async()=>{const a1=$('a1').value,a2=$('a2').value;
+ if(a1!==a2)return msg('The two passwords are not the same');if(!W.password_set&&a1.length<8)return msg('Choose a password of at least 8 characters');
+ const fd=new URLSearchParams();if(a1)fd.append('admin_password',a1);fd.append('ssid',$('ssid').value);fd.append('wifi_password',$('wp').value);
+ try{const r=await fetch('/api/setup',{method:'POST',body:fd});const j=await r.json();if(!r.ok)return msg(j.error||'Failed');
+  msg($('ssid').value?'Saved. Connecting to '+$('ssid').value+'… the new address appears above (up to 30 s).':'Saved.',true);
+  for(let i=0;i<30;i++){await new Promise(r=>setTimeout(r,1000));await status();if(W.connected&&W.ssid===$('ssid').value)break}}catch(e){msg('No connection to the bridge: '+e)}};
+status();scan();setInterval(status,5000);
+</script></body></html>

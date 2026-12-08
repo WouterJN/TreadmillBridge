@@ -3,6 +3,7 @@
 #include <Preferences.h>
 
 #include "config.h"
+#include "bridge_json.h"
 #include "log.h"
 
 #ifndef TREADMILL_ADDRESS
@@ -52,7 +53,7 @@ void settingsLoad() {
   cfg.relayEnabled = prefs.getBool("relay", RELAY_ENABLED);
   cfg.ftmsMode = prefs.getUChar("ftmsmode", 0);
   cfg.treadmillAddr = prefs.getString("addr", TREADMILL_ADDRESS);
-  cfg.requireArm = prefs.getBool("reqarm", true);
+  cfg.requireArm = prefs.getBool("reqarm", false);  // off by default: Start works without arming
   cfg.maxSpeed = prefs.getFloat("maxspd", TEST_MAX_SPEED_KMH);
   cfg.maxIncline = prefs.getInt("maxinc", TEST_MAX_INCLINE);
   cfg.maxRunMin = prefs.getInt("maxrun", TEST_MAX_RUN_S / 60);
@@ -72,6 +73,7 @@ void settingsLoad() {
   cfg.maintKm = prefs.getInt("maintkm", 300);
   cfg.maintDays = prefs.getInt("maintdays", 90);
   cfg.updateCheck = prefs.getBool("updchk", true);
+  cfg.updateBeta = prefs.getBool("updbeta", false);
   cfg.timezone = prefs.getString("tz", "CET-1CEST,M3.5.0,M10.5.0/3");
   cfg.adminPass = prefs.getString("apass", OTA_PASSWORD);
   prefs.end();
@@ -112,6 +114,7 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   if (get("hr_enabled", v)) n.hrEnabled = v == "1" || v == "true" || v == "on";
   if (get("hr_to_apps", v)) { bool b = v == "1" || v == "true" || v == "on"; restart |= b != n.hrToApps; n.hrToApps = b; }
   if (get("update_check", v)) n.updateCheck = v == "1" || v == "true" || v == "on";
+  if (get("update_beta", v)) n.updateBeta = v == "1" || v == "true" || v == "on";
   if (get("ftms_mode", v)) { uint8_t m = v == "translate" || v == "1" ? 1 : 0; restart |= m != n.ftmsMode; n.ftmsMode = m; }
   if (get("relay_enabled", v)) { bool b = v == "1" || v == "true" || v == "on"; restart |= b != n.relayEnabled; n.relayEnabled = b; }
   if (!str("treadmill_address", n.treadmillAddr, 17, true, true)) return false;
@@ -171,6 +174,7 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   prefs.putInt("maintkm", n.maintKm);
   prefs.putInt("maintdays", n.maintDays);
   prefs.putBool("updchk", n.updateCheck);
+  prefs.putBool("updbeta", n.updateBeta);
   prefs.putString("apass", n.adminPass);
   prefs.end();
   cfg = n;
@@ -231,6 +235,7 @@ String settingsJson() {
   j += ",\"maint_km\":" + String(cfg.maintKm);
   j += ",\"maint_days\":" + String(cfg.maintDays);
   j += ",\"update_check\":" + String(cfg.updateCheck ? "true" : "false");
+  j += ",\"update_beta\":" + String(cfg.updateBeta ? "true" : "false");
   j += ",\"wifi_password_set\":" + String(cfg.wifiPass.length() ? "true" : "false");
   j += ",\"mqtt_password_set\":" + String(cfg.mqttPass.length() ? "true" : "false");
   j += "}";
@@ -245,33 +250,10 @@ String settingsBackupJson() {
 }
 
 bool jsonValue(const String& json, const char* key, String& out) {
-  String k = String("\"") + key + "\"";
-  int p = 0;
-  while ((p = json.indexOf(k, p)) >= 0) {
-    int q = p + k.length();
-    while (q < (int)json.length() && json[q] == ' ') q++;
-    if (q >= (int)json.length() || json[q] != ':') { p = q; continue; }  // a value equal to the key name
-    q++;
-    while (q < (int)json.length() && (json[q] == ' ' || json[q] == '\n' || json[q] == '\r' || json[q] == '\t')) q++;
-    out = "";
-    if (q < (int)json.length() && json[q] == '"') {
-      for (q++; q < (int)json.length() && json[q] != '"'; q++) {
-        char c = json[q];
-        if (c == '\\' && q + 1 < (int)json.length()) {
-          c = json[++q];
-          if (c == 'n') c = '\n';
-          else if (c == 't') c = '\t';
-          else if (c == 'u') { q += 4; continue; }  // not used by the bridge's own files
-        }
-        out += c;
-      }
-      return true;
-    }
-    while (q < (int)json.length() && json[q] != ',' && json[q] != '}' && json[q] != '\n') out += json[q++];
-    out.trim();
-    return out.length() > 0 && out != "null";
-  }
-  return false;
+  std::string v;
+  if (!bridge::jsonValue(std::string(json.c_str(), json.length()), key, v)) return false;
+  out = v.c_str();
+  return true;
 }
 
 bool settingsFromJson(const String& json, bool& restartNeeded, String& error) {
