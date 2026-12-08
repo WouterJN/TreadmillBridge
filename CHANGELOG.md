@@ -3,6 +3,12 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [Unreleased]
+
+### Changed
+- **License**: from now on [PolyForm Noncommercial 1.0.0](LICENSE) instead of MIT. Free for personal and
+  non-commercial use; commercial use needs permission. Earlier releases (up to 0.15.1) stay under MIT.
+
 ## [0.15.1] - 2026-12-08
 
 ### Changed

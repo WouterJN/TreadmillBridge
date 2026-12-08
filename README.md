@@ -2,7 +2,7 @@
 
 [![Build](https://github.com/WouterJN/TreadmillBridge/actions/workflows/build.yml/badge.svg)](https://github.com/WouterJN/TreadmillBridge/actions/workflows/build.yml)
 [![Latest release](https://img.shields.io/github/v/release/WouterJN/TreadmillBridge)](https://github.com/WouterJN/TreadmillBridge/releases/latest)
-[![License: MIT](https://img.shields.io/github/license/WouterJN/TreadmillBridge)](LICENSE)
+[![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
 [![Web installer](https://img.shields.io/badge/install-from%20your%20browser-38bdf8)](https://wouterjn.github.io/TreadmillBridge/)
 
 **The Swiss Army knife for Bluetooth treadmills.**
@@ -299,4 +299,9 @@ treadmill manufacturer. Use it at your own risk.
 
 ## License
 
-[MIT](LICENSE)
+[PolyForm Noncommercial 1.0.0](LICENSE): free for personal use, hobby projects, study and non-profit
+organisations. You may change it and share it under the same terms, as long as the license and the copyright notice
+stay with it. Selling it, building it into a product or any other commercial use is not allowed without permission:
+open an issue to ask.
+
+Versions up to and including 0.15.1 were released under the MIT license.
