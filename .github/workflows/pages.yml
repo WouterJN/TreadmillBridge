@@ -1,0 +1,45 @@
+name: Web installer
+
+# Rebuilds the web installer from the latest release, e.g. after a change to site/index.html.
+# (A new release updates it by itself, see release.yml.)
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "scripts/site.sh"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(gh release view --json tagName -q .tagName)
+          gh release download "$TAG" --pattern treadmill-bridge-full.bin --dir "$RUNNER_TEMP"
+          scripts/site.sh "${TAG#v}" "$RUNNER_TEMP/treadmill-bridge-full.bin" "$RUNNER_TEMP/site"
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

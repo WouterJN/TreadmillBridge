@@ -77,16 +77,19 @@ strap.
 - An ESP32 board with Bluetooth LE (classic ESP32 DevKit, ESP32-PICO, …), powered by USB.
 - A Bluetooth treadmill that speaks **FTMS** (most treadmills that work with Zwift, Kinomap or similar apps) or
   **FitShow** (treadmills that work with the FitShow app).
-- [PlatformIO](https://platformio.org/) to build and flash.
+- Chrome or Edge on a computer for the web installer (or [PlatformIO](https://platformio.org/) to build it yourself).
 - Optional: Home Assistant with an MQTT broker (e.g. the Mosquitto app).
 
 ## Getting started
 
 ### 1. Flash the firmware
 
-**Easiest:** download `treadmill-bridge-full.bin` from the [latest release](../../releases/latest) and write it
-to the ESP32 at address `0x0` with the [ESP web flasher](https://espressif.github.io/esptool-js/) (Chrome or Edge,
-USB cable) or with `esptool.py write_flash 0x0 treadmill-bridge-full.bin`.
+**Easiest:** open the **[web installer](https://wouterjn.github.io/TreadmillBridge/)** in Chrome or Edge, connect
+the ESP32 with a USB cable and click *Install*. Right after installing it asks for your Wi-Fi network and opens the
+bridge's setup page, so you can skip step 2.
+
+**Or** download `treadmill-bridge-full.bin` from the [latest release](../../releases/latest) and write it to the
+ESP32 at address `0x0` with `esptool.py write_flash 0x0 treadmill-bridge-full.bin`.
 
 **Or build it yourself** with PlatformIO:
 
@@ -101,7 +104,7 @@ No configuration file is needed: everything is set in the browser.
 
 ### 2. Connect to Wi-Fi
 
-On first start the bridge opens the open hotspot **`TreadmillBridge-XXXX`**. Join it with your phone; the setup
+(Already done if you used the web installer.) On first start the bridge opens the open hotspot **`TreadmillBridge-XXXX`**. Join it with your phone; the setup
 page opens by itself (otherwise browse to `http://192.168.4.1/setup`). Pick your network, enter its password and
 choose an **admin password** for the web pages. The bridge then connects and shows its IP address.
 
@@ -203,7 +206,14 @@ pio test -e native           # protocol unit tests on your computer
 The code is split into small modules in `firmware/src/`: `treadmill` (BLE client), `relay` (BLE server for apps,
 including the FitShow → FTMS translation), `control` (belt control and safety), `mqtt` (Home Assistant), `network` (Wi-Fi, web server, API),
 `webui.h` (dashboard), `stats` (counters and history), `hr` (heart-rate strap), `settings` and `health`.
-The FitShow and FTMS parsers are in `firmware/lib/`.
+The FitShow, FTMS and Improv protocol code is in `firmware/lib/`.
+
+Every push and pull request is built and unit-tested by GitHub Actions. To release: raise `FW_VERSION` in
+`firmware/platformio.ini`, add a section to [CHANGELOG.md](CHANGELOG.md) and push a tag such as `v0.15.0`. The
+release workflow then builds the binaries, creates the GitHub release (which running bridges offer as an update)
+and updates the web installer.
+
+Found a problem or got the bridge working with your treadmill? Please [open an issue](../../issues/new/choose).
 
 ## Disclaimer
 

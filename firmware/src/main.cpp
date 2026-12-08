@@ -8,6 +8,7 @@
 #include "control.h"
 #include "health.h"
 #include "hr.h"
+#include "improv_serial.h"
 #include "log.h"
 #include "mqtt.h"
 #include "network.h"
@@ -30,13 +31,16 @@ void setup() {
   if (updateModePending()) updateModeRun();  // check / install without Bluetooth, then restart (never returns)
   statsSetup();
   networkSetup();
+  improvLoop();  // the browser installer asks right after the restart
   treadmillSetup();
   relaySetup();  // after treadmillSetup (NimBLEDevice::init)
+  improvLoop();
   mqttSetup();
 }
 
 void loop() {
   networkLoop();
+  improvLoop();
   treadmillLoop();
   relayLoop();
   mqttLoop();

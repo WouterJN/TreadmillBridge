@@ -1,0 +1,46 @@
+# Changelog
+
+All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
+update when its version is higher than the installed one.
+
+## [0.15.0] - 2026-12-08
+
+### New
+- **Web installer**: install the firmware from the browser (Chrome or Edge) at
+  <https://wouterjn.github.io/TreadmillBridge/>, no tools needed.
+- **Wi-Fi over USB**: right after installing, the web installer asks for your Wi-Fi network and sends it to the
+  bridge over the USB cable (Improv Wi-Fi), then opens the setup page. The setup hotspot still works as before.
+
+### Project
+- Releases are now built and published automatically by GitHub Actions; every change is built and tested.
+- Changelog and issue templates (bug report, treadmill report, feature request).
+
+## [0.14.0] - 2026-12-08
+
+### New
+- **Maintenance reminder**: e.g. "lubricate the belt" every 300 km or 90 days (adjustable, 0 = off). Shown on the
+  Stats tab and in Home Assistant (distance and days left, "maintenance due", "Maintenance done" button).
+- **TCX export**: the last 30 workouts can be downloaded as a TCX file (time, distance, speed, heart rate) from the
+  workout history, for Strava, Garmin Connect and others.
+- **Heart rate to apps** (optional, off by default): passes the heart rate of your strap on to FTMS and FitShow
+  apps, and offers it as a standard heart-rate service.
+- **Updates from GitHub**: the bridge checks for a new release weekly (Sunday night, can be turned off) or on
+  demand, and installs it with one click from the Bridge tab or the Home Assistant update entity.
+- **Backup and restore**: download all settings (optionally with the lifetime counters) as one file and restore
+  them on the same or a new bridge.
+
+## [0.13.0] - 2026-12-07
+
+First public release.
+
+- **FTMS for every app**: the bridge appears as a standard FTMS treadmill for Zwift, Kinomap, QZ and other apps.
+  Treadmills that only speak FitShow get FTMS translated from FitShow.
+- **FitShow app** keeps working through the bridge.
+- **Home Assistant** via MQTT auto-discovery: live data, faults, control, lifetime counters and health info.
+- **Web dashboard** with live workout view, graph, stats, workout history (CSV), log and settings.
+- **Optional heart-rate strap**, **Wi-Fi setup hotspot**, **updates over Wi-Fi**, **automatic rollback** after
+  repeated crashes.
+
+[0.15.0]: https://github.com/WouterJN/TreadmillBridge/releases/tag/v0.15.0
+[0.14.0]: https://github.com/WouterJN/TreadmillBridge/releases/tag/v0.14.0
+[0.13.0]: https://github.com/WouterJN/TreadmillBridge/releases/tag/v0.13.0

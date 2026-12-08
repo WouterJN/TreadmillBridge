@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Treadmill Bridge – web installer</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+  :root { color-scheme: dark; --bg:#0f1115; --card:#181b22; --line:#2a2f3a; --text:#e6e8ec; --dim:#9aa1ad; --accent:#38bdf8; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 20px 64px; }
+  h1 { font-size: 30px; margin: 0 0 4px; }
+  .ver { color: var(--dim); margin: 0 0 28px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px 24px; margin: 18px 0; }
+  h2 { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); margin: 0 0 12px; }
+  ol { margin: 0; padding-left: 22px; } li { margin: 6px 0; }
+  a { color: var(--accent); }
+  code { background:#0b0d11; border:1px solid var(--line); border-radius:6px; padding:1px 6px; font-size: 14px; }
+  .install { text-align: center; padding: 30px 24px; }
+  esp-web-install-button button[slot="activate"] { font: 600 17px system-ui, sans-serif; background: var(--accent); color: #04121c;
+    border: 0; border-radius: 10px; padding: 14px 28px; cursor: pointer; }
+  .warn { color: #fbbf24; }
+  .dim { color: var(--dim); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Treadmill Bridge</h1>
+  <p class="ver">Web installer · firmware {{VERSION}} · <a href="https://github.com/WouterJN/TreadmillBridge">GitHub</a></p>
+
+  <div class="card install">
+    <esp-web-install-button manifest="manifest.json">
+      <button slot="activate">Install Treadmill Bridge</button>
+      <p slot="unsupported" class="warn">Your browser can't do this. Use Chrome or Edge on a computer.</p>
+      <p slot="not-allowed" class="warn">This page must be opened over https.</p>
+    </esp-web-install-button>
+    <p class="dim">Connect the ESP32 with a USB cable first.</p>
+  </div>
+
+  <div class="card">
+    <h2>How it works</h2>
+    <ol>
+      <li>Connect a classic ESP32 with 4 MB flash (ESP32 DevKit, ESP32-PICO, …) to this computer with a USB data cable.</li>
+      <li>Click <b>Install Treadmill Bridge</b>, pick the serial port of the ESP32 and confirm. Installing takes about a minute.</li>
+      <li>When asked, choose your <b>Wi-Fi network</b> and enter its password. The installer then opens the bridge's
+        setup page, where you choose an admin password and your treadmill.</li>
+      <li>No Wi-Fi question? Connect to the hotspot <code>TreadmillBridge-XXXX</code> with your phone instead; the
+        setup page opens by itself.</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h2>Good to know</h2>
+    <ol>
+      <li>A new install erases the ESP32 (you can choose to keep the settings when you reinstall).</li>
+      <li>No serial port in the list? Install the USB driver of your board (CP210x or CH340).</li>
+      <li>A running bridge does not need this page: it updates itself from the Bridge tab or Home Assistant.</li>
+    </ol>
+  </div>
+</main>
+</body>
+</html>

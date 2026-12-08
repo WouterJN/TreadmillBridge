@@ -1,0 +1,47 @@
+name: Treadmill report
+description: Tell us how the bridge works with your treadmill (works or not)
+labels: [treadmill]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Reports like this help others pick a treadmill. Please remove your own IP addresses and Wi-Fi names
+        from anything you paste.
+  - type: input
+    id: model
+    attributes:
+      label: Treadmill brand and model
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Firmware version
+    validations:
+      required: true
+  - type: input
+    id: services
+    attributes:
+      label: Bluetooth services
+      description: From the Bridge tab, card "Treadmill Bluetooth services" (e.g. "FFF0 FitShow, 1826 Fitness Machine")
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works?
+      options:
+        - label: Live data (speed, distance, time) on the dashboard
+        - label: Start, stop and speed/incline control from the bridge or Home Assistant
+        - label: FTMS apps (Zwift, Kinomap, QZ, …) through the bridge
+        - label: FitShow app through the bridge
+        - label: Workout history and lifetime counters
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Anything that does not work, apps you used, oddities
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Optional, the first minute of the Log tab after the treadmill connects
+      render: text

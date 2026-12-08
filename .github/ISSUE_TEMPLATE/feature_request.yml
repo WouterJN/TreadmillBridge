@@ -1,0 +1,15 @@
+name: Feature request
+description: An idea for the bridge
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like the bridge to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why is it useful?
+      description: How would you use it? Which treadmill, app or Home Assistant setup?
