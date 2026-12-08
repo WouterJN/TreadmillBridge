@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: release
@@ -65,24 +66,10 @@ jobs:
           if [ "$PRERELEASE" = true ]; then PRE_FLAG="--prerelease"; fi
           gh release create "$GITHUB_REF_NAME" --verify-tag $PRE_FLAG --title "Treadmill Bridge $GITHUB_REF_NAME" \
             --notes-file "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP"/out/treadmill-bridge*.bin "$RUNNER_TEMP/out/SHA256SUMS.txt"
-      - name: Web installer files
+      # The web installer is deployed from main (the github-pages environment only accepts main), by pages.yml,
+      # which takes the files of the latest release: start it now that this release exists.
+      - name: Update the web installer
         if: steps.version.outputs.prerelease == 'false'
-        run: scripts/site.sh "$VERSION" "$RUNNER_TEMP/out" "$RUNNER_TEMP/site"
-      - uses: actions/upload-pages-artifact@v5
-        if: steps.version.outputs.prerelease == 'false'
-        with:
-          path: ${{ runner.temp }}/site
-
-  pages:
-    needs: release
-    if: needs.release.outputs.prerelease == 'false'
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - id: deploy
-        uses: actions/deploy-pages@v5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main

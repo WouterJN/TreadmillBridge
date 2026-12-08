@@ -1,7 +1,7 @@
 name: Web installer
 
 # Rebuilds the web installer from the latest release, e.g. after a change to site/index.html.
-# (A new release updates it by itself, see release.yml.)
+# A new release starts it too (see release.yml), so the installer always offers the latest release.
 on:
   push:
     branches: [main]
