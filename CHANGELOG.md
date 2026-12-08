@@ -3,6 +3,19 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [0.15.1] - 2026-12-08
+
+### Changed
+- **Settings page redesigned**: one clean list with a section menu, a short explanation under every setting, units
+  in the fields, sub-settings indented under the switch they belong to, and a save bar that only appears when
+  something changed.
+- **Tablet mode**: incline buttons next to the incline value (on phones in their own row); hidden when the
+  treadmill has no incline.
+- The dashboard shows the last known values right away instead of an empty page, and switching tabs no longer
+  fills the browser's back history.
+- **Adjust totals** only changes the totals you fill in (the current values are shown in grey); total time
+  accepts decimals. Before, saving with an empty field could reset that total or round the time to whole hours.
+
 ## [0.15.0] - 2026-12-08
 
 ### New
@@ -17,11 +30,11 @@ update when its version is higher than the installed one.
   other treadmill: dashboard, statistics, Home Assistant, control and FTMS for apps.
 - **ESP32-S3 and ESP32-C3**: release files for these chips too; the web installer picks the right one, and each
   bridge only installs updates for its own chip.
-- **New settings page**: one clean list with a section menu, a short explanation under every setting, units in
-  the fields, sub-settings indented under the switch they belong to, a time zone picker instead of a POSIX rule,
-  and a save bar that only appears when something changed. Settings that need a restart are marked. Update
-  check, release channel, backup and restore moved to the Bridge tab.
-- **Tablet mode**: a full-screen view with huge numbers, a big STOP button, speed and incline buttons (Tablet in the
+- **Settings page regrouped** into Treadmill & safety, Workout, Apps & watches, Heart-rate strap and Network,
+  with switches, short help texts ("more…" for details), fields that only show when they apply, a time zone
+  picker instead of a POSIX rule, and a bar that counts unsaved changes. Settings that need a restart are marked ↻.
+  Update check, release channel, backup and restore moved to the Bridge tab.
+- **Tablet mode**: a full-screen view with huge numbers, a big STOP button and speed buttons (Tablet in the
   menu, or open the dashboard with `#tablet`).
 - **Beta channel**: under Bridge → Firmware you can choose to also get pre-releases (e.g.
   0.16.0-beta.1) before everyone else.
@@ -34,10 +47,6 @@ update when its version is higher than the installed one.
 - **Faster dashboard**: the web pages are sent compressed (about 14 kB instead of 45 kB), which also frees
   33 kB of flash.
 - The update check retries once after a network error.
-- The dashboard shows the last known values right away instead of an empty page, and switching tabs no longer
-  fills the browser's back history.
-- **Adjust totals** only changes the totals you fill in (the current values are shown in grey); total time
-  accepts decimals.
 
 ### Project
 - Releases are now built and published automatically by GitHub Actions; every change is built and tested.
