@@ -8,6 +8,7 @@ class NimBLEAdvertisedDevice;
 // the stats. On/off + address in the web settings (off by default).
 void hrLoop();
 void hrNoteAdvert(const NimBLEAdvertisedDevice* dev);  // from the scan callback
+bool hrConnected();                                     // a strap is connected (uses a Bluetooth slot)
 bool hrBpm(uint8_t& bpm);                                // fresh (< 5 s) heart rate from the strap
 String hrStateText();
 String hrCandidatesJson();

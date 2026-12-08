@@ -4,6 +4,7 @@
 
 #include "bridge_json.h"
 #include "release_pick.h"
+#include "rsc.h"
 #include "tcx.h"
 #include "version.h"
 
@@ -168,6 +169,35 @@ void test_tcx() {
   TEST_ASSERT_NULL(strstr(tcxHead(lap).c_str(), "HeartRate"));
 }
 
+// ---------- footpod (RSC) ----------
+
+void test_rsc_measurement() {
+  uint8_t b[8];
+  // 3.6 km/h = 1 m/s = 256, walking, cadence 100, 1234 m = 12340 dm
+  TEST_ASSERT_EQUAL(8, rscMeasurement(3.6f, 100, true, 1234, b));
+  const uint8_t exp[] = {0x02, 0x00, 0x01, 100, 0x34, 0x30, 0x00, 0x00};
+  TEST_ASSERT_EQUAL_MEMORY(exp, b, 8);
+  // 10.8 km/h = 3 m/s = 768, running flag, no distance
+  TEST_ASSERT_EQUAL(4, rscMeasurement(10.8f, 160, false, 0, b));
+  TEST_ASSERT_EQUAL(0x04, b[0]);
+  TEST_ASSERT_EQUAL(0x00, b[1]);
+  TEST_ASSERT_EQUAL(0x03, b[2]);
+  TEST_ASSERT_EQUAL(4, rscMeasurement(-1, 0, false, 0, b));
+  TEST_ASSERT_EQUAL(0, b[1] | b[2]);
+}
+
+void test_cadence() {
+  CadenceMeter c;
+  uint8_t v = 0;
+  for (int i = 0; i <= 20; i++) v = c.update(1000 + i * 2, 5000 + i * 1000);  // 2 steps/s = 120/min
+  TEST_ASSERT_EQUAL(120, v);
+  v = c.update(1040, 26000);  // standing still for a second: average over 10 s drops a bit
+  TEST_ASSERT_TRUE(v > 100 && v < 120);
+  for (int i = 0; i < 12; i++) v = c.update(1040, 27000 + i * 1000);
+  TEST_ASSERT_EQUAL(0, v);  // stopped
+  TEST_ASSERT_EQUAL(0, c.update(5, 40000));  // counter went back: starts over
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_json_value);
@@ -179,5 +209,7 @@ int main(int, char**) {
   RUN_TEST(test_pick_prefers_release_with_asset);
   RUN_TEST(test_iso_utc);
   RUN_TEST(test_tcx);
+  RUN_TEST(test_rsc_measurement);
+  RUN_TEST(test_cadence);
   return UNITY_END();
 }

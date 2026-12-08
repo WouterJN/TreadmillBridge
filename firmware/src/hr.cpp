@@ -132,6 +132,8 @@ bool hrBpm(uint8_t& bpm) {
   return true;
 }
 
+bool hrConnected() { return gClient && gClient->isConnected(); }
+
 String hrStateText() {
   if (!cfg.hrEnabled) return "off";
   if (cfg.hrAddr.length() == 0) return "on, no strap chosen";

@@ -95,7 +95,7 @@ bool doCheck() {
   String j = http.getString();
   http.end();
   bridge::Release rel;
-  bool ok = bridge::pickRelease(std::string(j.c_str(), j.length()), cfg.updateBeta, "treadmill-bridge-ota.bin", rel);
+  bool ok = bridge::pickRelease(std::string(j.c_str(), j.length()), cfg.updateBeta, OTA_ASSET, rel);
   j = String();  // free it before a download
   if (!ok) { setState("check failed: no release found"); return false; }
   gLatest = rel.version.c_str();
@@ -104,7 +104,7 @@ bool doCheck() {
   gChecked = (uint32_t)time(nullptr);
   String asset = gAsset;
   bool newer = isNewer(gLatest);
-  setState(newer ? (asset.length() ? "update available" : "update available, but the release has no treadmill-bridge-ota.bin")
+  setState(newer ? (asset.length() ? "update available" : "update available, but the release has no " OTA_ASSET)
                  : "up to date");
   logf("UPDATE: latest release %s, running %s%s", gLatest.c_str(), FW_VERSION, newer ? " -> update available" : "");
   return true;

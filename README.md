@@ -32,6 +32,10 @@ strap.
 | **FTMS** (Bluetooth Fitness Machine Service, `0x1826`) | Reads and controls it over FTMS, and passes FTMS through 1:1 to your app |
 | **FitShow** (service `FFF0`) | Reads and controls it over FitShow, **and translates it to FTMS**, so FTMS-only apps such as Zwift and Kinomap work with it too |
 | **Both** | Uses both; you choose whether apps get the treadmill's own FTMS or the translated version |
+| **WalkingPad** (KingSmith, older models such as A1, R1, P1, C1; service `FE00`) | Reads and controls the pad, and translates it to FTMS for your apps. Newer WalkingPads speak FTMS themselves |
+
+WalkingPad support is new: please share how it works with your model in a
+[treadmill report](../../issues/new?template=treadmill_report.yml).
 
 ## Features
 
@@ -47,6 +51,10 @@ strap.
   counts, whether started from the bridge, Home Assistant, an app or the console.
 - **Workout history** — last 50 workouts with date and time, downloadable as CSV. The last 30 workouts can
   also be downloaded as a **TCX file** (time, distance, speed, heart rate) for Strava, Garmin Connect and others.
+- **Footpod for sports watches** (optional) — the bridge also acts as a Bluetooth running footpod, so a Garmin,
+  Polar, Coros or Suunto watch records the treadmill's exact speed and distance instead of guessing from your wrist.
+- **Tablet mode** — a full-screen view with huge numbers, a big STOP button and speed buttons, for a tablet or
+  phone on the treadmill.
 - **Heart-rate strap** (optional) — any strap or watch with standard Bluetooth heart rate. Optionally the bridge
   passes the strap's heart rate on to your apps (off by default).
 - **Maintenance reminder** — e.g. "lubricate the belt" every 300 km or 90 days (adjustable), on the dashboard
@@ -67,6 +75,10 @@ strap.
 |---|---|
 | ![Graph](docs/screenshots/graph.png) | ![Stats](docs/screenshots/stats.png) |
 
+| Tablet mode |
+|---|
+| ![Tablet mode](docs/screenshots/tablet.png) |
+
 | Bridge & firmware | Log |
 |---|---|
 | ![Bridge](docs/screenshots/bridge.png) | ![Log](docs/screenshots/log.png) |
@@ -79,9 +91,10 @@ strap.
 
 ## What you need
 
-- An ESP32 board with Bluetooth LE (classic ESP32 DevKit, ESP32-PICO, …), powered by USB.
-- A Bluetooth treadmill that speaks **FTMS** (most treadmills that work with Zwift, Kinomap or similar apps) or
-  **FitShow** (treadmills that work with the FitShow app).
+- An ESP32 board with Bluetooth LE and at least 4 MB flash, powered by USB: a classic **ESP32** (DevKit,
+  ESP32-PICO, …), an **ESP32-S3** or an **ESP32-C3**.
+- A Bluetooth treadmill that speaks **FTMS** (most treadmills that work with Zwift, Kinomap or similar apps),
+  **FitShow** (treadmills that work with the FitShow app) or a **WalkingPad**.
 - Chrome or Edge on a computer for the web installer (or [PlatformIO](https://platformio.org/) to build it yourself).
 - Optional: Home Assistant with an MQTT broker (e.g. the Mosquitto app).
 
@@ -145,8 +158,14 @@ In your training app, connect to **"&lt;treadmill&gt; Bridge"** instead of the t
 
 - **FTMS apps** (Zwift, Kinomap, QZ, and others that support Bluetooth treadmills): pick the bridge as your
   treadmill. Speed, distance and incline come in live; apps that control the treadmill can set speed and incline.
-- **FitShow app**: everything works as before.
+- **FitShow app**: everything works as before (not for a WalkingPad: use an FTMS app instead).
+- **Sports watch as footpod**: turn on **Settings → Bluetooth → Footpod for watches** and restart. On the watch,
+  add a sensor of type *foot pod* (Garmin: *Sensors & Accessories → Add → Foot Pod*), pick the bridge and set the
+  speed and distance source to the foot pod. Start an *indoor run* or *treadmill* activity. Watches that only
+  support ANT+ footpods, and the Apple Watch, cannot use it.
 
+The ESP32 holds at most 3 Bluetooth connections at once: the treadmill, plus two of heart-rate strap, app and
+watch.
 Home Assistant keeps reading along, and can adjust speed and incline during an app workout.
 Under **Settings → Bluetooth → FTMS for apps** you choose whether apps get the treadmill's own FTMS ("auto") or
 FTMS translated from FitShow ("always translate", useful when a treadmill's own FTMS is limited).
@@ -179,6 +198,7 @@ All settings live in the browser (**Settings** tab) and are stored on the ESP32:
 - **Bluetooth** — name shown in apps, app relay on/off, FTMS for apps (auto / always translate), fixed treadmill
   address.
 - **Heart-rate strap** — on/off, strap picker, and heart rate to apps (on/off).
+- **Bluetooth** also has **Footpod for watches** (on/off).
 - **Maintenance** — interval in km and days (0 = off).
 - **Updates and backup** — weekly update check on/off, release channel (stable / beta), download a backup file,
   restore from it.

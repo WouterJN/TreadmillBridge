@@ -3,6 +3,7 @@
 #include <NimBLEDevice.h>
 #include <freertos/queue.h>
 
+#include <deque>
 #include <mutex>
 
 #include <string>
@@ -14,6 +15,7 @@
 #include "hr.h"
 #include "relay.h"
 #include "settings.h"
+#include "walkingpad.h"
 
 using namespace fitshow;
 
@@ -27,7 +29,7 @@ namespace {
 struct Candidate {
   std::string addr, name;
   int rssi;
-  bool fitshow, ftms;
+  bool fitshow, ftms, walkingpad;
   uint32_t seenAt;
 };
 std::vector<Candidate> gCandidates;
@@ -50,9 +52,10 @@ const UuidSet kUuidSets[] = {
      NimBLEUUID("0000ae02-0000-1000-8000-00805f9b34fb"), NimBLEUUID("0000ae02-0000-1000-8000-00805f9b34fb")},
 };
 const NimBLEUUID kFtms((uint16_t)0x1826);
+const NimBLEUUID kWalkingPad((uint16_t)walkingpad::kService);
 
 // Where a notification came from.
-enum Source : uint8_t { SRC_FITSHOW, SRC_FTMS_DATA, SRC_FTMS_MACHINE, SRC_FTMS_TRAINING, SRC_FTMS_CONTROL };
+enum Source : uint8_t { SRC_FITSHOW, SRC_FTMS_DATA, SRC_FTMS_MACHINE, SRC_FTMS_TRAINING, SRC_FTMS_CONTROL, SRC_WALKINGPAD };
 
 struct Packet {
   uint8_t src;
@@ -101,6 +104,15 @@ uint32_t gLastFtmsLog = 0;
 float gLoggedSpeed = -1, gLoggedIncline = -1000;
 bool gWarnedFtmsSilent = false;
 
+// WalkingPad (KingSmith, older models): its status is turned into a FitShow status and FitShow control commands
+// are translated, so statistics, Home Assistant, control (with all safety limits) and FTMS for apps work unchanged.
+NimBLERemoteCharacteristic* gWpWrite = nullptr;
+struct WpCmd { uint8_t cmd, value; };
+std::deque<WpCmd> gWpQueue;
+uint32_t gWpLastTx = 0;
+walkingpad::Status gWpLast;
+bool gWpLogged = false;
+
 void setState(State s) {
   gState = s;
   gStateSince = millis();
@@ -125,30 +137,31 @@ class ScanCallbacks : public NimBLEScanCallbacks {
     bool fitshowSvc = dev->isAdvertisingService(kUuidSets[0].service) ||
                       dev->isAdvertisingService(kUuidSets[1].service);
     bool ftms = dev->isAdvertisingService(kFtms);
+    bool wp = walkingpad::isWalkingPadName(name.c_str()) || dev->isAdvertisingService(kWalkingPad);
 
-    if (fitshowSvc || ftms) {
+    if (fitshowSvc || ftms || wp) {
       std::lock_guard<std::mutex> lk(gCandMx);
       bool upd = false;
       for (auto& c : gCandidates)
         if (c.addr == addr) { c.rssi = dev->getRSSI(); c.seenAt = millis(); if (!name.empty()) c.name = name; upd = true; }
-      if (!upd && gCandidates.size() < 12) gCandidates.push_back({addr, name, dev->getRSSI(), fitshowSvc, ftms, millis()});
+      if (!upd && gCandidates.size() < 12) gCandidates.push_back({addr, name, dev->getRSSI(), fitshowSvc, ftms, wp, millis()});
     }
 
     // Log each named device once, so the treadmill can be identified
     // even if its name does not start with "FS-".
-    if ((!name.empty() || fitshowSvc || ftms) && seen_.size() < 60) {
+    if ((!name.empty() || fitshowSvc || ftms || wp) && seen_.size() < 60) {
       bool known = false;
       for (auto& s : seen_) known |= (s == addr);
       if (!known) {
         seen_.push_back(addr);
-        logf("seen %s '%s' rssi=%d%s%s", addr.c_str(), name.c_str(), dev->getRSSI(),
-             fitshowSvc ? " [FFF0/FFE0]" : "", ftms ? " [FTMS]" : "");
+        logf("seen %s '%s' rssi=%d%s%s%s", addr.c_str(), name.c_str(), dev->getRSSI(),
+             fitshowSvc ? " [FFF0/FFE0]" : "", ftms ? " [FTMS]" : "", wp ? " [WalkingPad]" : "");
       }
     }
 
     bool match;
     match = cfg.treadmillAddr.length() > 0 ? (addr == std::string(cfg.treadmillAddr.c_str()))
-                                           : (name.rfind(TREADMILL_NAME_PREFIX, 0) == 0 || fitshowSvc || ftms);
+                                           : (name.rfind(TREADMILL_NAME_PREFIX, 0) == 0 || fitshowSvc || ftms || wp);
     if (match) {
       // Log the complete advertisement: needed to impersonate the treadmill for the FitShow app (stage 2).
       std::vector<uint8_t> payload = dev->getPayload();
@@ -159,7 +172,13 @@ class ScanCallbacks : public NimBLEScanCallbacks {
       logf("ADV manufacturer data %s", msd.empty() ? "(none)" : hex((const uint8_t*)msd.data(), msd.size()).c_str());
       for (int i = 0; i < dev->getServiceUUIDCount(); i++)
         logf("ADV service %s", dev->getServiceUUID(i).toString().c_str());
-      relaySetTreadmillAdvertisement(payload.data(), payload.size());
+      if (wp && !fitshowSvc && !ftms) {
+        // Not the pad's own advertisement: the WalkingPad app would take the bridge for the pad. Plain FTMS instead.
+        const uint8_t own[] = {0x02, 0x01, 0x06, 0x03, 0x03, 0x26, 0x18, 0x06, 0x16, 0x26, 0x18, 0x01, 0x01, 0x00};
+        relaySetTreadmillAdvertisement(own, sizeof(own));
+      } else {
+        relaySetTreadmillAdvertisement(payload.data(), payload.size());
+      }
       gTargetAddr = dev->getAddress();
       gTargetName = name;
       gFound = true;
@@ -195,6 +214,7 @@ void onFtmsData(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { queue
 void onFtmsMachine(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { queuePacket(SRC_FTMS_MACHINE, d, n); }
 void onFtmsTraining(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { queuePacket(SRC_FTMS_TRAINING, d, n); }
 void onFtmsCp(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { queuePacket(SRC_FTMS_CONTROL, d, n); }
+void onWalkingPad(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { queuePacket(SRC_WALKINGPAD, d, n); }
 
 void dumpServices() {
   gServices = "";
@@ -320,14 +340,29 @@ void connect() {
   }
   if (!gWriteChr) logf("FitShow: no FFF0/FFE0/AE00 service with usable characteristics");
 
+  gWpWrite = nullptr;
+  gWpQueue.clear();
+  gWpLogged = false;
+  if (!gWriteChr) {
+    NimBLERemoteService* svc = gClient->getService(kWalkingPad);
+    if (svc) {
+      NimBLERemoteCharacteristic* w = svc->getCharacteristic(NimBLEUUID((uint16_t)walkingpad::kWrite));
+      NimBLERemoteCharacteristic* n = svc->getCharacteristic(NimBLEUUID((uint16_t)walkingpad::kNotify));
+      if (w && subscribe(n, onWalkingPad)) {
+        gWpWrite = w;
+        logf("WalkingPad: using service FE00 (notify FE01, write FE02)");
+      }
+    }
+  }
+
   gHasFtms = setupFtms();
-  if (!gWriteChr && !gHasFtms) {
+  if (!gWriteChr && !gHasFtms && !gWpWrite) {
     logf("neither FitShow nor FTMS usable - see /services");
     gClient->disconnect();
     setState(State::Backoff);
     return;
   }
-  logf("protocols: FitShow %s, FTMS %s", gWriteChr ? "yes" : "no", gHasFtms ? "yes" : "no");
+  logf("protocols: FitShow %s, FTMS %s%s", gWriteChr ? "yes" : "no", gHasFtms ? "yes" : "no", gWpWrite ? ", WalkingPad yes" : "");
   gFtmsRx = 0;
   gLastFtmsLog = 0;
   gLoggedSpeed = -1;
@@ -457,9 +492,87 @@ void handleFtms(const Packet& p) {
   }
 }
 
+// ---------- WalkingPad ----------
+
+void wpHandle(const Packet& p) {
+  walkingpad::Status w;
+  if (!walkingpad::parseStatus(p.data, p.len, w)) return;
+  Status s;  // the same status a FitShow treadmill gives
+  s.state = w.starting() ? 2 : w.running() ? 3 : 0;
+  s.hasMetrics = true;
+  s.speedRaw = w.speed10;
+  s.seconds = (uint16_t)(w.seconds > 65535 ? 65535 : w.seconds);
+  s.distanceRaw = (uint16_t)(w.distanceM > 65535 ? 65535 : w.distanceM);
+  s.steps = (uint16_t)(w.steps > 65535 ? 65535 : w.steps);
+  gLastStatus = s;
+  gLastStatusMs = millis();
+  gFramesRx++;
+  if (!gWpLogged || w.belt != gWpLast.belt || w.speed10 != gWpLast.speed10 || w.mode != gWpLast.mode) {
+    logf("WalkingPad: belt %u, mode %u, %.1f km/h, %lus, %lu m, %lu steps", w.belt, w.mode, w.speed10 / 10.0,
+         (unsigned long)w.seconds, (unsigned long)w.distanceM, (unsigned long)w.steps);
+    gWpLogged = true;
+  }
+  gWpLast = w;
+}
+
+void wpQueue(uint8_t cmd, uint8_t value) {
+  if (gWpQueue.size() < 8) gWpQueue.push_back({cmd, value});
+}
+
+bool wpWrite(uint8_t cmd, uint8_t value) {
+  if (!gWpWrite || !gClient->isConnected()) return false;
+  uint8_t b[6];
+  size_t n = walkingpad::buildCommand(cmd, value, b);
+  bool ok = gWpWrite->writeValue(b, n, !gWpWrite->canWriteNoResponse());
+  gWpLastTx = millis();
+  if (cmd != walkingpad::CMD_STATUS) logf("WalkingPad TX %s%s", hex(b, n).c_str(), ok ? "" : " (write failed)");
+  return ok;
+}
+
+// The pad ignores commands that come too fast: one write per kCommandGapMs, status polls in between.
+void wpLoop(uint32_t now) {
+  if (now - gWpLastTx < walkingpad::kCommandGapMs) return;
+  if (!gWpQueue.empty()) {
+    WpCmd c = gWpQueue.front();
+    gWpQueue.pop_front();
+    wpWrite(c.cmd, c.value);
+  } else if (now - gWpLastTx >= 1000) {
+    wpWrite(walkingpad::CMD_STATUS, 0);
+  }
+}
+
+// FitShow control payloads (from control.cpp and the FTMS translation) for a WalkingPad.
+bool wpControl(const uint8_t* p, size_t len) {
+  if (len < 2 || p[0] != CMD_CONTROL) return false;
+  switch (p[1]) {
+    case 0x00:  // user data before a start: the pad does not need it
+      return true;
+    case 0x01:  // start: manual mode, then start the belt
+      wpQueue(walkingpad::CMD_MODE, walkingpad::MODE_MANUAL);
+      wpQueue(walkingpad::CMD_START, 1);
+      return true;
+    case 0x02:  // speed (km/h x10) and incline (a WalkingPad has none)
+      if (len < 3) return false;
+      wpQueue(walkingpad::CMD_SPEED, p[2]);
+      return true;
+    case 0x03:  // stop
+    case 0x06:  // pause
+      gWpQueue.clear();  // a stop goes first, and twice in case the pad ignored one
+      wpQueue(walkingpad::CMD_SPEED, 0);
+      wpQueue(walkingpad::CMD_SPEED, 0);
+      return true;
+    default:
+      return false;
+  }
+}
+
 void drainRx() {
   Packet p;
   while (xQueueReceive(gRxQueue, &p, 0) == pdTRUE) {
+    if (p.src == SRC_WALKINGPAD) {  // not passed to apps as-is: they get FTMS made from it
+      wpHandle(p);
+      continue;
+    }
     relayFromTreadmill(p.src, p.data, p.len);  // 1:1 to the FitShow app, if connected
     if (p.src != SRC_FITSHOW) {
       handleFtms(p);
@@ -503,6 +616,8 @@ void treadmillLoop() {
     gWriteChr = nullptr;
     gFtmsCp = nullptr;
     gHasFtms = false;
+    gWpWrite = nullptr;
+    gWpQueue.clear();
     relayTreadmillReady(false);
     if (gState == State::Connected) setState(State::Backoff);
   }
@@ -529,6 +644,7 @@ void treadmillLoop() {
 
     case State::Connected:
       drainRx();
+      if (gWpWrite) wpLoop(now);
       if (gWriteChr && !relayFitshowAppActive()) {  // while the FitShow app talks to it, the app polls; we only listen
         if (gInfoSent < sizeof(kInfoRequests) / sizeof(kInfoRequests[0])) {
           if (now - gLastTx > 300) sendFrame(kInfoRequests[gInfoSent++], 2);
@@ -581,7 +697,8 @@ String treadmillStateText() {
     case State::Backoff: return "waiting to retry";
     case State::Connected:
       return String("connected to '") + gTargetName.c_str() + "' " + gTargetAddr.toString().c_str() +
-             " (FitShow " + (gWriteChr ? "yes" : "no") + ", FTMS " + (gHasFtms ? "yes" : "no") + ")";
+             " (FitShow " + (gWriteChr ? "yes" : "no") + ", FTMS " + (gHasFtms ? "yes" : "no") +
+             (gWpWrite ? ", WalkingPad yes" : "") + ")";
   }
   return "?";
 }
@@ -605,12 +722,15 @@ bool treadmillLastFtms(ftms::TreadmillData& out, uint32_t& ageMs) {
 // ---------- control (used only by control.cpp, which enforces the safety limits) ----------
 
 bool treadmillConnected() { return gState == State::Connected && gClient && gClient->isConnected(); }
-bool treadmillHasFitshow() { return treadmillConnected() && gWriteChr; }
+// A WalkingPad counts as FitShow here: its status and control are translated (see wpControl).
+bool treadmillHasFitshow() { return treadmillConnected() && (gWriteChr || gWpWrite); }
+bool treadmillIsWalkingPad() { return treadmillConnected() && gWpWrite && !gWriteChr; }
 bool treadmillHasFtmsControl() { return treadmillConnected() && gFtmsCp; }
 bool treadmillHasFtms() { return treadmillConnected() && gHasFtms; }
 
 bool treadmillFitshowControl(const uint8_t* payload, size_t len) {
   if (!treadmillHasFitshow()) return false;
+  if (!gWriteChr) return wpControl(payload, len);
   return sendFrame(payload, len);
 }
 
@@ -632,7 +752,7 @@ bool treadmillFtmsLastResponse(uint8_t& op, uint8_t& result, uint32_t& ageMs) {
 // ---------- relay writes (app -> treadmill), raw and unchanged ----------
 
 bool treadmillRelayWriteFitshow(const uint8_t* data, size_t len) {
-  if (!treadmillHasFitshow()) return false;
+  if (!treadmillConnected() || !gWriteChr) return false;  // not for a WalkingPad: the FitShow app cannot drive it
   gLastTx = millis();
   return gWriteChr->writeValue(data, len, !gWriteChr->canWriteNoResponse());
 }
@@ -653,7 +773,7 @@ String treadmillCandidatesJson() {
     String name;
     for (char ch : c.name) if (ch != '"' && ch != '\\' && (uint8_t)ch >= 0x20) name += ch;
     j += "{\"address\":\"" + String(c.addr.c_str()) + "\",\"name\":\"" + name + "\",\"rssi\":" + String(c.rssi) +
-         ",\"fitshow\":" + (c.fitshow ? "true" : "false") + ",\"ftms\":" + (c.ftms ? "true" : "false") +
+         ",\"fitshow\":" + (c.fitshow ? "true" : "false") + ",\"ftms\":" + (c.ftms ? "true" : "false") + ",\"walkingpad\":" + (c.walkingpad ? "true" : "false") +
          ",\"seen_s_ago\":" + String((millis() - c.seenAt) / 1000) + "}";
   }
   return j + "]";

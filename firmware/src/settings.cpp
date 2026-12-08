@@ -70,6 +70,7 @@ void settingsLoad() {
   cfg.hrEnabled = prefs.getBool("hren", false);
   cfg.hrAddr = prefs.getString("hraddr", "");
   cfg.hrToApps = prefs.getBool("hrapps", false);
+  cfg.footpod = prefs.getBool("footpod", false);
   cfg.maintKm = prefs.getInt("maintkm", 300);
   cfg.maintDays = prefs.getInt("maintdays", 90);
   cfg.updateCheck = prefs.getBool("updchk", true);
@@ -112,6 +113,7 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   float f;
   if (!str("bridge_name", n.bridgeName, 29, true, false)) return false;
   if (get("hr_enabled", v)) n.hrEnabled = v == "1" || v == "true" || v == "on";
+  if (get("footpod", v)) { bool b = v == "1" || v == "true" || v == "on"; restart |= b != n.footpod; n.footpod = b; }
   if (get("hr_to_apps", v)) { bool b = v == "1" || v == "true" || v == "on"; restart |= b != n.hrToApps; n.hrToApps = b; }
   if (get("update_check", v)) n.updateCheck = v == "1" || v == "true" || v == "on";
   if (get("update_beta", v)) n.updateBeta = v == "1" || v == "true" || v == "on";
@@ -171,6 +173,7 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   prefs.putBool("hren", n.hrEnabled);
   prefs.putString("hraddr", n.hrAddr);
   prefs.putBool("hrapps", n.hrToApps);
+  prefs.putBool("footpod", n.footpod);
   prefs.putInt("maintkm", n.maintKm);
   prefs.putInt("maintdays", n.maintDays);
   prefs.putBool("updchk", n.updateCheck);
@@ -232,6 +235,7 @@ String settingsJson() {
   j += ",\"hr_enabled\":" + String(cfg.hrEnabled ? "true" : "false");
   j += ",\"hr_address\":" + jsonStr(cfg.hrAddr);
   j += ",\"hr_to_apps\":" + String(cfg.hrToApps ? "true" : "false");
+  j += ",\"footpod\":" + String(cfg.footpod ? "true" : "false");
   j += ",\"maint_km\":" + String(cfg.maintKm);
   j += ",\"maint_days\":" + String(cfg.maintDays);
   j += ",\"update_check\":" + String(cfg.updateCheck ? "true" : "false");

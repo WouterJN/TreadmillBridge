@@ -2,6 +2,7 @@
 
 #include <WiFi.h>
 
+#include "config.h"
 #include "improv.h"
 #include "log.h"
 #include "settings.h"
@@ -51,7 +52,7 @@ static void handleRpc(const std::vector<uint8_t>& data) {
       else sendPacket(improv::statePacket(gConnectDeadline ? improv::kProvisioning : improv::kReady));
       break;
     case improv::kGetInfo:
-      sendPacket(improv::resultPacket(improv::kGetInfo, {"Treadmill Bridge", FW_VERSION, "ESP32", "Treadmill Bridge"}));
+      sendPacket(improv::resultPacket(improv::kGetInfo, {"Treadmill Bridge", FW_VERSION, CHIP_NAME, "Treadmill Bridge"}));
       break;
     case improv::kGetNetworks:
       sendNetworks();

@@ -12,6 +12,7 @@
 #include "control.h"
 #include "ftms.h"
 #include "hr.h"
+#include "rsc.h"
 #include "treadmill.h"
 
 namespace {
@@ -46,6 +47,33 @@ uint32_t gAppTx = 0, gAppRx = 0;
 volatile uint32_t gLastFitshowWrite = 0;  // when an app last wrote to FFF2
 volatile uint16_t gAppMtu = 23;           // smallest MTU of the connected apps
 NimBLECharacteristic* gHrMeasure = nullptr;  // own Heart Rate service (setting hr_to_apps)
+NimBLECharacteristic* gRscMeasure = nullptr; // own Running Speed and Cadence service = footpod (setting footpod)
+bridge::CadenceMeter gCadence;
+
+// The ESP32's Bluetooth controller holds at most 3 connections: the treadmill, a strap, apps and watches share them.
+constexpr int kMaxBleConnections = 3;
+int bleSlotsUsed() { return gAppConnections + (treadmillConnected() ? 1 : 0) + (hrConnected() ? 1 : 0); }
+
+// Footpod data once a second: speed and distance from the treadmill, cadence from its step counter.
+void footpodLoop() {
+  static uint32_t last = 0;
+  if (!gRscMeasure || gAppConnections == 0 || millis() - last < 1000) return;
+  last = millis();
+  ftms::TreadmillData t;
+  fitshow::Status s;
+  uint32_t ageT = 0, ageS = 0;
+  bool haveT = treadmillLastFtms(t, ageT) && ageT < 3000;
+  bool haveS = treadmillLastStatus(s, ageS) && ageS < 3000 && s.hasMetrics;
+  float kmh = haveT && t.hasSpeed ? t.speedKmh : (haveS ? s.speedKmh() : 0);
+  bool haveDist = (haveT && t.hasDistance) || haveS;
+  uint32_t dist = haveT && t.hasDistance ? t.distanceM : (haveS ? s.distanceRaw : 0);
+  uint8_t cadence = haveS ? gCadence.update(s.steps, millis()) : 0;
+  if (kmh <= 0) cadence = 0;
+  uint8_t m[8];
+  size_t n = bridge::rscMeasurement(kmh, cadence, haveDist, dist, m);
+  gRscMeasure->setValue(m, n);
+  gRscMeasure->notify();
+}
 
 // Strap heart rate for the apps: only when the setting is on and the strap sends fresh values.
 bool strapForApps(uint8_t& bpm) { return cfg.hrToApps && hrBpm(bpm) && bpm > 0; }
@@ -309,8 +337,13 @@ void startAdvertising() {
     const uint8_t ftmsAd[] = {0x03, 0x03, 0x26, 0x18, 0x06, 0x16, 0x26, 0x18, 0x01, 0x01, 0x00};
     scanData.addData(ftmsAd, sizeof(ftmsAd));
   }
-  String name = cfg.bridgeName;
   size_t room = advHasFtms ? 29 : 18;  // 31 bytes per scan response
+  if (cfg.footpod) {  // watches look for the footpod service (0x1814)
+    const uint8_t rscAd[] = {0x03, 0x02, 0x14, 0x18};
+    scanData.addData(rscAd, sizeof(rscAd));
+    room -= sizeof(rscAd);
+  }
+  String name = cfg.bridgeName;
   if (name.length() > room) name = name.substring(0, room);
   scanData.setName(name.c_str(), name.length() == cfg.bridgeName.length());
   adv->setAdvertisementData(advData);
@@ -373,10 +406,21 @@ void relaySetup() {
     loc->setValue(&chest, 1);
   }
 
+  // Running Speed and Cadence service: the bridge as a footpod for sports watches.
+  NimBLEService* rsc = nullptr;
+  if (cfg.footpod) {
+    rsc = gServer->createService(NimBLEUUID((uint16_t)0x1814));
+    gRscMeasure = rsc->createCharacteristic(NimBLEUUID((uint16_t)0x2a53), NIMBLE_PROPERTY::NOTIFY);
+    NimBLECharacteristic* feat = rsc->createCharacteristic(NimBLEUUID((uint16_t)0x2a54), NIMBLE_PROPERTY::READ);
+    const uint8_t f[2] = {0x02, 0x00};  // total distance supported
+    feat->setValue(f, 2);
+  }
+
   info->start();
   fs->start();
   ftms->start();
   if (hrs) hrs->start();
+  if (rsc) rsc->start();
   gServer->start();
   logf("RELAY: GATT server ready, will advertise as '%s' once the treadmill is connected", cfg.bridgeName.c_str());
 #else
@@ -410,7 +454,8 @@ void relayTreadmillReady(bool ready) {
     gEmu = Emu{};
     if (gEmulate) {
       emuSetupValues();
-      logf("RELAY: FTMS for apps is translated from FitShow (%s)", treadmillHasFtms() ? "setting" : "treadmill has no FTMS");
+      logf("RELAY: FTMS for apps is translated from %s (%s)", treadmillIsWalkingPad() ? "the WalkingPad" : "FitShow",
+           treadmillHasFtms() ? "setting" : "treadmill has no FTMS");
     }
     startAdvertising();
   } else {
@@ -488,9 +533,12 @@ void relayLoop() {
     gHrMeasure->setValue(m, 2);
     gHrMeasure->notify();
   }
+  footpodLoop();
   // Re-start advertising after an app disconnects (NimBLE stops it on connect). Retry at most every 5 s.
+  // With the footpod on, also while a Bluetooth slot is free: a watch and an app can be connected together.
   static uint32_t lastTry = 0;
-  if (gTreadmillReady && gAppConnections == 0 && !NimBLEDevice::getAdvertising()->isAdvertising() &&
+  bool wantAdv = gAppConnections == 0 || (cfg.footpod && bleSlotsUsed() < kMaxBleConnections);
+  if (gTreadmillReady && wantAdv && !NimBLEDevice::getAdvertising()->isAdvertising() &&
       millis() - lastTry > 5000) {
     lastTry = millis();
     startAdvertising();
@@ -505,9 +553,10 @@ bool relayFtmsTranslated() { return gEmulate; }
 String relayStateText() {
 #if RELAY_ENABLED
   if (!gServer) return "disabled";
-  String s = gAppConnections > 0 ? "app connected" : (gAdvertising ? "advertising" : "idle");
+  String s = gAppConnections > 1 ? String(gAppConnections) + " devices connected"
+             : gAppConnections > 0 ? "app connected" : (gAdvertising ? "advertising" : "idle");
   s += " as '" + cfg.bridgeName + "', FTMS " + (gEmulate ? "translated from FitShow" : "passed through") +
-       (cfg.hrToApps ? ", strap heart rate to apps" : "") + ", app->treadmill " + String(gAppTx) + ", treadmill->app " + String(gAppRx);
+       (cfg.hrToApps ? ", strap heart rate to apps" : "") + (cfg.footpod ? ", footpod for watches" : "") + ", app->treadmill " + String(gAppTx) + ", treadmill->app " + String(gAppRx);
   return s;
 #else
   return "disabled";

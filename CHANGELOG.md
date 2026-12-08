@@ -10,6 +10,15 @@ update when its version is higher than the installed one.
   <https://wouterjn.github.io/TreadmillBridge/>, no tools needed.
 - **Wi-Fi over USB**: right after installing, the web installer asks for your Wi-Fi network and sends it to the
   bridge over the USB cable (Improv Wi-Fi), then opens the setup page. The setup hotspot still works as before.
+- **Footpod for sports watches**: the bridge can also act as a Bluetooth running footpod (Running Speed and
+  Cadence), so Garmin, Polar, Coros and Suunto watches record the treadmill's exact speed, distance and cadence.
+  Off by default (Settings → Bluetooth).
+- **WalkingPad support**: KingSmith WalkingPads with their own protocol (A1, R1, P1, C1 and similar) work like any
+  other treadmill: dashboard, statistics, Home Assistant, control and FTMS for apps.
+- **ESP32-S3 and ESP32-C3**: release files for these chips too; the web installer picks the right one, and each
+  bridge only installs updates for its own chip.
+- **Tablet mode**: a full-screen view with huge numbers, a big STOP button and speed buttons (⛶ Tablet in the
+  menu, or open the dashboard with `#tablet`).
 - **Beta channel**: under Settings → Updates and backup you can choose to also get pre-releases (e.g.
   0.16.0-beta.1) before everyone else.
 

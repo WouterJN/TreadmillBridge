@@ -54,7 +54,7 @@ jobs:
         run: |
           # no build-machine paths inside the binary
           export PLATFORMIO_BUILD_FLAGS="-fmacro-prefix-map=$HOME/.platformio/=/pio/ -fmacro-prefix-map=$GITHUB_WORKSPACE/=/src/ -fdebug-prefix-map=$HOME/=/"
-          pio run -e esp32dev
+          pio run -e esp32dev -e esp32s3 -e esp32c3
       - name: Package
         run: scripts/package.sh "$RUNNER_TEMP/out"
       - name: Create release
@@ -64,12 +64,10 @@ jobs:
           PRE_FLAG=""
           if [ "$PRERELEASE" = true ]; then PRE_FLAG="--prerelease"; fi
           gh release create "$GITHUB_REF_NAME" --verify-tag $PRE_FLAG --title "Treadmill Bridge $GITHUB_REF_NAME" \
-            --notes-file "$RUNNER_TEMP/notes.md" \
-            "$RUNNER_TEMP/out/treadmill-bridge-full.bin" "$RUNNER_TEMP/out/treadmill-bridge-ota.bin" \
-            "$RUNNER_TEMP/out/SHA256SUMS.txt"
+            --notes-file "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP"/out/treadmill-bridge*.bin "$RUNNER_TEMP/out/SHA256SUMS.txt"
       - name: Web installer files
         if: steps.version.outputs.prerelease == 'false'
-        run: scripts/site.sh "$VERSION" "$RUNNER_TEMP/out/treadmill-bridge-full.bin" "$RUNNER_TEMP/site"
+        run: scripts/site.sh "$VERSION" "$RUNNER_TEMP/out" "$RUNNER_TEMP/site"
       - uses: actions/upload-pages-artifact@v5
         if: steps.version.outputs.prerelease == 'false'
         with:

@@ -63,6 +63,21 @@
 // ---- Firmware updates ----
 // GitHub repository whose latest release the bridge checks (Settings → "Check for updates"). Its release must have
 // an asset named treadmill-bridge-ota.bin.
+// Release file with the update for this chip (set per chip in platformio.ini; the classic ESP32 keeps the old name).
+#ifndef OTA_ASSET
+#define OTA_ASSET "treadmill-bridge-ota.bin"
+#endif
+// Chip name, as the web installer and the Bridge tab show it.
+#if __has_include(<sdkconfig.h>)
+#include <sdkconfig.h>
+#endif
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+#define CHIP_NAME "ESP32-S3"
+#elif defined(CONFIG_IDF_TARGET_ESP32C3)
+#define CHIP_NAME "ESP32-C3"
+#else
+#define CHIP_NAME "ESP32"
+#endif
 #ifndef UPDATE_REPO
 #define UPDATE_REPO "WouterJN/TreadmillBridge"
 #endif

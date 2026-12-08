@@ -25,8 +25,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG=$(gh release view --json tagName -q .tagName)  # "latest" = newest stable release, never a pre-release
-          gh release download "$TAG" --pattern treadmill-bridge-full.bin --dir "$RUNNER_TEMP"
-          scripts/site.sh "${TAG#v}" "$RUNNER_TEMP/treadmill-bridge-full.bin" "$RUNNER_TEMP/site"
+          mkdir -p "$RUNNER_TEMP/rel"
+          gh release download "$TAG" --pattern 'treadmill-bridge*-full.bin' --dir "$RUNNER_TEMP/rel"
+          scripts/site.sh "${TAG#v}" "$RUNNER_TEMP/rel" "$RUNNER_TEMP/site"
       - uses: actions/upload-pages-artifact@v5
         with:
           path: ${{ runner.temp }}/site

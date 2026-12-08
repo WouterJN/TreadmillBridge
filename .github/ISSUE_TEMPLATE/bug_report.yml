@@ -24,7 +24,7 @@ body:
     id: board
     attributes:
       label: ESP32 board
-      placeholder: ESP32 DevKit V1, ESP32-PICO-D4, …
+      placeholder: ESP32 DevKit V1, ESP32-PICO-D4, ESP32-S3 DevKitC, ESP32-C3 SuperMini, …
   - type: dropdown
     id: area
     attributes:

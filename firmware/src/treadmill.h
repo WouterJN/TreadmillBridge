@@ -26,6 +26,7 @@ bool treadmillConnected();
 bool treadmillHasFitshow();
 bool treadmillHasFtmsControl();
 bool treadmillHasFtms();  // treadmill offers FTMS (0x1826) itself
+bool treadmillIsWalkingPad();  // KingSmith WalkingPad (own protocol, translated to/from FitShow)
 bool treadmillFitshowControl(const uint8_t* payload, size_t len);  // no read-only check
 bool treadmillFtmsControl(const uint8_t* data, size_t len);        // writes the FTMS control point
 bool treadmillFtmsLastResponse(uint8_t& op, uint8_t& result, uint32_t& ageMs);

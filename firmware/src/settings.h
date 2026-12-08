@@ -28,6 +28,7 @@ struct Settings {
   String wifiPass;
   bool hrEnabled;         // heart-rate strap on/off (default off)
   String hrAddr;          // heart-rate strap address ("" = off)
+  bool footpod;           // also act as a Bluetooth running footpod (RSC) for sports watches, default off [restart]
   bool hrToApps;          // send the strap's heart rate to apps (FitShow / FTMS / heart-rate service), default off [restart]
   // Maintenance reminder (e.g. lubricate the belt): every maintKm km or maintDays days, 0 = off
   int maintKm;

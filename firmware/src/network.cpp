@@ -106,7 +106,7 @@ static String jsonErr(const String& e) { return "{\"ok\":false,\"error\":\"" + e
 
 static void handleApiStatus() {
   if (!requireAuth()) return;
-  String j = "{\"version\":\"" FW_VERSION "\",\"uptime_s\":" + String(millis() / 1000);
+  String j = "{\"version\":\"" FW_VERSION "\",\"chip\":\"" CHIP_NAME "\",\"uptime_s\":" + String(millis() / 1000);
   j += ",\"rssi\":" + String(WiFi.RSSI());
   j += ",\"connected\":" + String(treadmillConnected() ? "true" : "false");
   j += ",\"fitshow\":" + String(treadmillHasFitshow() ? "true" : "false");

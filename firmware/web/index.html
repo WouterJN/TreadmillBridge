@@ -94,12 +94,41 @@ padding:10px 16px;border-radius:10px;opacity:0;transition:.25s;pointer-events:no
 }
 @media(max-width:480px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 table.hist{width:100%;border-collapse:collapse;font-size:13px}table.hist th,table.hist td{padding:4px 6px;text-align:right;border-bottom:1px solid #8883;white-space:nowrap}table.hist th:first-child,table.hist td:first-child{text-align:left}
+/* Tablet mode: full screen, huge numbers, for a tablet or phone on the treadmill */
+#tm{position:fixed;inset:0;z-index:50;background:#0b0e12;display:none;flex-direction:column;padding:max(12px,env(safe-area-inset-top)) 16px max(12px,env(safe-area-inset-bottom));gap:12px;user-select:none}
+#tm.open{display:flex}
+#tm .top{display:flex;align-items:center;gap:12px;color:var(--mut);font-size:clamp(14px,2.2vh,20px)}
+#tm .top .clock{font-variant-numeric:tabular-nums;color:var(--txt);font-weight:600}
+#tm .top button{margin-left:auto;font-size:18px;padding:8px 16px}
+#tm .main{flex:1 1 auto;min-height:0;display:grid;gap:12px;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
+#tm .hero{display:flex;flex-direction:column;justify-content:center;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:20px;min-height:0;min-width:0;overflow:hidden}
+#tm .spd{font-size:clamp(56px,min(26vh,15vw),300px);white-space:nowrap;font-weight:800;line-height:.95;letter-spacing:-4px;font-variant-numeric:tabular-nums}
+#tm .spd small{font-size:.18em;color:var(--mut);letter-spacing:0;margin-left:8px;font-weight:600}
+#tm .tme{font-size:clamp(28px,min(9vh,7vw),110px);font-weight:700;font-variant-numeric:tabular-nums;margin-top:1vh}
+#tm .st{font-size:clamp(14px,2.4vh,22px);color:var(--mut);margin-top:.6vh}
+#tm .st.run{color:var(--ok)}
+#tm .grid{display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:1fr;gap:12px;min-height:0}
+#tm .t{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:1.2vh 14px;display:flex;flex-direction:column;justify-content:center;min-height:0;min-width:0;overflow:hidden}
+#tm .t .l{color:var(--mut);font-size:clamp(13px,2vh,20px)}
+#tm .t .v{font-size:clamp(22px,min(7vh,4.2vw),84px);font-weight:750;font-variant-numeric:tabular-nums;line-height:1.05;white-space:nowrap}
+#tm .t .v small{font-size:.38em;color:var(--mut);margin-left:4px;font-weight:600}
+#tm .t.hr .v{color:#ff7a85}
+#tm .ctl{display:grid;grid-template-columns:1fr 1fr 2.2fr 1fr 1fr;gap:12px}
+#tm .ctl button{font-size:clamp(20px,3.6vh,36px);font-weight:700;padding:2.2vh 0;border-radius:16px}
+#tm .ctl .stp{background:var(--bad);border-color:var(--bad);color:#fff;letter-spacing:.06em}
+#tm .ctl .go{background:var(--ok);border-color:var(--ok);color:#04150b}
+@media (orientation:portrait){#tm .main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) minmax(0,1.2fr)}
+ #tm .spd{font-size:clamp(56px,min(16vh,26vw),300px)}#tm .tme{font-size:clamp(28px,min(6vh,12vw),110px)}
+ #tm .t .v{font-size:clamp(22px,min(5vh,9vw),84px)}
+ #tm .ctl{grid-template-columns:repeat(4,1fr)}#tm .ctl .stp{grid-column:1/-1;order:5}}
+nav .tabbtn{color:var(--acc)}
 </style></head><body>
 <header>
  <h1>Treadmill Bridge <small id="ver"></small></h1>
  <nav id="nav">
   <button data-p="workout" class="act">Workout</button><button data-p="graph">Graph</button><button data-p="stats">Stats</button>
   <button data-p="log">Log</button><button data-p="bridge">Bridge</button><button data-p="settings">Settings</button>
+  <button class="tabbtn" id="b-tm" title="Full screen with big numbers, for a tablet or phone on the treadmill">⛶ Tablet</button>
  </nav>
  <div class="pills">
   <span class="pill" id="p-tm" title="Treadmill"><span class="dot"></span><span class="t">Treadmill</span></span>
@@ -223,6 +252,8 @@ table.hist{width:100%;border-collapse:collapse;font-size:13px}table.hist th,tabl
  <div class="card"><h2>Bluetooth</h2><div class="f">
   <label for="s-bridge_name">Name in apps</label><input id="s-bridge_name" type="text" maxlength="29">
   <label for="s-relay_enabled">App relay</label><select id="s-relay_enabled"><option value="1">on</option><option value="0">off</option></select>
+  <label for="s-footpod">Footpod for watches</label><select id="s-footpod"><option value="0">off</option><option value="1">on</option></select>
+  <div class="h">The bridge also acts as a Bluetooth running footpod: pair it on your Garmin, Polar, Coros or Suunto watch as a foot pod (speed source: foot pod) and the watch records the treadmill's exact speed and distance. The ESP32 can hold 3 Bluetooth connections: treadmill, plus two of strap / app / watch. Needs a restart.</div>
   <label for="s-ftms_mode">FTMS for apps</label><select id="s-ftms_mode"><option value="auto">auto</option><option value="translate">always translate from FitShow</option></select>
   <div class="h">For Zwift, Kinomap, QZ and other FTMS apps. Auto: the treadmill's own FTMS, or translated from FitShow if it has none. "Always translate" helps when a treadmill's own FTMS is limited.</div>
   <label for="s-treadmill_address">Treadmill address</label><input id="s-treadmill_address" type="text" placeholder="empty = first FitShow/FTMS treadmill">
@@ -280,6 +311,25 @@ table.hist{width:100%;border-collapse:collapse;font-size:13px}table.hist th,tabl
   <button id="b-reload" style="flex:0 0 auto">Undo changes</button><button id="b-defaults" style="flex:0 0 auto">Defaults</button>
   <div class="banner" id="smsg"></div><button id="b-restart2" style="flex:0 0 auto;display:none">Restart now</button></div>
 </section>
+<div id="tm">
+ <div class="top"><span class="clock" id="tm-clock"></span><span id="tm-name"></span><span id="tm-msg"></span><button id="tm-x" type="button">✕ Exit</button></div>
+ <div class="main">
+  <div class="hero"><div class="spd" id="tm-spd">0.0<small>km/h</small></div><div class="tme" id="tm-time">0:00</div><div class="st" id="tm-st">–</div></div>
+  <div class="grid">
+   <div class="t"><div class="l">Distance</div><div class="v" id="tm-dist">0.00<small>km</small></div></div>
+   <div class="t"><div class="l">Pace</div><div class="v" id="tm-pace">–<small>/km</small></div></div>
+   <div class="t hr"><div class="l">Heart rate</div><div class="v" id="tm-hr">–<small>bpm</small></div></div>
+   <div class="t"><div class="l">Calories</div><div class="v" id="tm-kcal">0<small>kcal</small></div></div>
+   <div class="t"><div class="l">Incline</div><div class="v" id="tm-inc">0<small>%</small></div></div>
+   <div class="t"><div class="l">Steps</div><div class="v" id="tm-steps">0</div></div>
+  </div>
+ </div>
+ <div class="ctl">
+  <button type="button" data-tsp="-0.5">−0.5</button><button type="button" data-tsp="-0.1">−0.1</button>
+  <button type="button" class="stp" id="tm-stop">STOP</button>
+  <button type="button" data-tsp="0.1">+0.1</button><button type="button" data-tsp="0.5">+0.5</button>
+ </div>
+</div>
 <div class="toast" id="toast"></div>
 <script>
 const $=id=>document.getElementById(id);
@@ -329,7 +379,7 @@ document.addEventListener('keydown',e=>{if(/INPUT|SELECT|TEXTAREA/.test(e.target
 function metrics(j){const f=j.ftms_data||{},s=j.fitshow_status||{},fr=o=>o.age_ms!==undefined&&o.age_ms<5000,F=fr(f)?f:{},X=fr(s)?s:{};
  return{speed:F.kmh??X.kmh??0,inc:F.incline_pct??X.incline??0,dist:F.distance_m??X.distance_raw??0,secs:F.seconds??X.seconds??0,
  kcal:F.kcal??0,hr:(j.hr_strap&&j.hr_strap.bpm)||F.hr||X.hr||0,steps:X.steps??0,state:X.state||(F.kmh>0?'running':'–'),src:[fr(f)?'FTMS':null,fr(s)?'FitShow':null].filter(Boolean).join(' + ')}}
-function render(j){S=j;const c=j.control,m=metrics(j);lim=c.limits||lim;chips();
+function render(j){S=j;renderTablet(j);const c=j.control,m=metrics(j);lim=c.limits||lim;chips();
  if(!render.done){render.done=1;tSpeed=clampSp(lim.start_kmh||c.target_kmh||2);showTargets()}
  $('ver').textContent='v'+j.version+(j.update&&j.update.available?' · update '+j.update.latest:'');$('tmname').textContent=j.connected?(j.treadmill||'').replace(/^connected to /,''):'';$('hbs').textContent=lim.heartbeat_s;
  pill('p-tm',j.connected?'on':'off');pill('p-app',j.app_connected?'on':'');
@@ -405,9 +455,9 @@ async function restart(){if(!confirm('Restart the bridge? The page reconnects by
  toast(r.ok?'Restarting…':r.error)}
 $('b-restart').onclick=restart;$('b-restart2').onclick=restart;
 // settings
-const SK=['require_arm','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','maint_km','maint_days','update_check','update_beta','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid'];
+const SK=['require_arm','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','footpod','maint_km','maint_days','update_check','update_beta','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid'];
 async function loadSettings(force){if(loadSettings.done&&!force)return;try{const j=await (await fetch('/api/settings',{cache:'no-store'})).json();
- SK.forEach(k=>{const e=$('s-'+k);if(e)e.value=(k==='relay_enabled'||k==='require_arm'||k==='hr_enabled'||k==='hr_to_apps'||k==='update_check'||k==='update_beta')?(j[k]?'1':'0'):j[k]});
+ SK.forEach(k=>{const e=$('s-'+k);if(e)e.value=(k==='relay_enabled'||k==='require_arm'||k==='hr_enabled'||k==='hr_to_apps'||k==='footpod'||k==='update_check'||k==='update_beta')?(j[k]?'1':'0'):j[k]});
  $('s-mqtt_password').placeholder=j.mqtt_password_set?'unchanged (set)':'not set';
  ['mqtt_password','admin_password','admin_password2','wifi_password'].forEach(k=>$('s-'+k).value='');$('s-wifi_password').placeholder=j.wifi_password_set?'unchanged (set)':'unchanged';loadSettings.done=1;banner($('smsg'),'')}catch(e){banner($('smsg'),'Could not load settings')}}
 $('b-reload').onclick=()=>loadSettings(true);
@@ -426,7 +476,7 @@ $('b-findhr').onclick=async()=>{const L=$('hrlist');L.innerHTML='<span class="no
   b.onclick=()=>{$('s-hr_address').value=t.address};L.appendChild(b)})}catch(e){L.innerHTML=''}};
 $('b-findtm').onclick=async()=>{try{const l=await (await fetch('/api/treadmills',{cache:'no-store'})).json();
  $('tmlist').innerHTML=l.length?'':'<span class="note">None seen yet (the list fills while the bridge is searching).</span>';
- l.forEach(t=>{const b=document.createElement('button');b.type='button';b.textContent=(t.name||'?')+' · '+t.address+' · '+t.rssi+' dBm'+(t.fitshow?' · FitShow':'')+(t.ftms?' · FTMS':'');
+ l.forEach(t=>{const b=document.createElement('button');b.type='button';b.textContent=(t.name||'?')+' · '+t.address+' · '+t.rssi+' dBm'+(t.fitshow?' · FitShow':'')+(t.ftms?' · FTMS':'')+(t.walkingpad?' · WalkingPad':'');
   b.onclick=()=>{$('s-treadmill_address').value=t.address};$('tmlist').appendChild(b)})}catch(e){}};
 $('b-save').onclick=async()=>{const p1=$('s-admin_password').value,p2=$('s-admin_password2').value;
  if(p1!==p2)return banner($('smsg'),'The two passwords are not the same');
@@ -463,7 +513,33 @@ $('b-restore').onclick=async()=>{const f=$('rs-file').files[0],c=$('rs-cnt').che
  banner($('bkmsg'),r.ok?(r.restart_needed?'Restored. Restart the bridge to apply everything.':'Restored.'):r.error,r.ok?'okb':'err');
  if(r.ok){$('b-restart2').style.display=r.restart_needed?'':'none';loadSettings(true);refresh()}};
 // start
-show((location.hash||'#workout').slice(1).replace(/[^a-z]/g,'')||'workout');
+
+// ---------- tablet mode ----------
+let wakeLock=null;
+async function tmOpen(){$('tm').classList.add('open');if(tab!=='workout')show('workout');history.replaceState(null,'','#tablet');
+ try{if(document.documentElement.requestFullscreen&&!document.fullscreenElement)await document.documentElement.requestFullscreen()}catch(e){}
+ try{if(navigator.wakeLock)wakeLock=await navigator.wakeLock.request('screen')}catch(e){}  // keeps the screen on (https only)
+ if(S)renderTablet(S)}
+function tmClose(){$('tm').classList.remove('open');history.replaceState(null,'','#workout');
+ try{if(document.fullscreenElement)document.exitFullscreen()}catch(e){}try{if(wakeLock)wakeLock.release()}catch(e){}wakeLock=null}
+$('b-tm').onclick=tmOpen;$('tm-x').onclick=tmClose;
+$('tm-stop').onclick=()=>$('b-stop').click();
+// +/− change the speed while the belt runs; while idle they set the start speed and the big button starts
+document.querySelectorAll('[data-tsp]').forEach(b=>b.onclick=()=>setTarget(tSpeed+ +b.dataset.tsp,tInc));
+function renderTablet(j){if(!$('tm').classList.contains('open'))return;const m=metrics(j),c=j.control,run=running()||m.speed>0;
+ const now=new Date();$('tm-clock').textContent=pad(now.getHours())+':'+pad(now.getMinutes());
+ $('tm-name').textContent=j.connected?'':'treadmill not connected';
+ $('tm-spd').innerHTML=(run?m.speed:tSpeed).toFixed(1)+'<small>'+(run?'km/h':'km/h start')+'</small>';
+ $('tm-time').textContent=fmtT(m.secs);
+ const st=$('tm-st');st.textContent=run?'running · control '+c.phase:(j.connected?'ready':'–');st.className='st'+(run?' run':'');
+ $('tm-dist').innerHTML=(m.dist/1000).toFixed(2)+'<small>km</small>';$('tm-pace').innerHTML=fmtPace(m.speed)+'<small>/km</small>';
+ $('tm-hr').innerHTML=(m.hr||'–')+'<small>bpm</small>';$('tm-kcal').innerHTML=m.kcal+'<small>kcal</small>';
+ $('tm-inc').innerHTML=(+m.inc).toFixed(0)+'<small>%</small>';$('tm-steps').textContent=m.steps;
+ const stp=$('tm-stop'),canStart=!run&&!$('b-start').disabled;
+ stp.textContent=run?'STOP':(canStart?'START '+tSpeed.toFixed(1):'STOP');stp.className=run||!canStart?'stp':'go';
+ stp.onclick=run||!canStart?()=>$('b-stop').click():()=>$('b-start').click()}
+if(location.hash==='#tablet')setTimeout(tmOpen,300);
+show(location.hash==='#tablet'?'workout':(location.hash||'#workout').slice(1).replace(/[^a-z]/g,'')||'workout');
 refresh();pollLog();setInterval(refresh,1000);setInterval(pollLog,2000);
 setInterval(()=>{if(Date.now()-okAt>4000){pill('p-tm','off');$('state').textContent='bridge not reachable'}},1000);
 </script></body></html>
