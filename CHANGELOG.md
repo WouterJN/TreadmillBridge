@@ -19,8 +19,6 @@ update when its version is higher than the installed one.
   before this version keep it on until you change it. STOP, the limits and the safety key work as before.
 - **Find treadmill** shows that it is searching (spinner and countdown), lists treadmills as they turn up, strongest
   first, and explains what to do when none is found.
-- **License**: from now on [PolyForm Noncommercial 1.0.0](LICENSE) instead of MIT. Free for personal and
-  non-commercial use; commercial use needs permission. Earlier releases (up to 0.15.1) stay under MIT.
 
 ## [0.15.1] - 2026-12-08
 
