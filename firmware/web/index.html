@@ -152,6 +152,11 @@ table.hist{width:100%;border-collapse:collapse;font-size:13px}table.hist th,tabl
 #tm .t .v{font-size:clamp(22px,min(7vh,4.2vw),84px);font-weight:750;font-variant-numeric:tabular-nums;line-height:1.05;white-space:nowrap}
 #tm .t .v small{font-size:.38em;color:var(--mut);margin-left:4px;font-weight:600}
 #tm .t.hr .v{color:#ff7a85}
+#tm .t.inc{position:relative;padding-right:calc(min(9vh,10vw)*2 + 34px)}
+#tm .ib{position:absolute;right:12px;top:50%;transform:translateY(-50%);display:flex;gap:8px}
+#tm .ib button{width:min(9vh,10vw);height:min(9vh,10vw);min-width:44px;min-height:44px;font-size:clamp(22px,4vh,40px);font-weight:700;border-radius:14px;padding:0}
+#tm .t.inc.noinc{padding-right:14px}#tm .t.inc.noinc .ib{display:none}
+#tm .ctl .incb{display:none}
 #tm .ctl{display:grid;grid-template-columns:1fr 1fr 2.2fr 1fr 1fr;gap:12px}
 #tm .ctl button{font-size:clamp(20px,3.6vh,36px);font-weight:700;padding:2.2vh 0;border-radius:16px}
 #tm .ctl .stp{background:var(--bad);border-color:var(--bad);color:#fff;letter-spacing:.06em}
@@ -160,6 +165,7 @@ table.hist{width:100%;border-collapse:collapse;font-size:13px}table.hist th,tabl
  #tm .spd{font-size:clamp(56px,min(16vh,26vw),300px)}#tm .tme{font-size:clamp(28px,min(6vh,12vw),110px)}
  #tm .t .v{font-size:clamp(22px,min(5vh,9vw),84px)}
  #tm .ctl{grid-template-columns:repeat(4,1fr)}#tm .ctl .stp{grid-column:1/-1;order:5}}
+@media (max-width:600px){#tm .t.inc{padding-right:14px}#tm .ib{display:none}#tm .ctl .incb{display:block;grid-column:span 2;font-size:20px;padding:1.4vh 0}#tm .ctl .incb.noinc{display:none}#tm .ctl button{padding:1.5vh 0;font-size:clamp(18px,3vh,30px)}#tm .spd{font-size:min(13vh,26vw)}#tm .tme{font-size:min(5.5vh,12vw)}#tm{gap:10px}}
 nav .tabbtn{color:var(--acc)}
 </style></head><body>
 <header>
@@ -357,7 +363,8 @@ nav .tabbtn{color:var(--acc)}
    <div class="t"><div class="l">Pace</div><div class="v" id="tm-pace">–<small>/km</small></div></div>
    <div class="t hr"><div class="l">Heart rate</div><div class="v" id="tm-hr">–<small>bpm</small></div></div>
    <div class="t"><div class="l">Calories</div><div class="v" id="tm-kcal">0<small>kcal</small></div></div>
-   <div class="t"><div class="l">Incline</div><div class="v" id="tm-inc">0<small>%</small></div></div>
+   <div class="t inc" id="tm-inct"><div class="l">Incline</div><div class="v" id="tm-inc">0<small>%</small></div>
+    <div class="ib"><button type="button" data-tin="-1" aria-label="Incline down">−</button><button type="button" data-tin="1" aria-label="Incline up">+</button></div></div>
    <div class="t"><div class="l">Steps</div><div class="v" id="tm-steps">0</div></div>
   </div>
  </div>
@@ -365,6 +372,7 @@ nav .tabbtn{color:var(--acc)}
   <button type="button" data-tsp="-0.5">−0.5</button><button type="button" data-tsp="-0.1">−0.1</button>
   <button type="button" class="stp" id="tm-stop">STOP</button>
   <button type="button" data-tsp="0.1">+0.1</button><button type="button" data-tsp="0.5">+0.5</button>
+  <button type="button" class="incb" data-tin="-1">Incline −</button><button type="button" class="incb" data-tin="1">Incline +</button>
  </div>
 </div>
 <div class="toast" id="toast"></div>
@@ -609,6 +617,7 @@ $('b-tm').onclick=tmOpen;$('tm-x').onclick=tmClose;
 $('tm-stop').onclick=()=>$('b-stop').click();
 // +/− change the speed while the belt runs; while idle they set the start speed and the big button starts
 document.querySelectorAll('[data-tsp]').forEach(b=>b.onclick=()=>setTarget(tSpeed+ +b.dataset.tsp,tInc));
+document.querySelectorAll('[data-tin]').forEach(b=>b.onclick=()=>setTarget(tSpeed,tInc+ +b.dataset.tin));
 function renderTablet(j){if(!$('tm').classList.contains('open'))return;const m=metrics(j),c=j.control,run=running()||m.speed>0;
  const now=new Date();$('tm-clock').textContent=pad(now.getHours())+':'+pad(now.getMinutes());
  $('tm-name').textContent=j.connected?'':'treadmill not connected';
@@ -617,7 +626,7 @@ function renderTablet(j){if(!$('tm').classList.contains('open'))return;const m=m
  const st=$('tm-st');st.textContent=run?'running · control '+c.phase:(j.connected?'ready':'–');st.className='st'+(run?' run':'');
  $('tm-dist').innerHTML=(m.dist/1000).toFixed(2)+'<small>km</small>';$('tm-pace').innerHTML=fmtPace(m.speed)+'<small>/km</small>';
  $('tm-hr').innerHTML=(m.hr||'–')+'<small>bpm</small>';$('tm-kcal').innerHTML=m.kcal+'<small>kcal</small>';
- $('tm-inc').innerHTML=(+m.inc).toFixed(0)+'<small>%</small>';$('tm-steps').textContent=m.steps;
+ $('tm-inc').innerHTML=(run?+m.inc:tInc).toFixed(0)+'<small>%</small>';$('tm-inct').classList.toggle('noinc',!lim.max_incline);document.querySelectorAll('#tm .incb').forEach(b=>b.classList.toggle('noinc',!lim.max_incline));$('tm-steps').textContent=m.steps;
  const stp=$('tm-stop'),canStart=!run&&!$('b-start').disabled;
  stp.textContent=run?'STOP':(canStart?'START '+tSpeed.toFixed(1):'STOP');stp.className=run||!canStart?'stp':'go';
  stp.onclick=run||!canStart?()=>$('b-stop').click():()=>$('b-start').click()}

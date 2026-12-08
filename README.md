@@ -71,7 +71,7 @@ Most treadmills that work with Zwift, Kinomap or the FitShow app speak one of th
 **See**
 - **Web dashboard** — live workout view, controls, speed/incline/heart-rate graph, statistics, log and settings.
   Works on a phone, tablet or desktop, and installs nothing.
-- **Tablet mode** — full screen with huge numbers, a big STOP button and speed buttons.
+- **Tablet mode** — full screen with huge numbers, a big STOP button and speed and incline buttons.
 - **Extra values appear automatically** when your treadmill reports them: average speed, elevation gain, kcal/h,
   MET, remaining time, power, machine and training status.
 

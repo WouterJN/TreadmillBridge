@@ -21,7 +21,7 @@ update when its version is higher than the installed one.
   the fields, sub-settings indented under the switch they belong to, a time zone picker instead of a POSIX rule,
   and a save bar that only appears when something changed. Settings that need a restart are marked. Update
   check, release channel, backup and restore moved to the Bridge tab.
-- **Tablet mode**: a full-screen view with huge numbers, a big STOP button and speed buttons (Tablet in the
+- **Tablet mode**: a full-screen view with huge numbers, a big STOP button, speed and incline buttons (Tablet in the
   menu, or open the dashboard with `#tablet`).
 - **Beta channel**: under Bridge → Firmware you can choose to also get pre-releases (e.g.
   0.16.0-beta.1) before everyone else.
