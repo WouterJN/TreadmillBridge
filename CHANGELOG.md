@@ -12,14 +12,18 @@ update when its version is higher than the installed one.
   bridge over the USB cable (Improv Wi-Fi), then opens the setup page. The setup hotspot still works as before.
 - **Footpod for sports watches**: the bridge can also act as a Bluetooth running footpod (Running Speed and
   Cadence), so Garmin, Polar, Coros and Suunto watches record the treadmill's exact speed, distance and cadence.
-  Off by default (Settings → Bluetooth).
+  Off by default (Settings → Apps & watches).
 - **WalkingPad support**: KingSmith WalkingPads with their own protocol (A1, R1, P1, C1 and similar) work like any
   other treadmill: dashboard, statistics, Home Assistant, control and FTMS for apps.
 - **ESP32-S3 and ESP32-C3**: release files for these chips too; the web installer picks the right one, and each
   bridge only installs updates for its own chip.
-- **Tablet mode**: a full-screen view with huge numbers, a big STOP button and speed buttons (⛶ Tablet in the
+- **Settings page regrouped** into Treadmill & safety, Workout, Apps & watches, Heart-rate strap and Network,
+  with switches, short help texts ("more…" for details), fields that only show when they apply, a time zone
+  picker instead of a POSIX rule, and a bar that counts unsaved changes. Settings that need a restart are marked ↻.
+  Update check, release channel, backup and restore moved to the Bridge tab.
+- **Tablet mode**: a full-screen view with huge numbers, a big STOP button and speed buttons (Tablet in the
   menu, or open the dashboard with `#tablet`).
-- **Beta channel**: under Settings → Updates and backup you can choose to also get pre-releases (e.g.
+- **Beta channel**: under Bridge → Firmware you can choose to also get pre-releases (e.g.
   0.16.0-beta.1) before everyone else.
 
 ### Changed

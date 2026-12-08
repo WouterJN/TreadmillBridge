@@ -76,8 +76,20 @@ input,select{font:inherit;background:var(--card2);color:var(--txt);border:1px so
 input[type=checkbox]{width:auto}
 .f{display:grid;grid-template-columns:minmax(110px,150px) minmax(0,1fr);gap:8px 12px;align-items:center;font-size:13.5px}
 .f label{color:var(--mut)}.f .h{grid-column:2;font-size:12px;color:var(--mut);margin-top:-4px}
-.actions{position:sticky;bottom:0;grid-column:1/-1;display:flex;gap:8px;align-items:center;background:var(--bg);padding-top:4px}
-.actions .banner{flex:1}
+.actions{position:sticky;bottom:var(--tab);grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--bg);padding:8px 0;border-top:1px solid transparent}
+.actions .banner{flex:1}.actions .legend{margin-left:auto}
+.actions.dirty{border-top-color:var(--warn)}.actions.dirty #dirty{color:var(--warn)}
+button.lnk{background:none;border:0;color:var(--mut);text-decoration:underline;padding:4px}
+.f h3{grid-column:1/-1;font-size:13px;margin:8px 0 0;font-weight:600}.f h3:first-child{margin-top:0}
+.fr{display:contents}.fr.off,.fr.hide{display:none}
+i.rs{font-style:normal;color:var(--acc);margin-left:3px;cursor:help}
+.h .more{display:none}.h.open .more{display:inline}.h .mt{color:var(--acc);cursor:pointer;white-space:nowrap}
+.sw{position:relative;display:inline-block;width:44px;height:24px;justify-self:start}
+.sw input{position:absolute;opacity:0;width:0;height:0}
+.sw span{position:absolute;inset:0;background:var(--line);border-radius:99px;cursor:pointer;transition:.15s}
+.sw span:before{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.15s}
+.sw input:checked+span{background:var(--ok)}.sw input:checked+span:before{transform:translateX(20px)}
+.sw input:focus-visible+span{outline:2px solid var(--acc);outline-offset:2px}
 a{color:var(--acc);text-decoration:none}
 .toast{position:fixed;left:50%;bottom:calc(var(--tab) + 18px);transform:translateX(-50%);background:var(--card2);border:1px solid var(--line);
 padding:10px 16px;border-radius:10px;opacity:0;transition:.25s;pointer-events:none;z-index:9}
@@ -89,7 +101,7 @@ padding:10px 16px;border-radius:10px;opacity:0;transition:.25s;pointer-events:no
  .pills .pill span.t{display:none}.pill{padding:4px 6px}
  #p-workout{grid-template-columns:1fr;grid-template-rows:auto auto}
  .tiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.tile{padding:6px 8px}
- .f{grid-template-columns:1fr}.f .h{grid-column:1}
+ .f{grid-template-columns:1fr}.f .h{grid-column:1}#p-settings{overflow:visible}
  html,body{overflow:auto}.page{height:auto;min-height:calc(100dvh - var(--hdr) - var(--tab));padding-bottom:calc(var(--tab) + 14px)}
 }
 @media(max-width:480px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -128,7 +140,7 @@ nav .tabbtn{color:var(--acc)}
  <nav id="nav">
   <button data-p="workout" class="act">Workout</button><button data-p="graph">Graph</button><button data-p="stats">Stats</button>
   <button data-p="log">Log</button><button data-p="bridge">Bridge</button><button data-p="settings">Settings</button>
-  <button class="tabbtn" id="b-tm" title="Full screen with big numbers, for a tablet or phone on the treadmill">⛶ Tablet</button>
+  <button class="tabbtn" id="b-tm" title="Full screen with big numbers, for a tablet or phone on the treadmill">Tablet</button>
  </nav>
  <div class="pills">
   <span class="pill" id="p-tm" title="Treadmill"><span class="dot"></span><span class="t">Treadmill</span></span>
@@ -228,7 +240,20 @@ nav .tabbtn{color:var(--acc)}
  <div class="card"><h2>Firmware</h2><div class="kv" id="upd"></div>
   <div class="row" style="margin-top:12px"><button id="b-updchk">Check now</button><button class="prim" id="b-updinst" style="display:none">Install</button></div>
   <p class="note">Checking and installing restart the bridge into a short update mode without Bluetooth (about 30 s for a check, 1–2 min for an install). Only while the belt is idle and no app is connected.
-  A file can still be uploaded by hand at <a href="/update">/update</a>.</p><div class="banner" id="updmsg"></div></div>
+  A file can still be uploaded by hand at <a href="/update">/update</a>.</p>
+  <div class="f" style="margin-top:10px">
+   <label for="s-update_check">Check weekly</label><label class="sw"><input type="checkbox" id="s-update_check"><span></span></label>
+   <div class="h">Sunday night, only when idle. Installing always needs a click here or in Home Assistant.</div>
+   <label for="s-update_beta">Channel</label><select id="s-update_beta"><option value="0">stable</option><option value="1">beta (pre-releases too)</option></select>
+   <div class="h">Beta gets new versions a few days earlier, but they are tested less.</div>
+  </div><div class="banner" id="updmsg"></div></div>
+ <div class="card"><h2>Backup</h2><div class="f">
+  <label>Download</label><div><a href="/api/backup"><button type="button">Download backup</button></a></div>
+  <div class="h">Settings (with the Wi-Fi and MQTT passwords, not the admin password) and the counters. Keep the file safe.</div>
+  <label for="rs-file">Restore</label><input id="rs-file" type="file" accept=".json,application/json">
+  <label></label><label style="color:var(--txt)"><input type="checkbox" id="rs-cnt" checked> also restore the counters (km, kcal, time, workouts)</label>
+  <label></label><div><button type="button" id="b-restore">Restore from file</button></div>
+ </div><div class="banner" id="bkmsg" style="margin-top:8px"></div></div>
  <div class="card"><h2>Treadmill Bluetooth services</h2><pre class="sv" id="svc">loading…</pre></div>
  <div class="card"><h2>Read-only FitShow command</h2>
   <div class="row"><input type="text" id="hex" placeholder="e.g. 50 02" style="flex:2"><button id="b-send">Send</button></div>
@@ -237,79 +262,70 @@ nav .tabbtn{color:var(--acc)}
 </section>
 
 <section class="page" id="p-settings">
- <div class="card"><h2>Control</h2><div class="f">
-  <label for="s-require_arm">Arming required</label><select id="s-require_arm"><option value="1">yes: Arm before Start</option><option value="0">no: Start works directly</option></select>
-  <div class="h">Same setting as the "Arming required" switch in Home Assistant.</div>
-  <label for="s-max_speed">Max speed (km/h)</label><input id="s-max_speed" type="number" step="0.1" min="1" max="18">
-  <label for="s-max_incline">Max incline</label><input id="s-max_incline" type="number" step="1" min="0" max="15">
-  <label for="s-max_run_min">Max run time (min)</label><input id="s-max_run_min" type="number" step="1" min="0" max="600"><div class="h">0 = no limit</div>
-  <label for="s-start_speed">Start speed (km/h)</label><input id="s-start_speed" type="number" step="0.1" min="1" max="18">
-  <label for="s-heartbeat_s">Auto-stop after (s)</label><input id="s-heartbeat_s" type="number" step="1" min="5" max="120">
-  <div class="h">Belt stops when the controlling page or Home Assistant is silent this long (5–120 s).</div>
-  <label for="s-speed_presets">Speed presets</label><input id="s-speed_presets" type="text">
-  <label for="s-incline_presets">Incline presets</label><input id="s-incline_presets" type="text"><div class="h">Comma-separated, e.g. 0,2,4,6</div>
- </div></div>
- <div class="card"><h2>Bluetooth</h2><div class="f">
-  <label for="s-bridge_name">Name in apps</label><input id="s-bridge_name" type="text" maxlength="29">
-  <label for="s-relay_enabled">App relay</label><select id="s-relay_enabled"><option value="1">on</option><option value="0">off</option></select>
-  <label for="s-footpod">Footpod for watches</label><select id="s-footpod"><option value="0">off</option><option value="1">on</option></select>
-  <div class="h">The bridge also acts as a Bluetooth running footpod: pair it on your Garmin, Polar, Coros or Suunto watch as a foot pod (speed source: foot pod) and the watch records the treadmill's exact speed and distance. The ESP32 can hold 3 Bluetooth connections: treadmill, plus two of strap / app / watch. Needs a restart.</div>
-  <label for="s-ftms_mode">FTMS for apps</label><select id="s-ftms_mode"><option value="auto">auto</option><option value="translate">always translate from FitShow</option></select>
-  <div class="h">For Zwift, Kinomap, QZ and other FTMS apps. Auto: the treadmill's own FTMS, or translated from FitShow if it has none. "Always translate" helps when a treadmill's own FTMS is limited.</div>
-  <label for="s-treadmill_address">Treadmill address</label><input id="s-treadmill_address" type="text" placeholder="empty = first FitShow/FTMS treadmill">
+ <div class="card"><h2>Treadmill &amp; safety</h2><div class="f">
+  <label for="s-treadmill_address">Treadmill <i class="rs" title="Takes effect after a restart">↻</i></label><input id="s-treadmill_address" type="text" placeholder="empty = first treadmill found">
   <label></label><div><button id="b-findtm" type="button">Show treadmills found</button><div id="tmlist" class="chips" style="margin-top:6px"></div></div>
-  <div class="h">Changes here need a restart.</div>
+  <label for="s-max_speed">Max speed (km/h)</label><input id="s-max_speed" type="number" step="0.1" min="1" max="18">
+  <label for="s-max_incline">Max incline (%)</label><input id="s-max_incline" type="number" step="1" min="0" max="15">
+  <label for="s-max_run_min">Max run time (min)</label><input id="s-max_run_min" type="number" step="1" min="0" max="600"><div class="h">0 = no limit</div>
+  <label for="s-heartbeat_s">Auto-stop after (s)</label><input id="s-heartbeat_s" type="number" step="1" min="5" max="120">
+  <div class="h">When the page or Home Assistant controlling the belt goes silent. <span class="more">The belt stops when the controlling page or Home Assistant has not been heard from for this long (5–120 s), e.g. when a phone goes to sleep.</span></div>
+  <label for="s-require_arm">Arming required</label><label class="sw"><input type="checkbox" id="s-require_arm"><span></span></label>
+  <div class="h">Start only works shortly after "Arm". <span class="more">Extra safety against starting the belt by accident, e.g. from an automation. The same switch is in Home Assistant; "Control armed" only shows up there when this is on.</span></div>
+ </div></div>
+ <div class="card"><h2>Workout</h2><div class="f">
+  <label for="s-start_speed">Start speed (km/h)</label><input id="s-start_speed" type="number" step="0.1" min="1" max="18">
+  <label for="s-speed_presets">Speed presets</label><input id="s-speed_presets" type="text" placeholder="e.g. 3,5,8,10">
+  <label for="s-incline_presets">Incline presets</label><input id="s-incline_presets" type="text" placeholder="e.g. 0,2,4,6">
+  <label for="tz-pick">Time zone</label><select id="tz-pick"></select>
+  <div class="fr" id="tz-cr"><label for="s-timezone">POSIX time zone</label><input id="s-timezone" type="text"></div>
+  <div class="h" id="tz-h">For the dates in the workout history.</div>
+  <label for="s-maint_km">Maintenance (km)</label><input id="s-maint_km" type="number" step="1" min="0" max="5000">
+  <label for="s-maint_days">or every (days)</label><input id="s-maint_days" type="number" step="1" min="0" max="730">
+  <div class="h">Reminder to e.g. lubricate the belt, whichever comes first. 0 = off. <span class="more">Check your treadmill's manual; often every 300 km or 3 months. The reminder shows on the Stats tab and in Home Assistant.</span></div>
+ </div></div>
+ <div class="card"><h2>Apps &amp; watches</h2><div class="f">
+  <label for="s-relay_enabled">App relay <i class="rs" title="Takes effect after a restart">↻</i></label><label class="sw"><input type="checkbox" id="s-relay_enabled"><span></span></label>
+  <div class="h">Apps connect to the bridge instead of the treadmill.</div>
+  <div class="fr" data-dep="relay_enabled">
+   <label for="s-bridge_name">Name in apps <i class="rs" title="Takes effect after a restart">↻</i></label><input id="s-bridge_name" type="text" maxlength="29">
+   <label for="s-ftms_mode">FTMS for apps <i class="rs" title="Takes effect after a restart">↻</i></label><select id="s-ftms_mode"><option value="auto">auto</option><option value="translate">always translate from FitShow</option></select>
+   <div class="h">For Zwift, Kinomap, QZ and other FTMS apps. <span class="more">Auto: the treadmill's own FTMS, or translated from FitShow if it has none. "Always translate" helps when a treadmill's own FTMS is limited.</span></div>
+  </div>
+  <label for="s-footpod">Footpod for watches <i class="rs" title="Takes effect after a restart">↻</i></label><label class="sw"><input type="checkbox" id="s-footpod"><span></span></label>
+  <div class="h">Garmin, Polar, Coros or Suunto record the treadmill's exact speed. <span class="more">Pair the bridge on the watch as a foot pod and set it as speed and distance source, then start an indoor run.</span></div>
+  <div class="h" style="grid-column:1/-1;margin-top:4px">The ESP32 holds 3 Bluetooth connections: the treadmill, plus two of app, watch and heart-rate strap.</div>
  </div></div>
  <div class="card"><h2>Heart-rate strap</h2><div class="f">
-  <label for="s-hr_enabled">Heart-rate strap</label><select id="s-hr_enabled"><option value="0">off</option><option value="1">on</option></select>
-  <label for="s-hr_address">Strap address</label><input id="s-hr_address" type="text" placeholder="aa:bb:cc:dd:ee:ff">
-  <label></label><div><button id="b-findhr" type="button">Search straps (10 s)</button><div id="hrlist" class="chips" style="margin-top:6px"></div></div>
-  <div class="h">Any strap or watch that sends standard Bluetooth heart rate (wear it / start "broadcast heart rate"). Its heart rate replaces the treadmill's in Home Assistant and on this page. Turn on, save, then search.</div>
-  <label for="s-hr_to_apps">Heart rate to apps</label><select id="s-hr_to_apps"><option value="0">off</option><option value="1">on</option></select>
-  <div class="h">Also send the strap's heart rate to the apps connected to the bridge (FitShow, FTMS apps), and offer it as a Bluetooth heart-rate sensor (e.g. for Zwift). Needs a restart.</div>
+  <label for="s-hr_enabled">Heart-rate strap</label><label class="sw"><input type="checkbox" id="s-hr_enabled"><span></span></label>
+  <div class="h">Any strap or watch that sends standard Bluetooth heart rate. <span class="more">Wear it, or start "broadcast heart rate" on the watch. Its heart rate replaces the treadmill's on this page and in Home Assistant. Turn on, save, then search.</span></div>
+  <div class="fr" data-dep="hr_enabled">
+   <label for="s-hr_address">Strap</label><input id="s-hr_address" type="text" placeholder="aa:bb:cc:dd:ee:ff">
+   <label></label><div><button id="b-findhr" type="button">Search straps (10 s)</button><div id="hrlist" class="chips" style="margin-top:6px"></div></div>
+   <label for="s-hr_to_apps">Heart rate to apps <i class="rs" title="Takes effect after a restart">↻</i></label><label class="sw"><input type="checkbox" id="s-hr_to_apps"><span></span></label>
+   <div class="h">Send it to the apps too, and offer the bridge as a heart-rate sensor (e.g. for Zwift).</div>
+  </div>
  </div></div>
- <div class="card"><h2>Clock</h2><div class="f">
-  <label for="s-timezone">Time zone (POSIX)</label><input id="s-timezone" type="text">
-  <div class="h">For the dates in the workout history. Netherlands: CET-1CEST,M3.5.0,M10.5.0/3. Time comes from the router / pool.ntp.org.</div>
- </div></div>
- <div class="card"><h2>Maintenance</h2><div class="f">
-  <label for="s-maint_km">Every (km)</label><input id="s-maint_km" type="number" step="1" min="0" max="5000">
-  <label for="s-maint_days">Or every (days)</label><input id="s-maint_days" type="number" step="1" min="0" max="730">
-  <div class="h">Reminder for e.g. lubricating the belt, whichever comes first. 0 = off. Check your treadmill's manual; often every 300 km or 3 months.</div>
- </div></div>
- <div class="card"><h2>Updates and backup</h2><div class="f">
-  <label for="s-update_check">Check for updates</label><select id="s-update_check"><option value="1">weekly</option><option value="0">off</option></select>
-  <div class="h">Looks for a newer release on GitHub on Sunday night (the bridge restarts for about 30 s, only when idle). Installing always needs a click (Bridge tab) or Home Assistant.</div>
-  <label for="s-update_beta">Release channel</label><select id="s-update_beta"><option value="0">stable</option><option value="1">beta</option></select>
-  <div class="h">Beta also offers pre-releases (e.g. 0.16.0-beta.1) a few days before everyone else. They are tested less: only choose it if you want to help test.</div>
-  <label>Backup</label><div><a href="/api/backup"><button type="button">Download backup</button></a></div>
-  <div class="h">Settings (including the Wi-Fi and MQTT passwords, not the admin password) and the counters. Keep the file safe.</div>
-  <label for="rs-file">Restore</label><input id="rs-file" type="file" accept=".json,application/json">
-  <label></label><label style="color:var(--txt)"><input type="checkbox" id="rs-cnt" checked> also restore the counters (km, kcal, time, workouts)</label>
-  <label></label><div><button type="button" id="b-restore">Restore from file</button></div>
- </div><div class="banner" id="bkmsg" style="margin-top:8px"></div></div>
- <div class="card"><h2>Home Assistant (MQTT)</h2><div class="f">
-  <label for="s-mqtt_host">Broker</label><input id="s-mqtt_host" type="text" placeholder="empty = off">
-  <label for="s-mqtt_port">Port</label><input id="s-mqtt_port" type="number" min="1" max="65535">
-  <label for="s-mqtt_user">User</label><input id="s-mqtt_user" type="text">
-  <label for="s-mqtt_password">Password</label><input id="s-mqtt_password" type="password" placeholder="unchanged" autocomplete="new-password">
-  <div class="h">Changes here need a restart.</div>
- </div></div>
- <div class="card"><h2>Wi-Fi</h2><div class="f">
-  <label for="s-wifi_ssid">Network</label><input id="s-wifi_ssid" type="text" placeholder="empty = network stored in the ESP32">
-  <label for="s-wifi_password">Password</label><input id="s-wifi_password" type="password" placeholder="unchanged" autocomplete="new-password">
-  <div class="h">Changes need a restart. Easier: <a href="/setup">Wi-Fi setup page</a> (searches networks). If the bridge cannot connect
-  for 45 s it opens the hotspot "TreadmillBridge-XXXX" with this setup page.</div>
- </div></div>
- <div class="card"><h2>Web login</h2><div class="f">
+ <div class="card"><h2>Network</h2><div class="f">
+  <h3>Home Assistant (MQTT)</h3>
+  <label for="s-mqtt_host">Broker <i class="rs" title="Takes effect after a restart">↻</i></label><input id="s-mqtt_host" type="text" placeholder="empty = off">
+  <label for="s-mqtt_port">Port <i class="rs" title="Takes effect after a restart">↻</i></label><input id="s-mqtt_port" type="number" min="1" max="65535">
+  <label for="s-mqtt_user">User <i class="rs" title="Takes effect after a restart">↻</i></label><input id="s-mqtt_user" type="text">
+  <label for="s-mqtt_password">Password <i class="rs" title="Takes effect after a restart">↻</i></label><input id="s-mqtt_password" type="password" placeholder="unchanged" autocomplete="new-password">
+  <h3>Wi-Fi</h3>
+  <label for="s-wifi_ssid">Network <i class="rs" title="Takes effect after a restart">↻</i></label><input id="s-wifi_ssid" type="text" placeholder="empty = stored network">
+  <label for="s-wifi_password">Password <i class="rs" title="Takes effect after a restart">↻</i></label><input id="s-wifi_password" type="password" placeholder="unchanged" autocomplete="new-password">
+  <div class="h">Easier: the <a href="/setup">Wi-Fi setup page</a>, which searches networks. <span class="more">If the bridge cannot connect for 45 s, it opens the hotspot "TreadmillBridge-XXXX" with that setup page.</span></div>
+  <h3>Web login</h3>
   <label>User</label><div>admin</div>
-  <label for="s-admin_password">New password</label><input id="s-admin_password" type="password" placeholder="unchanged" autocomplete="new-password">
+  <label for="s-admin_password">New password <i class="rs" title="Takes effect after a restart">↻</i></label><input id="s-admin_password" type="password" placeholder="unchanged" autocomplete="new-password">
   <label for="s-admin_password2">Repeat</label><input id="s-admin_password2" type="password" placeholder="unchanged" autocomplete="new-password">
-  <div class="h">At least 8 characters. Also used for Wi-Fi firmware updates (after a restart). Your browser will ask to log in again.</div>
+  <div class="h">At least 8 characters. Also used for firmware updates over Wi-Fi.</div>
  </div></div>
- <div class="actions"><button class="prim" id="b-save" style="flex:0 0 auto">Save</button>
-  <button id="b-reload" style="flex:0 0 auto">Undo changes</button><button id="b-defaults" style="flex:0 0 auto">Defaults</button>
-  <div class="banner" id="smsg"></div><button id="b-restart2" style="flex:0 0 auto;display:none">Restart now</button></div>
+ <div class="actions" id="sbar"><button class="prim" id="b-save" style="flex:0 0 auto">Save</button>
+  <button id="b-reload" style="flex:0 0 auto">Undo</button><span class="note" id="dirty"></span>
+  <div class="banner" id="smsg"></div><button id="b-restart2" style="flex:0 0 auto;display:none">Restart now</button>
+  <span class="note legend">↻ = after a restart</span><button id="b-defaults" class="lnk" style="flex:0 0 auto">Reset to defaults…</button></div>
 </section>
 <div id="tm">
  <div class="top"><span class="clock" id="tm-clock"></span><span id="tm-name"></span><span id="tm-msg"></span><button id="tm-x" type="button">✕ Exit</button></div>
@@ -455,12 +471,50 @@ async function restart(){if(!confirm('Restart the bridge? The page reconnects by
  toast(r.ok?'Restarting…':r.error)}
 $('b-restart').onclick=restart;$('b-restart2').onclick=restart;
 // settings
-const SK=['require_arm','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','footpod','maint_km','maint_days','update_check','update_beta','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid'];
-async function loadSettings(force){if(loadSettings.done&&!force)return;try{const j=await (await fetch('/api/settings',{cache:'no-store'})).json();
- SK.forEach(k=>{const e=$('s-'+k);if(e)e.value=(k==='relay_enabled'||k==='require_arm'||k==='hr_enabled'||k==='hr_to_apps'||k==='footpod'||k==='update_check'||k==='update_beta')?(j[k]?'1':'0'):j[k]});
+const SK=['require_arm','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','footpod','maint_km','maint_days','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid'];
+const PW=['mqtt_password','wifi_password','admin_password','admin_password2'];
+const gv=k=>{const e=$('s-'+k);return e.type==='checkbox'?(e.checked?'1':'0'):e.value};
+const sv=(k,v)=>{const e=$('s-'+k);if(e.type==='checkbox')e.checked=!!v;else e.value=v};
+let snap={};
+function unsaved(){const n=SK.filter(k=>gv(k)!==snap[k]).length+PW.filter(k=>k!=='admin_password2'&&$('s-'+k).value).length;
+ $('dirty').textContent=n?n+' unsaved change'+(n>1?'s':''):'No changes';$('sbar').classList.toggle('dirty',n>0);$('b-save').disabled=!n;$('b-reload').disabled=!n;return n}
+function deps(){document.querySelectorAll('[data-dep]').forEach(r=>r.classList.toggle('off',!$('s-'+r.dataset.dep).checked))}
+// time zones: label, POSIX rule, IANA names that use it
+const TZ=[['UK, Ireland, Portugal','GMT0BST,M3.5.0/1,M10.5.0','Europe/London Europe/Dublin Europe/Lisbon Atlantic/Canary Atlantic/Madeira Europe/Jersey Europe/Guernsey Europe/Isle_of_Man'],
+ ['Central Europe (Amsterdam, Berlin, Paris, …)','CET-1CEST,M3.5.0,M10.5.0/3','Europe/Amsterdam Europe/Berlin Europe/Brussels Europe/Paris Europe/Madrid Europe/Rome Europe/Vienna Europe/Zurich Europe/Stockholm Europe/Oslo Europe/Copenhagen Europe/Warsaw Europe/Prague Europe/Budapest Europe/Luxembourg Europe/Belgrade Europe/Zagreb Europe/Ljubljana Europe/Bratislava Europe/Monaco Europe/Andorra Europe/Malta Europe/Tirane Europe/Sarajevo Europe/Skopje Europe/Podgorica Europe/Gibraltar Europe/Vaduz Europe/San_Marino Europe/Vatican Europe/Busingen Africa/Ceuta Arctic/Longyearbyen'],
+ ['Eastern Europe (Helsinki, Athens, Kyiv, …)','EET-2EEST,M3.5.0/3,M10.5.0/4','Europe/Helsinki Europe/Athens Europe/Kyiv Europe/Kiev Europe/Bucharest Europe/Sofia Europe/Riga Europe/Tallinn Europe/Vilnius Europe/Mariehamn Asia/Nicosia Asia/Famagusta Europe/Uzhgorod Europe/Zaporozhye'],
+ ['Turkey','<+03>-3','Europe/Istanbul Asia/Istanbul'],['Moscow','MSK-3','Europe/Moscow Europe/Simferopol Europe/Kirov Europe/Volgograd'],
+ ['Gulf (Dubai)','<+04>-4','Asia/Dubai Asia/Muscat'],['India','IST-5:30','Asia/Kolkata Asia/Calcutta'],
+ ['China, Singapore, Taiwan, Hong Kong','CST-8','Asia/Shanghai Asia/Singapore Asia/Taipei Asia/Hong_Kong Asia/Macau Asia/Kuala_Lumpur Asia/Manila'],
+ ['Japan, Korea','JST-9','Asia/Tokyo Asia/Seoul'],['Australia – Perth','AWST-8','Australia/Perth'],['Australia – Brisbane','AEST-10','Australia/Brisbane Australia/Lindeman'],
+ ['Australia – Sydney, Melbourne','AEST-10AEDT,M10.1.0,M4.1.0/3','Australia/Sydney Australia/Melbourne Australia/Canberra Australia/Hobart'],
+ ['New Zealand','NZST-12NZDT,M9.5.0,M4.1.0/3','Pacific/Auckland'],['Brazil (São Paulo)','<-03>3','America/Sao_Paulo America/Argentina/Buenos_Aires America/Montevideo'],
+ ['US/Canada Eastern','EST5EDT,M3.2.0,M11.1.0','America/New_York America/Toronto America/Detroit America/Montreal America/Indiana/Indianapolis America/Kentucky/Louisville'],
+ ['US/Canada Central','CST6CDT,M3.2.0,M11.1.0','America/Chicago America/Winnipeg'],['US/Canada Mountain','MST7MDT,M3.2.0,M11.1.0','America/Denver America/Edmonton America/Boise'],
+ ['Arizona','MST7','America/Phoenix'],['US/Canada Pacific','PST8PDT,M3.2.0,M11.1.0','America/Los_Angeles America/Vancouver'],['UTC','UTC0','UTC Etc/UTC']];
+const BZ=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){return''}})();
+$('tz-pick').innerHTML=TZ.map((t,i)=>'<option value="'+i+'">'+t[0]+'</option>').join('')+'<option value="x">Other (POSIX rule)…</option>';
+function tzSync(){const v=$('s-timezone').value,i=TZ.findIndex(t=>t[1]===v);$('tz-pick').value=i>=0?i:'x';$('tz-cr').classList.toggle('hide',i>=0);
+ const b=TZ.findIndex(t=>t[2].split(' ').includes(BZ)),h=$('tz-h');h.textContent='For the dates in the workout history. ';
+ if(b>=0&&TZ[b][1]!==v){const a=document.createElement('a');a.href='#';a.textContent='Use this device\'s time zone ('+TZ[b][0]+')';
+  a.onclick=e=>{e.preventDefault();$('s-timezone').value=TZ[b][1];tzSync();unsaved()};h.appendChild(a)}}
+$('tz-pick').onchange=()=>{const v=$('tz-pick').value;if(v!=='x')$('s-timezone').value=TZ[v][1];tzSync();if(v==='x')$('tz-cr').classList.remove('hide');unsaved()};
+$('s-timezone').addEventListener('input',()=>{const i=TZ.findIndex(t=>t[1]===$('s-timezone').value);if(i>=0)$('tz-pick').value=i});
+// "more…" behind long help texts
+document.querySelectorAll('.h .more').forEach(m=>{const t=document.createElement('span');t.className='mt';t.textContent='more…';
+ t.onclick=()=>{const h=m.parentNode;h.classList.toggle('open');t.textContent=h.classList.contains('open')?' less':'more…'};m.after(t)});
+async function loadSettings(force){if(loadSettings.done&&!force&&!unsaved())return;try{const j=await (await fetch('/api/settings',{cache:'no-store'})).json();
+ SK.forEach(k=>sv(k,j[k]));snap={};SK.forEach(k=>snap[k]=gv(k));
  $('s-mqtt_password').placeholder=j.mqtt_password_set?'unchanged (set)':'not set';
- ['mqtt_password','admin_password','admin_password2','wifi_password'].forEach(k=>$('s-'+k).value='');$('s-wifi_password').placeholder=j.wifi_password_set?'unchanged (set)':'unchanged';loadSettings.done=1;banner($('smsg'),'')}catch(e){banner($('smsg'),'Could not load settings')}}
+ PW.forEach(k=>$('s-'+k).value='');$('s-wifi_password').placeholder=j.wifi_password_set?'unchanged (set)':'unchanged';
+ loadSettings.done=1;deps();tzSync();unsaved();banner($('smsg'),'')}catch(e){banner($('smsg'),'Could not load settings')}}
+$('p-settings').addEventListener('input',()=>{deps();unsaved()});$('p-settings').addEventListener('change',()=>{deps();unsaved()});
+window.addEventListener('beforeunload',e=>{if(loadSettings.done&&unsaved()){e.preventDefault();e.returnValue=''}});
 $('b-reload').onclick=()=>loadSettings(true);
+// update settings on the Bridge tab save at once
+async function saveUpd(){const r=await api('/api/settings',new URLSearchParams({update_check:$('s-update_check').checked?'1':'0',update_beta:$('s-update_beta').value}));
+ banner($('updmsg'),r.ok?'Saved.':r.error,r.ok?'okb':'err');refresh()}
+$('s-update_check').onchange=saveUpd;$('s-update_beta').onchange=saveUpd;
 async function loadHist(){try{const l=await (await fetch('/api/history',{cache:'no-store'})).json();
  $('st-hist').innerHTML=l.length?'<tr><th>Start</th><th>Time</th><th>km</th><th>kcal</th><th>Steps</th><th>Avg</th><th>Max</th><th>Export</th></tr>'+l.map(w=>'<tr><td>'+(w.start?w.start.slice(0,16).replace('T',' '):'?')+'</td><td>'+fmtT(w.time_s)+'</td><td>'+w.km.toFixed(2)+'</td><td>'+w.kcal+'</td><td>'+w.steps+'</td><td>'+w.avg_kmh.toFixed(1)+'</td><td>'+w.max_kmh.toFixed(1)+'</td><td>'+(w.tcx?'<a href="/api/workout.tcx?start='+w.id+'">TCX</a>':'–')+'</td></tr>').join(''):'<tr><td class="note">No workouts yet.</td></tr>'}catch(e){}}
 $('b-stset').onclick=async()=>{const T=S&&S.stats||{},v=(id,d)=>$(id).value===''?d:$(id).value;
@@ -480,7 +534,7 @@ $('b-findtm').onclick=async()=>{try{const l=await (await fetch('/api/treadmills'
   b.onclick=()=>{$('s-treadmill_address').value=t.address};$('tmlist').appendChild(b)})}catch(e){}};
 $('b-save').onclick=async()=>{const p1=$('s-admin_password').value,p2=$('s-admin_password2').value;
  if(p1!==p2)return banner($('smsg'),'The two passwords are not the same');
- const fd=new URLSearchParams();SK.forEach(k=>fd.append(k,$('s-'+k).value));
+ const fd=new URLSearchParams();SK.forEach(k=>fd.append(k,gv(k)));
  if($('s-mqtt_password').value)fd.append('mqtt_password',$('s-mqtt_password').value);if($('s-wifi_password').value)fd.append('wifi_password',$('s-wifi_password').value);if(p1)fd.append('admin_password',p1);
  const r=await api('/api/settings',fd);if(!r.ok)return banner($('smsg'),r.error);
  banner($('smsg'),r.restart_needed?'Saved. Some changes take effect after a restart.':'Saved.','okb');$('b-restart2').style.display=r.restart_needed?'':'none';
@@ -499,7 +553,8 @@ function renderMaint(M){if(!M)return;const b=$('b-maint');
  r.push(['Since last time',M.km_since.toFixed(1)+' km'+(M.last?' · '+E(M.last.slice(0,10)):'')]);$('st-maint').innerHTML=kvh(r)}
 function renderUpd(U){if(!U)return;
  $('upd').innerHTML=kvh([['Installed',E(U.current)],['Latest release',U.latest?E(U.latest)+(U.release_url?' · <a href="'+E(U.release_url)+'" target="_blank" rel="noopener">release notes</a>':''):'–'],
-  ['Status',E(U.state)+(U.progress!==undefined?' ('+U.progress+' %)':'')],['Last check',U.checked?E(U.checked.slice(0,16).replace('T',' ')):'–'],['Automatic check',U.auto?'weekly (Sunday night)':'off'],['Channel',U.beta?'beta (pre-releases too)':'stable']]);
+  ['Status',E(U.state)+(U.progress!==undefined?' ('+U.progress+' %)':'')],['Last check',U.checked?E(U.checked.slice(0,16).replace('T',' ')):'–'],]);
+ if(document.activeElement!==$('s-update_check'))$('s-update_check').checked=!!U.auto;if(document.activeElement!==$('s-update_beta'))$('s-update_beta').value=U.beta?'1':'0';
  const i=$('b-updinst');i.style.display=U.available?'':'none';i.textContent='Install '+U.latest;i.disabled=U.busy;$('b-updchk').disabled=U.busy}
 $('b-maint').onclick=async()=>{if(!confirm('Mark the maintenance as done? The next interval starts now.'))return;
  const r=await api('/api/maintenance/done');banner($('mtmsg'),r.ok?'Done. New interval started.':r.error,r.ok?'okb':'err');refresh()};
@@ -510,8 +565,8 @@ $('b-updinst').onclick=async()=>{const U=S&&S.update||{};if(!confirm('Install fi
 $('b-restore').onclick=async()=>{const f=$('rs-file').files[0],c=$('rs-cnt').checked;if(!f)return banner($('bkmsg'),'Choose a backup file first');
  if(!confirm('Restore the settings from '+f.name+'?'+(c?' The counters are replaced too.':'')))return;
  const r=await api('/api/restore'+(c?'?counters=1':''),await f.text());
- banner($('bkmsg'),r.ok?(r.restart_needed?'Restored. Restart the bridge to apply everything.':'Restored.'):r.error,r.ok?'okb':'err');
- if(r.ok){$('b-restart2').style.display=r.restart_needed?'':'none';loadSettings(true);refresh()}};
+ banner($('bkmsg'),r.ok?(r.restart_needed?'Restored. Restart the bridge (Status card) to apply everything.':'Restored.'):r.error,r.ok?'okb':'err');
+ if(r.ok){loadSettings(true);refresh()}};
 // start
 
 // ---------- tablet mode ----------

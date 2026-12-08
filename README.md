@@ -5,25 +5,45 @@
 [![License: MIT](https://img.shields.io/github/license/WouterJN/TreadmillBridge)](LICENSE)
 [![Web installer](https://img.shields.io/badge/install-from%20your%20browser-38bdf8)](https://wouterjn.github.io/TreadmillBridge/)
 
-**An ESP32 that connects any Bluetooth treadmill to Home Assistant — and lets your training apps keep working.**
+**The Swiss Army knife for Bluetooth treadmills.**
 
-Works with **FTMS treadmills** (the standard Bluetooth *Fitness Machine Service* used by most modern treadmills)
-and with treadmills that use the **FitShow** protocol. Most treadmills accept only one Bluetooth connection at a
-time: either your training app or your smart home, never both. Treadmill Bridge sits in the middle: it connects
-to the treadmill, shows up as a treadmill for your app (Zwift, Kinomap, QZ, FitShow, …) and reports everything to
-Home Assistant over MQTT. It also has its own web dashboard, keeps lifetime statistics and can add a heart-rate
-strap.
+A €5 ESP32 that sits between your treadmill and everything else, and connects everything with everything:
+training apps, sports watches, Home Assistant, a heart-rate strap and your browser, **all at the same time**.
+
+Most treadmills accept one Bluetooth connection, speak one protocol, and keep their data to themselves.
+Treadmill Bridge takes that one connection and shares it: it is a **bridge** (one treadmill, many listeners),
+a **translator** (FitShow and WalkingPad become standard FTMS, so Zwift and Kinomap work), a **remote control**
+(from Home Assistant, the browser or an app), a **dashboard** (on a phone, tablet or laptop) and a **logbook**
+(every workout and every kilometre, whoever started it). No app, no cloud, no account.
 
 ![Workout dashboard](docs/screenshots/workout.png)
 
 ```
-                                                       ┌─►  FTMS apps (Zwift, Kinomap, QZ, …)
- Treadmill  ◄── BLE ──►  ESP32 Treadmill Bridge  ◄─BLE─┤
- (FTMS and/or FitShow)         │                       └─►  FitShow app
-                               ├── MQTT ──►  Home Assistant (auto-discovery)
-                               ├── Wi-Fi ─►  Web dashboard
-                               └── BLE ◄──  Heart-rate strap (optional)
+ Treadmill                                          ┌──►  FTMS apps (Zwift, Kinomap, QZ, …)
+ FTMS, FitShow  ◄── BLE ──►  ESP32 Treadmill  ◄─BLE─┼──►  FitShow app
+ or WalkingPad                   Bridge             └──►  Sports watch as footpod (optional)
+                                    │
+                                    ├── MQTT  ◄──►  Home Assistant (auto-discovery)
+                                    ├── Wi-Fi ◄──►  Web dashboard and tablet mode
+                                    └── BLE   ◄───  Heart-rate strap (optional)
 ```
+
+## What you can do with it
+
+- **Ride Zwift or Kinomap on a treadmill that doesn't support them.** A FitShow treadmill or an older WalkingPad
+  shows up in your app as a standard FTMS treadmill.
+- **Use your app and Home Assistant at the same time.** No more choosing who gets the one Bluetooth connection.
+- **Let your watch record the real distance.** The bridge acts as a running footpod for Garmin, Polar, Coros and
+  Suunto, so an indoor run gets the treadmill's exact speed instead of a guess from your wrist.
+- **Automate your workout room.** Every value is an entity in Home Assistant: switch on a fan above 8 km/h, dim the
+  lights when the belt starts, send a notification after 5 km, or show your yearly kilometres on a dashboard.
+- **Control the belt from anywhere.** Start, stop, pause, speed and incline from the web page, Home Assistant
+  (scripts, buttons, voice assistants) or an app, with safety limits and an automatic stop if the controller goes silent.
+- **Turn an old tablet into a big display.** Tablet mode shows huge numbers and big buttons on the treadmill.
+- **Bring your own heart-rate strap.** Its heart rate goes to the dashboard, Home Assistant and, if you like, your apps.
+- **Keep a logbook.** Lifetime kilometres, calories and time, the last 50 workouts, CSV export and TCX files for
+  Strava or Garmin Connect.
+- **Never forget maintenance.** A reminder to lubricate the belt every few hundred kilometres or months.
 
 ## Supported treadmills
 
@@ -34,40 +54,48 @@ strap.
 | **Both** | Uses both; you choose whether apps get the treadmill's own FTMS or the translated version |
 | **WalkingPad** (KingSmith, older models such as A1, R1, P1, C1; service `FE00`) | Reads and controls the pad, and translates it to FTMS for your apps. Newer WalkingPads speak FTMS themselves |
 
-WalkingPad support is new: please share how it works with your model in a
-[treadmill report](../../issues/new?template=treadmill_report.yml).
+Most treadmills that work with Zwift, Kinomap or the FitShow app speak one of these.
 
-## Features
+## Everything it does
 
-- **FTMS for every app** — the bridge appears as a standard FTMS treadmill named "*&lt;name&gt; Bridge*", with
-  speed, distance, incline, calories, heart rate and time, and accepts start, stop, pause, target speed and
-  target incline from the app. Treadmills without FTMS get it translated from FitShow.
-- **FitShow app** — the FitShow service is passed through 1:1 as well, so the FitShow app keeps working.
-- **Home Assistant** via MQTT auto-discovery: speed, incline, distance, time, calories, steps, pace, heart rate,
-  treadmill state and faults — plus control (start, stop, pause, target speed and incline).
-- **Web dashboard** — live workout view with big speed read-out, controls, speed/incline/heart-rate graph, log
-  and settings. Works on a phone, tablet or desktop.
+**Connect**
+- **Apps** — appears as a standard FTMS treadmill named "*&lt;name&gt; Bridge*" with speed, distance, incline,
+  calories, heart rate and time, and accepts start, stop, pause, target speed and target incline from the app.
+  The FitShow service is passed through 1:1 as well, so the FitShow app keeps working.
+- **Sports watches** (optional) — Bluetooth running footpod (Running Speed and Cadence) with speed, distance and cadence.
+- **Home Assistant** — MQTT auto-discovery: a device with sensors, controls, statistics, maintenance and a
+  firmware update entity. Nothing to configure in YAML.
+- **Heart-rate strap** (optional) — any strap or watch with standard Bluetooth heart rate. It can also be passed
+  on to your apps and offered as a heart-rate sensor (for Zwift).
+
+**See**
+- **Web dashboard** — live workout view, controls, speed/incline/heart-rate graph, statistics, log and settings.
+  Works on a phone, tablet or desktop, and installs nothing.
+- **Tablet mode** — full screen with huge numbers, a big STOP button and speed buttons.
+- **Extra values appear automatically** when your treadmill reports them: average speed, elevation gain, kcal/h,
+  MET, remaining time, power, machine and training status.
+
+**Remember**
 - **Lifetime statistics** — total km, calories, time, steps and workouts, kept in the ESP32's flash. Every workout
   counts, whether started from the bridge, Home Assistant, an app or the console.
-- **Workout history** — last 50 workouts with date and time, downloadable as CSV. The last 30 workouts can
-  also be downloaded as a **TCX file** (time, distance, speed, heart rate) for Strava, Garmin Connect and others.
-- **Footpod for sports watches** (optional) — the bridge also acts as a Bluetooth running footpod, so a Garmin,
-  Polar, Coros or Suunto watch records the treadmill's exact speed and distance instead of guessing from your wrist.
-- **Tablet mode** — a full-screen view with huge numbers, a big STOP button and speed buttons, for a tablet or
-  phone on the treadmill.
-- **Heart-rate strap** (optional) — any strap or watch with standard Bluetooth heart rate. Optionally the bridge
-  passes the strap's heart rate on to your apps (off by default).
-- **Maintenance reminder** — e.g. "lubricate the belt" every 300 km or 90 days (adjustable), on the dashboard
-  and in Home Assistant with a "Maintenance done" button.
-- **Extra sensors appear automatically** when your treadmill reports them: average speed, elevation gain,
-  kcal/h, MET, remaining time, power, machine and training status.
-- **Easy setup** — Wi-Fi setup hotspot with captive portal, treadmill picker, all settings in the browser.
-- **Updates from GitHub** — the bridge checks for a new release weekly (or on demand) and installs it with one
-  click, from the dashboard or as an update entity in Home Assistant.
-- **Backup and restore** — all settings (and optionally the lifetime counters) in one file.
-- **Safety built in** — STOP always works without a password, the belt stops when the controlling page or
-  Home Assistant goes silent, optional "arming" before a remote start, speed and incline limits, and an
-  automatic return to the previous firmware after repeated crashes.
+- **Workout history** — the last 50 workouts with date and time, as CSV; the last 30 also as **TCX** (time,
+  distance, speed, heart rate) for Strava, Garmin Connect and others.
+- **Maintenance reminder** — every so many km or days, on the dashboard and in Home Assistant with a
+  "Maintenance done" button.
+
+**Stay safe**
+- **STOP always works**, without a password, from every screen, Home Assistant and apps.
+- **Automatic stop** when the page or Home Assistant controlling the belt goes silent.
+- **Limits** for speed, incline and run time, never above what the treadmill reports itself.
+- **Optional arming**: a remote start only works shortly after "Arm".
+- **Automatic return to the previous firmware** after repeated crashes.
+
+**Easy to run**
+- **Install from the browser** — the [web installer](https://wouterjn.github.io/TreadmillBridge/) flashes the
+  ESP32 and sets up Wi-Fi in one go. No tools, no code.
+- **Updates from GitHub** — weekly check, one-click install from the dashboard or Home Assistant, with a stable
+  and a beta channel.
+- **Backup and restore** — all settings and counters in one file.
 
 ## Screenshots
 
@@ -79,22 +107,21 @@ WalkingPad support is new: please share how it works with your model in a
 |---|
 | ![Tablet mode](docs/screenshots/tablet.png) |
 
-| Bridge & firmware | Log |
+| Settings | Bridge & firmware |
 |---|---|
-| ![Bridge](docs/screenshots/bridge.png) | ![Log](docs/screenshots/log.png) |
+| ![Settings](docs/screenshots/settings.png) | ![Bridge](docs/screenshots/bridge.png) |
 
-| Settings |
+| Log |
 |---|
-| ![Settings](docs/screenshots/settings.png) |
+| ![Log](docs/screenshots/log.png) |
 
 <p align="center"><img src="docs/screenshots/mobile.png" width="300" alt="Phone view"></p>
 
 ## What you need
 
 - An ESP32 board with Bluetooth LE and at least 4 MB flash, powered by USB: a classic **ESP32** (DevKit,
-  ESP32-PICO, …), an **ESP32-S3** or an **ESP32-C3**.
-- A Bluetooth treadmill that speaks **FTMS** (most treadmills that work with Zwift, Kinomap or similar apps),
-  **FitShow** (treadmills that work with the FitShow app) or a **WalkingPad**.
+  ESP32-PICO, …), an **ESP32-S3** or an **ESP32-C3**. These cost a few euros.
+- A Bluetooth treadmill that speaks **FTMS**, **FitShow** or is a **WalkingPad** (see above).
 - Chrome or Edge on a computer for the web installer (or [PlatformIO](https://platformio.org/) to build it yourself).
 - Optional: Home Assistant with an MQTT broker (e.g. the Mosquitto app).
 
@@ -106,15 +133,16 @@ WalkingPad support is new: please share how it works with your model in a
 the ESP32 with a USB cable and click *Install*. Right after installing it asks for your Wi-Fi network and opens the
 bridge's setup page, so you can skip step 2.
 
-**Or** download `treadmill-bridge-full.bin` from the [latest release](../../releases/latest) and write it to the
-ESP32 at address `0x0` with `esptool.py write_flash 0x0 treadmill-bridge-full.bin`.
+**Or** download the `-full.bin` for your chip from the [latest release](../../releases/latest)
+(`treadmill-bridge-full.bin` for a classic ESP32, `treadmill-bridge-esp32s3-full.bin`, `treadmill-bridge-esp32c3-full.bin`)
+and write it at address `0x0` with `esptool.py write_flash 0x0 <file>`.
 
 **Or build it yourself** with PlatformIO:
 
 ```bash
 git clone <this repository>
 cd TreadmillBridge/firmware
-pio run -e esp32dev -t upload      # first time over USB
+pio run -e esp32dev -t upload      # first time over USB (esp32s3 / esp32c3 for those chips)
 ```
 
 No configuration file is needed: everything is set in the browser.
@@ -122,8 +150,8 @@ No configuration file is needed: everything is set in the browser.
 
 ### 2. Connect to Wi-Fi
 
-(Already done if you used the web installer.) On first start the bridge opens the open hotspot **`TreadmillBridge-XXXX`**. Join it with your phone; the setup
-page opens by itself (otherwise browse to `http://192.168.4.1/setup`). Pick your network, enter its password and
+(Already done if you used the web installer.) On first start the bridge opens the open hotspot
+**`TreadmillBridge-XXXX`**. Join it with your phone; the setup page opens by itself (otherwise browse to `http://192.168.4.1/setup`). Pick your network, enter its password and
 choose an **admin password** for the web pages. The bridge then connects and shows its IP address.
 
 If the bridge cannot reach Wi-Fi for 45 seconds later on, the hotspot comes back so you can fix it.
@@ -132,11 +160,11 @@ If the bridge cannot reach Wi-Fi for 45 seconds later on, the hotspot comes back
 
 Browse to `http://treadmill-bridge.local` or the bridge's IP and log in as **`admin`** with your password.
 Switch on the treadmill: the bridge finds it by itself. With more treadmills around, choose yours under
-**Settings → Bluetooth → Show treadmills found**.
+**Settings → Treadmill & safety → Show treadmills found**.
 
 ### 4. Home Assistant
 
-Under **Settings → Home Assistant (MQTT)** enter your broker, user and password, save and restart.
+Under **Settings → Network → Home Assistant (MQTT)** enter your broker, user and password, save and restart.
 A **Treadmill Bridge** device appears in Home Assistant with all entities, among them:
 
 | Type | Entities |
@@ -159,24 +187,32 @@ In your training app, connect to **"&lt;treadmill&gt; Bridge"** instead of the t
 - **FTMS apps** (Zwift, Kinomap, QZ, and others that support Bluetooth treadmills): pick the bridge as your
   treadmill. Speed, distance and incline come in live; apps that control the treadmill can set speed and incline.
 - **FitShow app**: everything works as before (not for a WalkingPad: use an FTMS app instead).
-- **Sports watch as footpod**: turn on **Settings → Bluetooth → Footpod for watches** and restart. On the watch,
-  add a sensor of type *foot pod* (Garmin: *Sensors & Accessories → Add → Foot Pod*), pick the bridge and set the
-  speed and distance source to the foot pod. Start an *indoor run* or *treadmill* activity. Watches that only
-  support ANT+ footpods, and the Apple Watch, cannot use it.
 
-The ESP32 holds at most 3 Bluetooth connections at once: the treadmill, plus two of heart-rate strap, app and
-watch.
 Home Assistant keeps reading along, and can adjust speed and incline during an app workout.
-Under **Settings → Bluetooth → FTMS for apps** you choose whether apps get the treadmill's own FTMS ("auto") or
-FTMS translated from FitShow ("always translate", useful when a treadmill's own FTMS is limited).
+Under **Settings → Apps & watches → FTMS for apps** you choose whether apps get the treadmill's own FTMS ("auto")
+or FTMS translated from FitShow ("always translate", useful when a treadmill's own FTMS is limited).
+
+### 6. Sports watch (optional)
+
+Turn on **Settings → Apps & watches → Footpod for watches**, save and restart. On the watch, add a sensor of type
+*foot pod* (Garmin: *Sensors & Accessories → Add → Foot Pod*), pick the bridge and set the speed and distance
+source to the foot pod. Then start an *indoor run* or *treadmill* activity. Watches that only support ANT+
+footpods, and the Apple Watch, cannot use it.
+
+The ESP32 holds at most 3 Bluetooth connections at once: the treadmill, plus two of app, watch and heart-rate strap.
+
+### Tablet mode
+
+Tap **Tablet** in the menu, or open `http://treadmill-bridge.local/#tablet` (handy as a home-screen bookmark).
+Browsers only keep the screen on over https, so set the tablet's own screen timeout to "never" while you train.
 
 ### Updates
 
-The bridge checks GitHub for a new release every Sunday night (turn this off under **Settings → Updates and
-backup**). Under **Bridge → Firmware** you can check now and install with one click; Home Assistant shows the
-same as an update entity. Checking and installing restart the bridge into a short update mode without Bluetooth
-(about 30 s for a check, 1–2 minutes for an install), and only happen while the belt is idle and no app is
-connected. Choose the **beta** channel to also get pre-releases before everyone else.
+The bridge checks GitHub for a new release every Sunday night. Under **Bridge → Firmware** you can check now,
+install with one click, turn the weekly check off, or choose the **beta** channel to get pre-releases before
+everyone else. Home Assistant shows the same as an update entity. Checking and installing restart the bridge into
+a short update mode without Bluetooth (about 30 s for a check, 1–2 minutes for an install), and only happen while
+the belt is idle and no app is connected.
 
 See the [changelog](CHANGELOG.md) for what changed in each version.
 
@@ -186,24 +222,22 @@ You can also update by hand over Wi-Fi:
 OTA_PASSWORD='your admin password' pio run -e esp32dev-ota -t upload --upload-port <bridge-ip>
 ```
 
-or upload `treadmill-bridge-ota.bin` from the release (or your own `.pio/build/esp32dev/firmware.bin`) at
+or upload the `-ota.bin` for your chip from the release (or your own `.pio/build/<env>/firmware.bin`) at
 `http://<bridge-ip>/update`.
 
 ## Settings
 
-All settings live in the browser (**Settings** tab) and are stored on the ESP32:
+All settings live in the browser and are stored on the ESP32. Settings marked ↻ take effect after a restart;
+the page offers the restart after saving.
 
-- **Control** — arming on/off (off by default), maximum speed and incline (never above what the treadmill reports itself),
-  maximum run time, start speed, auto-stop delay, speed and incline presets.
-- **Bluetooth** — name shown in apps, app relay on/off, FTMS for apps (auto / always translate), fixed treadmill
-  address.
-- **Heart-rate strap** — on/off, strap picker, and heart rate to apps (on/off).
-- **Bluetooth** also has **Footpod for watches** (on/off).
-- **Maintenance** — interval in km and days (0 = off).
-- **Updates and backup** — weekly update check on/off, release channel (stable / beta), download a backup file,
-  restore from it.
-- **Clock** — time zone for the workout history (time comes from your router or `pool.ntp.org`).
-- **Home Assistant (MQTT)**, **Wi-Fi** and **web login**.
+- **Treadmill & safety** — which treadmill, maximum speed, incline and run time, auto-stop delay, arming
+  (off by default).
+- **Workout** — start speed, speed and incline presets, time zone, maintenance interval.
+- **Apps & watches** — app relay, name shown in apps, FTMS for apps (auto / always translate), footpod for watches.
+- **Heart-rate strap** — on/off, strap picker, heart rate to apps.
+- **Network** — Home Assistant (MQTT), Wi-Fi and the web password.
+
+Update check, release channel, backup and restore are on the **Bridge** tab.
 
 ## Safety
 
@@ -211,10 +245,26 @@ You are controlling a moving belt from a distance. Please:
 
 - Keep the treadmill's **safety key** attached and within reach. The console's stop button and the safety key
   always work, independent of the bridge.
-- **STOP** works from the web page (also with space or Esc), Home Assistant and apps, without a password.
+- **STOP** works from the web page (also with space or Esc), tablet mode, Home Assistant and apps, without a password.
 - When the belt was started from the bridge, it stops by itself when the controlling page or Home Assistant is
   silent for the auto-stop delay (default 20 s).
 - Only start the belt remotely when someone is standing on or next to the treadmill.
+
+## Help wanted
+
+Treadmill Bridge gets better with every treadmill, watch and app it meets. Things that would help most:
+
+- **Your treadmill.** Does it work? Which model, which protocol, what works and what doesn't? Please file a
+  [treadmill report](../../issues/new?template=treadmill_report.yml) — the Bridge tab shows the services your
+  treadmill offers. Especially welcome: **WalkingPad** owners and treadmills that need "always translate".
+- **Your app or watch.** Which apps and watches have you used with the bridge, and how did it go?
+- **Your board.** Reports from ESP32-S3 and ESP32-C3 boards (which board, any quirks).
+- **Other protocols.** Have a treadmill with yet another Bluetooth protocol? Logs from the Log tab and a
+  description of the official app help a lot.
+- **Translations and docs.** The web pages are English only for now. Guides, photos of your setup and
+  Home Assistant dashboards and automations are welcome too.
+- **Ideas.** Missing something? Open a [feature request](../../issues/new?template=feature_request.yml) or start a
+  [discussion](../../discussions).
 
 ## HTTP API
 
@@ -241,8 +291,6 @@ Every push and pull request is built and unit-tested by GitHub Actions. To relea
 release workflow then builds the binaries, creates the GitHub release (which running bridges offer as an update)
 and updates the web installer. A tag such as `v0.16.0-beta.1` becomes a pre-release for the beta channel only.
 Platform and library versions are pinned in `platformio.ini`; raise them on purpose.
-
-Found a problem or got the bridge working with your treadmill? Please [open an issue](../../issues/new/choose).
 
 ## Disclaimer
 
