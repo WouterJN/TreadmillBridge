@@ -58,6 +58,13 @@ static String esc(const String& s) {
 static bool requireAuth();
 
 // A gzipped page from webui.h (every browser unpacks it by itself).
+// Translations for the pages (web/i18n): English text -> other language. No login needed (also used by /setup).
+static void sendI18n(const uint8_t* gz, size_t len) {
+  server.sendHeader("Content-Encoding", "gzip");
+  server.sendHeader("Cache-Control", "no-cache");
+  server.send_P(200, "application/json", (const char*)gz, len);
+}
+
 static void sendPage(const uint8_t* gz, size_t len) {
   server.sendHeader("Content-Encoding", "gzip");
   server.sendHeader("Cache-Control", "no-cache");
@@ -407,6 +414,8 @@ static void startServices() {
   MDNS.addService("http", "tcp", 80);
 
   server.on("/setup", HTTP_GET, handleSetupPage);
+  server.on("/i18n/nl.json", HTTP_GET, []() { sendI18n(kI18nNlGz, kI18nNlGzLen); });
+  server.on("/i18n/de.json", HTTP_GET, []() { sendI18n(kI18nDeGz, kI18nDeGzLen); });
   server.on("/api/setup", HTTP_POST, handleSetupSave);
   server.on("/api/wifi", HTTP_GET, handleWifiStatus);
   server.on("/api/wifi/scan", HTTP_GET, handleWifiScan);
@@ -418,6 +427,26 @@ static void startServices() {
   server.on("/api/treadmills", HTTP_GET, []() {
     if (!requireAuth()) return;
     sendJson(200, treadmillCandidatesJson());
+  });
+  // Treadmill report: everything needed to add support for an unknown treadmill, without IP addresses or Wi-Fi names.
+  server.on("/api/report", HTTP_GET, []() {
+    if (!requireAuth()) return;
+    String r = "Treadmill Bridge " FW_VERSION " (" CHIP_NAME "), up " + String(millis() / 60000) + " min\n";
+    r += String("Settings: treadmill ") + (cfg.treadmillAddr.length() ? "chosen" : "first found") +
+         ", app relay " + (cfg.relayEnabled ? "on" : "off") + ", FTMS for apps " + (cfg.ftmsMode ? "translate" : "auto") +
+         ", footpod " + (cfg.footpod ? "on" : "off") + ", heart-rate strap " + (cfg.hrEnabled ? "on" : "off") + "\n";
+    r += treadmillReport();
+    server.send(200, "text/plain; charset=utf-8", r);
+  });
+  server.on("/api/nearby", HTTP_GET, []() {
+    if (!requireAuth()) return;
+    sendJson(200, treadmillNearbyJson());
+  });
+  server.on("/api/inspect", HTTP_POST, []() {
+    if (!requireAuth()) return;
+    String err;
+    if (!treadmillInspect(server.arg("address"), err)) return sendJson(409, jsonErr(err));
+    sendJson(200, "{\"ok\":true}");
   });
   for (const char* u : {"/generate_204", "/gen_204", "/hotspot-detect.html", "/connecttest.txt", "/ncsi.txt"})
     server.on(u, []() {

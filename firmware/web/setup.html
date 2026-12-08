@@ -15,7 +15,32 @@ button{cursor:pointer}.prim{background:var(--ok);border-color:var(--ok);color:#0
 .mut{color:var(--mut);font-size:13px}.msg{padding:10px;border-radius:10px;margin-top:10px;display:none}
 .msg.err{display:block;background:#3a1517;color:#ffb3b5}.msg.ok{display:block;background:#123323;color:#a6f0c6}
 a{color:var(--acc)}
-</style></head><body><main>
+</style>
+<script>
+// Translations: English is in the page; /i18n/<lang>.json maps English text to the other language. Text nodes,
+// placeholders and titles are translated as they appear (also while the page is parsed, so there is no flash);
+// JS builds other text with T(). Elements with translate="no" are left alone. Language per browser (localStorage).
+const LANGS={en:'English',nl:'Nederlands',de:'Deutsch'};
+let LGSET='auto';try{LGSET=localStorage.getItem('tb-lang')||'auto'}catch(e){}
+const LG=(l=>LANGS[l]?l:'en')(LGSET==='auto'?(navigator.language||'en').slice(0,2).toLowerCase():LGSET);
+let D={};try{if(LG!=='en')D=JSON.parse(localStorage.getItem('tb-i18n-'+LG)||'{}')}catch(e){}
+function T(s,o){let t=D[s]??s;if(o)for(const k in o)t=t.split('{'+k+'}').join(o[k]);return t}
+const trDone=new WeakMap();
+function trText(n){const v=n.nodeValue;if(trDone.get(n)===v)return;const k=v.trim();if(!k||!/[A-Za-z]/.test(k))return;
+ const t=D[k.replace(/\s+/g,' ')];if(t!==undefined&&t!==k){const nv=v.replace(k,()=>t);trDone.set(n,nv);n.nodeValue=nv}}
+function trAttrs(e){for(const a of ['placeholder','title','aria-label']){const v=e.getAttribute(a);if(v&&D[v]!==undefined)e.setAttribute(a,D[v])}}
+function trAll(r){if(LG==='en'||!r)return;
+ if(r.nodeType===3){const p=r.parentElement;if(p&&!p.closest('[translate=no],script,style'))trText(r);return}
+ if(r.nodeType!==1||r.closest('[translate=no],script,style'))return;trAttrs(r);
+ const w=document.createTreeWalker(r,5,{acceptNode:n=>n.nodeType===1&&(n.getAttribute('translate')==='no'||/^(SCRIPT|STYLE)$/.test(n.tagName))?2:1});
+ for(let n=w.nextNode();n;n=w.nextNode())n.nodeType===3?trText(n):trAttrs(n)}
+if(LG!=='en'){document.documentElement.lang=LG;
+ new MutationObserver(ms=>{for(const m of ms){if(m.type==='characterData')trAll(m.target);else m.addedNodes.forEach(trAll)}})
+  .observe(document.documentElement,{childList:true,subtree:true,characterData:true});
+ fetch('/i18n/'+LG+'.json').then(r=>r.ok?r.text():null).then(t=>{if(!t)return;let old='';try{old=localStorage.getItem('tb-i18n-'+LG)||'';localStorage.setItem('tb-i18n-'+LG,t)}catch(e){}
+  if(t!==old){D=JSON.parse(t);trAll(document.body)}}).catch(()=>{})}
+</script>
+</head><body><main>
 <h1>Treadmill Bridge setup</h1>
 <p id="intro">Connect the bridge to your Wi-Fi and choose a password.</p>
 <div class="card"><h2>Status</h2><div id="st" class="mut">loading…</div></div>
@@ -31,28 +56,29 @@ a{color:var(--acc)}
  <div class="mut" style="margin-top:6px">Leave the network empty to keep the current one.</div></div>
 <button class="prim" id="save">Save and connect</button>
 <div class="msg" id="msg"></div>
-<p class="mut" style="margin-top:16px"><a href="/">Open the dashboard</a></p>
+<p class="mut" style="margin-top:16px;display:flex;justify-content:space-between;align-items:center"><a href="/">Open the dashboard</a><select id="lang-pick" style="width:auto" translate="no"><option value="auto">🌐</option><option value="en">English</option><option value="nl">Nederlands</option><option value="de">Deutsch</option></select></p>
 </main><script>
 const $=id=>document.getElementById(id);let W={};
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
 function msg(t,ok){const m=$('msg');m.textContent=t;m.className='msg '+(ok?'ok':'err')}
 async function status(){try{W=await (await fetch('/api/wifi',{cache:'no-store'})).json();
- $('st').innerHTML=(W.connected?'Connected to <b>'+esc(W.ssid)+'</b> ('+W.rssi+' dBm). Address: <a href="http://'+W.ip+'/">http://'+W.ip+'/</a>':'Not connected to Wi-Fi')+
- (W.hotspot?'<br>Setup hotspot: <b>'+esc(W.hotspot_name)+'</b>':'');
+ $('st').innerHTML=(W.connected?T('Connected to {n} ({r} dBm). Address: {a}',{n:'<b>'+esc(W.ssid)+'</b>',r:W.rssi,a:'<a href="http://'+W.ip+'/">http://'+W.ip+'/</a>'}):T('Not connected to Wi-Fi'))+
+ (W.hotspot?'<br>'+T('Setup hotspot')+': <b>'+esc(W.hotspot_name)+'</b>':'');
  $('pwhint').innerHTML=W.password_set?'A password is set. Fill in only to change it.':'Used for the web page (user <b>admin</b>) and firmware updates. At least 8 characters.';
  $('intro').textContent=W.password_set?'Change the Wi-Fi network or password.':'Welcome! Choose a password and connect the bridge to your Wi-Fi.'}catch(e){}}
 async function scan(){$('nets').innerHTML='<div class="mut">Searching…</div>';for(let i=0;i<20;i++){
  try{const j=await (await fetch('/api/wifi/scan',{cache:'no-store'})).json();if(!j.scanning){
   const n=(j.networks||[]).sort((a,b)=>b.rssi-a.rssi);$('nets').innerHTML=n.length?'':'<div class="mut">No networks found</div>';
-  n.forEach(x=>{const b=document.createElement('button');b.innerHTML='<span>'+esc(x.ssid)+(x.open?' (open)':'')+'</span><span class="mut">'+x.rssi+' dBm</span>';
+  n.forEach(x=>{const b=document.createElement('button');b.innerHTML='<span>'+esc(x.ssid)+(x.open?' ('+T('open')+')':'')+'</span><span class="mut">'+x.rssi+' dBm</span>';
    b.onclick=()=>{$('ssid').value=x.ssid;document.querySelectorAll('.nets button').forEach(e=>e.classList.toggle('sel',e===b));$('wp').focus()};$('nets').appendChild(b)});return}}catch(e){}
  await new Promise(r=>setTimeout(r,1000))}$('nets').innerHTML='<div class="mut">Search failed</div>'}
 $('rescan').onclick=scan;
 $('save').onclick=async()=>{const a1=$('a1').value,a2=$('a2').value;
  if(a1!==a2)return msg('The two passwords are not the same');if(!W.password_set&&a1.length<8)return msg('Choose a password of at least 8 characters');
  const fd=new URLSearchParams();if(a1)fd.append('admin_password',a1);fd.append('ssid',$('ssid').value);fd.append('wifi_password',$('wp').value);
- try{const r=await fetch('/api/setup',{method:'POST',body:fd});const j=await r.json();if(!r.ok)return msg(j.error||'Failed');
-  msg($('ssid').value?'Saved. Connecting to '+$('ssid').value+'… the new address appears above (up to 30 s).':'Saved.',true);
-  for(let i=0;i<30;i++){await new Promise(r=>setTimeout(r,1000));await status();if(W.connected&&W.ssid===$('ssid').value)break}}catch(e){msg('No connection to the bridge: '+e)}};
+ try{const r=await fetch('/api/setup',{method:'POST',body:fd});const j=await r.json();if(!r.ok)return msg(T(j.error||'Failed'));
+  msg($('ssid').value?T('Saved. Connecting to {n}… the new address appears above (up to 30 s).',{n:$('ssid').value}):T('Saved.'),true);
+  for(let i=0;i<30;i++){await new Promise(r=>setTimeout(r,1000));await status();if(W.connected&&W.ssid===$('ssid').value)break}}catch(e){msg(T('No connection to the bridge')+': '+e)}};
+$('lang-pick').value=LGSET;$('lang-pick').onchange=()=>{try{localStorage.setItem('tb-lang',$('lang-pick').value)}catch(x){}location.reload()};
 status();scan();setInterval(status,5000);
 </script></body></html>

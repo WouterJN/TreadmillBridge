@@ -5,8 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Reports like this help others pick a treadmill. Please remove your own IP addresses and Wi-Fi names
-        from anything you paste.
+        Reports like this help others pick a treadmill, and they are how support for new treadmills is added.
+        Easiest: on the bridge, open **Bridge → Treadmill report → Make report**, then **Open a GitHub issue**; the
+        report is filled in below. Please remove your own IP addresses and Wi-Fi names from anything else you paste.
   - type: input
     id: model
     attributes:
@@ -19,11 +20,12 @@ body:
       label: Firmware version
     validations:
       required: true
-  - type: input
-    id: services
+  - type: textarea
+    id: report
     attributes:
-      label: Bluetooth services
-      description: From the Bridge tab, card "Treadmill Bluetooth services" (e.g. "FFF0 FitShow, 1826 Fitness Machine")
+      label: Bridge report
+      description: From Bridge → Treadmill report → Make report (use "Look inside a device…" if the bridge does not connect to your treadmill)
+      render: text
   - type: checkboxes
     id: works
     attributes:

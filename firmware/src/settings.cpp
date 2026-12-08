@@ -57,6 +57,9 @@ void settingsLoad() {
   cfg.maxSpeed = prefs.getFloat("maxspd", TEST_MAX_SPEED_KMH);
   cfg.maxIncline = prefs.getInt("maxinc", TEST_MAX_INCLINE);
   cfg.maxRunMin = prefs.getInt("maxrun", TEST_MAX_RUN_S / 60);
+  // Auto-stop: off on new bridges (the user's choice). Bridges whose settings were saved before it could be switched
+  // off (they have "hb") keep it on, so an update never silently removes a safety stop.
+  cfg.autoStop = prefs.isKey("autostop") ? prefs.getBool("autostop", false) : prefs.isKey("hb");
   cfg.heartbeatS = prefs.getInt("hb", TEST_HEARTBEAT_S);
   cfg.startSpeed = prefs.getFloat("startspd", TEST_START_SPEED_KMH);
   cfg.speedPresets = prefs.getString("spdpre", "2,3,4,5,6,8,10,12");
@@ -122,6 +125,7 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   if (!str("treadmill_address", n.treadmillAddr, 17, true, true)) return false;
   n.treadmillAddr.toLowerCase();
   if (get("require_arm", v)) n.requireArm = v == "1" || v == "true" || v == "on";
+  if (get("auto_stop", v)) n.autoStop = v == "1" || v == "true" || v == "on";
   f = n.maxSpeed;    if (!num("max_speed", 1, 18, f)) return false;     n.maxSpeed = roundf(f * 10) / 10;
   f = n.maxIncline;  if (!num("max_incline", 0, 15, f)) return false;   n.maxIncline = (int)f;
   f = n.maxRunMin;   if (!num("max_run_min", 0, 600, f)) return false;  n.maxRunMin = (int)f;
@@ -159,6 +163,7 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   prefs.putFloat("maxspd", n.maxSpeed);
   prefs.putInt("maxinc", n.maxIncline);
   prefs.putInt("maxrun", n.maxRunMin);
+  prefs.putBool("autostop", n.autoStop);
   prefs.putInt("hb", n.heartbeatS);
   prefs.putFloat("startspd", n.startSpeed);
   prefs.putString("spdpre", n.speedPresets);
@@ -223,6 +228,7 @@ String settingsJson() {
   j += ",\"max_speed\":" + String(cfg.maxSpeed, 1);
   j += ",\"max_incline\":" + String(cfg.maxIncline);
   j += ",\"max_run_min\":" + String(cfg.maxRunMin);
+  j += ",\"auto_stop\":" + String(cfg.autoStop ? "true" : "false");
   j += ",\"heartbeat_s\":" + String(cfg.heartbeatS);
   j += ",\"start_speed\":" + String(cfg.startSpeed, 1);
   j += ",\"speed_presets\":" + jsonStr(cfg.speedPresets);

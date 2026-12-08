@@ -33,6 +33,11 @@ bool treadmillFtmsLastResponse(uint8_t& op, uint8_t& result, uint32_t& ageMs);
 
 // ---- Setup helpers ----
 String treadmillCandidatesJson();                          // FitShow/FTMS devices seen while scanning
+
+// ---- Treadmill report (to add support for an unknown treadmill) ----
+String treadmillReport();       // plain text: state, services, last data, nearby devices (addresses half masked)
+String treadmillNearbyJson();   // all devices seen while scanning + state of the "look inside" check
+bool treadmillInspect(const String& address, String& error);  // connect to one device, list services, listen 6 s
 bool treadmillRange(float& maxSpeedKmh, int& maxIncline);
 bool treadmillFtmsStatus(String& machine, String& training);  // last FTMS status events  // the treadmill's own maximums (FTMS), if known
 

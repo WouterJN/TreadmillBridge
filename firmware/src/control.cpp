@@ -311,7 +311,7 @@ void controlLoop() {
   }
 
   // ---- safety checks while Starting / Running ----
-  if (now - gLastHeartbeat > cfg.heartbeatS * 1000UL) return controlStop(false, "heartbeat lost");
+  if (cfg.autoStop && now - gLastHeartbeat > cfg.heartbeatS * 1000UL) return controlStop(false, "heartbeat lost");
   if (cfg.maxRunMin > 0 && gPhase == Phase::Running && now - gRunSince > cfg.maxRunMin * 60000UL)
     return controlStop(false, "max run time");
   if (fresh && speed > maxSpeed() + TEST_OVERSPEED_MARGIN_KMH)
@@ -353,7 +353,7 @@ String controlJson() {
   j += ",\"reported_kmh\":" + (fresh ? String(speed, 2) : String("null"));
   j += ",\"last_event\":\"" + gLastEvent + "\"";
   j += ",\"limits\":{\"max_kmh\":" + String(maxSpeed(), 1) + ",\"max_incline\":" + String(maxIncline()) +
-       ",\"max_run_s\":" + String(cfg.maxRunMin * 60) + ",\"heartbeat_s\":" + String(cfg.heartbeatS) +
+       ",\"max_run_s\":" + String(cfg.maxRunMin * 60) + ",\"heartbeat_s\":" + String(cfg.heartbeatS) + ",\"auto_stop\":" + (cfg.autoStop ? "true" : "false") +
        ",\"speed_presets\":\"" + cfg.speedPresets + "\",\"incline_presets\":\"" + cfg.inclinePresets + "\"" +
        ",\"start_kmh\":" + String(cfg.startSpeed, 1) + ",\"require_arm\":" + String(cfg.requireArm ? "true" : "false") +
        ",\"arm_s\":" + String(TEST_ARM_S) + "}";

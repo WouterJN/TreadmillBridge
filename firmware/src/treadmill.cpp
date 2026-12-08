@@ -3,6 +3,7 @@
 #include <NimBLEDevice.h>
 #include <freertos/queue.h>
 
+#include <algorithm>
 #include <deque>
 #include <mutex>
 
@@ -34,6 +35,28 @@ struct Candidate {
 };
 std::vector<Candidate> gCandidates;
 std::mutex gCandMx;
+
+// Every Bluetooth device seen while scanning, for the treadmill report (so an unknown treadmill can be added).
+struct Nearby {
+  std::string addr, name, svcs, msd;
+  int rssi;
+  uint8_t type;
+  bool conn;
+  uint32_t seenAt;
+};
+std::vector<Nearby> gNearby;  // guarded by gCandMx
+const size_t kMaxNearby = 30;
+
+// "Look inside" one device (report): connect, list its services, listen to its notifications for a few seconds.
+enum InspState : uint8_t { INSP_NONE, INSP_WAITING, INSP_LISTENING, INSP_DONE, INSP_FAILED };
+volatile uint8_t gInsp = INSP_NONE;
+std::string gInspAddr, gInspName;
+uint8_t gInspType = 0;
+uint32_t gInspUntil = 0;
+NimBLEClient* gInspClient = nullptr;
+String gInspText;
+struct InspPkt { std::string chr; uint8_t len; uint8_t data[24]; };
+std::vector<InspPkt> gInspPkts;  // guarded by gCandMx
 String gFtmsMachine = "";   // last FTMS machine status event (2ADA)
 String gFtmsTraining = "";  // last FTMS training status (2AD3)
 float gRangeMaxSpeed = 0;  // 0 = unknown (read from FTMS 2AD4/2AD5 at connect)
@@ -126,12 +149,57 @@ String hex(const uint8_t* d, size_t n) {
 
 // ---------- scanning ----------
 
+void noteNearby(const NimBLEAdvertisedDevice* dev) {
+  std::string msd = dev->getManufacturerData();
+  if (!dev->haveName() && dev->getServiceUUIDCount() == 0 && msd.empty()) return;
+  std::string addr = dev->getAddress().toString();
+  std::string svcs;
+  for (int i = 0; i < dev->getServiceUUIDCount() && i < 6; i++) {
+    if (i) svcs += " ";
+    svcs += dev->getServiceUUID(i).toString();
+  }
+  for (int i = 0; i < dev->getServiceDataCount() && i < 3; i++) svcs += " data:" + dev->getServiceDataUUID(i).toString();
+  char m[2 * 20 + 1] = "";
+  if (!msd.empty()) toHex((const uint8_t*)msd.data(), msd.size() < 20 ? msd.size() : 20, m, sizeof(m));
+  std::lock_guard<std::mutex> lk(gCandMx);
+  Nearby* e = nullptr;
+  for (auto& n : gNearby)
+    if (n.addr == addr) e = &n;
+  if (!e) {
+    if (gNearby.size() < kMaxNearby) {
+      gNearby.push_back({});
+      e = &gNearby.back();
+    } else {  // full: replace the one not seen for the longest time (if over a minute), else the weakest
+      Nearby* old = &gNearby[0];
+      for (auto& n : gNearby)
+        if (n.seenAt < old->seenAt) old = &n;
+      if (millis() - old->seenAt < 60000) {
+        old = &gNearby[0];
+        for (auto& n : gNearby)
+          if (n.rssi < old->rssi) old = &n;
+        if (old->rssi >= dev->getRSSI()) return;
+      }
+      e = old;
+      e->name.clear();
+    }
+    e->addr = addr;
+  }
+  if (dev->haveName()) e->name = dev->getName().substr(0, 30);
+  if (!svcs.empty()) e->svcs = svcs;
+  if (m[0]) e->msd = m;
+  e->rssi = dev->getRSSI();
+  e->type = dev->getAddress().getType();
+  e->conn = dev->isConnectable();
+  e->seenAt = millis();
+}
+
 class ScanCallbacks : public NimBLEScanCallbacks {
   std::vector<std::string> seen_;
 
   void onResult(const NimBLEAdvertisedDevice* dev) override {
     hrNoteAdvert(dev);  // heart-rate straps (also while connected to the treadmill)
-    if (gFound) return;
+    noteNearby(dev);
+    if (gFound || gInsp == INSP_WAITING || gInsp == INSP_LISTENING) return;
     std::string addr = dev->getAddress().toString();
     std::string name = dev->haveName() ? dev->getName() : "";
     bool fitshowSvc = dev->isAdvertisingService(kUuidSets[0].service) ||
@@ -589,6 +657,87 @@ void drainRx() {
   }
 }
 
+// ---------- report: look inside one device ----------
+
+String maskAddr(const std::string& a) {  // the first half is enough to tell devices apart in a public report
+  return a.size() == 17 ? String("xx:xx:xx") + a.substr(8).c_str() : String(a.c_str());
+}
+
+void inspectFinish(bool ok, const String& why) {
+  if (gInspClient) {
+    if (gInspClient->isConnected()) gInspClient->disconnect();
+    NimBLEDevice::deleteClient(gInspClient);
+    gInspClient = nullptr;
+  }
+  {
+    std::lock_guard<std::mutex> lk(gCandMx);
+    if (!gInspPkts.empty()) {
+      gInspText += "Notifications received:\n";
+      for (auto& p : gInspPkts) gInspText += "  " + String(p.chr.c_str()) + ": " + hex(p.data, p.len) + "\n";
+    } else if (ok) {
+      gInspText += "No notifications in 6 s.\n";
+    }
+    gInspPkts.clear();
+  }
+  if (why.length()) gInspText += why + "\n";
+  logf("inspect %s: %s", gInspAddr.c_str(), ok ? "done" : why.c_str());
+  gInsp = ok ? INSP_DONE : INSP_FAILED;
+}
+
+void inspectStart() {
+  NimBLEDevice::getScan()->stop();
+  gInsp = INSP_LISTENING;
+  gInspText = "Device '" + String(gInspName.c_str()) + "' " + maskAddr(gInspAddr) + "\n";
+  logf("inspect %s: connecting", gInspAddr.c_str());
+  gInspClient = NimBLEDevice::createClient();
+  if (!gInspClient) return inspectFinish(false, "No free Bluetooth connection.");
+  gInspClient->setConnectTimeout(8000);
+  if (!gInspClient->connect(NimBLEAddress(gInspAddr, gInspType))) return inspectFinish(false, "Could not connect.");
+  int subscribed = 0;
+  for (auto* svc : gInspClient->getServices(true)) {
+    gInspText += "service " + String(svc->getUUID().toString().c_str()) + "\n";
+    bool infoSvc = svc->getUUID() == NimBLEUUID((uint16_t)0x1800) || svc->getUUID() == NimBLEUUID((uint16_t)0x180a);
+    for (auto* chr : svc->getCharacteristics(true)) {
+      String props;
+      if (chr->canRead()) props += " read";
+      if (chr->canWrite()) props += " write";
+      if (chr->canWriteNoResponse()) props += " write-no-resp";
+      if (chr->canNotify()) props += " notify";
+      if (chr->canIndicate()) props += " indicate";
+      gInspText += "  char " + String(chr->getUUID().toString().c_str()) + props + "\n";
+      if (infoSvc && chr->canRead()) {
+        NimBLEAttValue v = chr->readValue();
+        String ascii;
+        for (size_t i = 0; i < v.size(); i++) ascii += (v.data()[i] >= 32 && v.data()[i] < 127) ? (char)v.data()[i] : '.';
+        gInspText += "      = '" + ascii + "' [" + hex(v.data(), v.size() < 24 ? v.size() : 24) + "]\n";
+      }
+      // Listen (never write): many treadmills send their status without being asked.
+      if (!infoSvc && (chr->canNotify() || chr->canIndicate()) && subscribed < 8) {
+        std::string id = chr->getUUID().toString();
+        auto cb = [id](NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) {
+          std::lock_guard<std::mutex> lk(gCandMx);
+          int same = 0;
+          for (auto& p : gInspPkts) same += p.chr == id;
+          if (same >= 4 || gInspPkts.size() >= 24) return;
+          InspPkt p;
+          p.chr = id;
+          p.len = n < sizeof(p.data) ? n : sizeof(p.data);
+          memcpy(p.data, d, p.len);
+          gInspPkts.push_back(p);
+        };
+        if (chr->subscribe(chr->canNotify(), cb)) subscribed++;
+      }
+    }
+  }
+  gInspUntil = millis() + 6000;
+}
+
+void inspectLoop() {
+  if (gInsp == INSP_WAITING && gState == State::Scanning && !gFound) inspectStart();
+  else if (gInsp == INSP_LISTENING && gInspClient && (int32_t)(millis() - gInspUntil) > 0) inspectFinish(true, "");
+  else if (gInsp == INSP_LISTENING && gInspClient && !gInspClient->isConnected()) inspectFinish(true, "The device disconnected.");
+}
+
 }  // namespace
 
 // ---------- public API ----------
@@ -610,6 +759,8 @@ void treadmillSetup() {
 
 void treadmillLoop() {
   uint32_t now = millis();
+  inspectLoop();
+  if (gInsp == INSP_LISTENING) return;  // the radio is busy with the inspected device
 
   if (gDisconnected) {
     gDisconnected = false;
@@ -777,6 +928,84 @@ String treadmillCandidatesJson() {
          ",\"seen_s_ago\":" + String((millis() - c.seenAt) / 1000) + "}";
   }
   return j + "]";
+}
+
+bool treadmillInspect(const String& addr, String& error) {
+  if (gInsp == INSP_WAITING || gInsp == INSP_LISTENING) {
+    error = "busy with another device";
+    return false;
+  }
+  if (gState == State::Connected) {
+    error = "the bridge is connected to a treadmill; its services are already in the report";
+    return false;
+  }
+  std::lock_guard<std::mutex> lk(gCandMx);
+  for (auto& n : gNearby)
+    if (n.addr == addr.c_str()) {
+      if (!n.conn) {
+        error = "this device does not accept connections";
+        return false;
+      }
+      gInspAddr = n.addr;
+      gInspName = n.name;
+      gInspType = n.type;
+      gInspText = "";
+      gInsp = INSP_WAITING;
+      return true;
+    }
+  error = "device not seen";
+  return false;
+}
+
+String treadmillNearbyJson() {
+  std::lock_guard<std::mutex> lk(gCandMx);
+  std::vector<const Nearby*> v;
+  for (auto& n : gNearby) v.push_back(&n);
+  std::sort(v.begin(), v.end(), [](const Nearby* a, const Nearby* b) { return a->rssi > b->rssi; });
+  String j = "{\"inspect\":\"";
+  j += gInsp == INSP_NONE ? "none" : gInsp == INSP_DONE ? "done" : gInsp == INSP_FAILED ? "failed" : "busy";
+  j += "\",\"inspect_address\":\"" + String(gInspAddr.c_str()) + "\",\"connected\":";
+  j += gState == State::Connected ? "true" : "false";
+  j += ",\"devices\":[";
+  for (size_t i = 0; i < v.size(); i++) {
+    String name;
+    for (char ch : v[i]->name) if (ch != '"' && ch != '\\' && (uint8_t)ch >= 0x20) name += ch;
+    if (i) j += ",";
+    j += "{\"address\":\"" + String(v[i]->addr.c_str()) + "\",\"name\":\"" + name + "\",\"rssi\":" + String(v[i]->rssi) +
+         ",\"connectable\":" + (v[i]->conn ? "true" : "false") + ",\"services\":\"" + v[i]->svcs.c_str() + "\"}";
+  }
+  return j + "]}";
+}
+
+String treadmillReport() {
+  String r = "Treadmill: " + treadmillStateText() + "\n";
+  if (gState == State::Connected) r.replace(gTargetAddr.toString().c_str(), maskAddr(gTargetAddr.toString()));
+  if (gRangeMaxSpeed > 0) r += "FTMS range: max " + String(gRangeMaxSpeed, 1) + " km/h, incline " + String(gRangeMaxIncline) + "\n";
+  if (gLastStatusLen) r += "Last FitShow status: " + hex(gLastStatusFrame, gLastStatusLen) + "\n";
+  if (gLastRawLen) r += "Last raw data: " + hex(gLastRaw, gLastRawLen) + "\n";
+  if (gFtmsMachine.length() || gFtmsTraining.length()) r += "FTMS status: " + gFtmsMachine + " / " + gFtmsTraining + "\n";
+  String svc = gServices;
+  if (gTargetAddr.toString() != "00:00:00:00:00:00") svc.replace(gTargetAddr.toString().c_str(), maskAddr(gTargetAddr.toString()));
+  r += "\nServices of the last treadmill the bridge connected to:\n" + svc + "\n";
+  {
+    std::lock_guard<std::mutex> lk(gCandMx);
+    std::vector<const Nearby*> v;
+    for (auto& n : gNearby) v.push_back(&n);
+    std::sort(v.begin(), v.end(), [](const Nearby* a, const Nearby* b) { return a->rssi > b->rssi; });
+    r += "Bluetooth devices nearby (strongest first):\n";
+    size_t shown = 0;
+    for (auto* n : v) {
+      if (n->name.empty() && n->svcs.empty()) continue;  // phones, watches etc. without a name: not a treadmill
+      if (++shown > 15) break;
+      r += "  " + String(n->rssi) + " dBm '" + n->name.c_str() + "' " + maskAddr(n->addr) + (n->conn ? "" : " (no connect)");
+      if (!n->svcs.empty()) r += " services: " + String(n->svcs.c_str());
+      if (!n->msd.empty()) r += " mfr: " + String(n->msd.c_str());
+      r += "\n";
+    }
+    if (!shown) r += "  (none yet)\n";
+  }
+  if (gInsp == INSP_DONE || gInsp == INSP_FAILED) r += "\nInspected:\n" + gInspText;
+  return r;
 }
 
 bool treadmillRange(float& maxSpeedKmh, int& maxIncline) {

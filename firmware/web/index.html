@@ -41,6 +41,10 @@ nav button.act{background:var(--card2);color:var(--txt)}
 .src{font-size:12px;color:var(--mut);margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ctl{display:flex;flex-direction:column;gap:10px;overflow:auto}
 button{font:inherit;color:var(--txt);background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:9px 12px;cursor:pointer;touch-action:manipulation}
+button.busy::before{content:'';display:inline-block;width:.8em;height:.8em;margin-right:7px;vertical-align:-.1em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+button.busy:disabled{opacity:1;color:var(--acc);border-color:var(--acc)}
+a.btnl{color:var(--txt);background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:9px 12px;text-decoration:none;flex:0 0 auto}
 button:hover{border-color:#3a4452}button:active{transform:scale(.97)}button:disabled{opacity:.4;cursor:not-allowed}
 .stop{width:100%;background:var(--bad);border-color:var(--bad);color:#fff;font-size:24px;font-weight:800;padding:14px;letter-spacing:.12em}
 .row{display:flex;gap:8px}.row>*{flex:1}
@@ -167,9 +171,34 @@ table.hist{width:100%;border-collapse:collapse;font-size:13px}table.hist th,tabl
  #tm .ctl{grid-template-columns:repeat(4,1fr)}#tm .ctl .stp{grid-column:1/-1;order:5}}
 @media (max-width:600px){#tm .t.inc{padding-right:14px}#tm .ib{display:none}#tm .ctl .incb{display:block;grid-column:span 2;font-size:20px;padding:1.4vh 0}#tm .ctl .incb.noinc{display:none}#tm .ctl button{padding:1.5vh 0;font-size:clamp(18px,3vh,30px)}#tm .spd{font-size:min(13vh,26vw)}#tm .tme{font-size:min(5.5vh,12vw)}#tm{gap:10px}}
 nav .tabbtn{color:var(--acc)}
-</style></head><body>
+</style>
+<script>
+// Translations: English is in the page; /i18n/<lang>.json maps English text to the other language. Text nodes,
+// placeholders and titles are translated as they appear (also while the page is parsed, so there is no flash);
+// JS builds other text with T(). Elements with translate="no" are left alone. Language per browser (localStorage).
+const LANGS={en:'English',nl:'Nederlands',de:'Deutsch'};
+let LGSET='auto';try{LGSET=localStorage.getItem('tb-lang')||'auto'}catch(e){}
+const LG=(l=>LANGS[l]?l:'en')(LGSET==='auto'?(navigator.language||'en').slice(0,2).toLowerCase():LGSET);
+let D={};try{if(LG!=='en')D=JSON.parse(localStorage.getItem('tb-i18n-'+LG)||'{}')}catch(e){}
+function T(s,o){let t=D[s]??s;if(o)for(const k in o)t=t.split('{'+k+'}').join(o[k]);return t}
+const trDone=new WeakMap();
+function trText(n){const v=n.nodeValue;if(trDone.get(n)===v)return;const k=v.trim();if(!k||!/[A-Za-z]/.test(k))return;
+ const t=D[k.replace(/\s+/g,' ')];if(t!==undefined&&t!==k){const nv=v.replace(k,()=>t);trDone.set(n,nv);n.nodeValue=nv}}
+function trAttrs(e){for(const a of ['placeholder','title','aria-label']){const v=e.getAttribute(a);if(v&&D[v]!==undefined)e.setAttribute(a,D[v])}}
+function trAll(r){if(LG==='en'||!r)return;
+ if(r.nodeType===3){const p=r.parentElement;if(p&&!p.closest('[translate=no],script,style'))trText(r);return}
+ if(r.nodeType!==1||r.closest('[translate=no],script,style'))return;trAttrs(r);
+ const w=document.createTreeWalker(r,5,{acceptNode:n=>n.nodeType===1&&(n.getAttribute('translate')==='no'||/^(SCRIPT|STYLE)$/.test(n.tagName))?2:1});
+ for(let n=w.nextNode();n;n=w.nextNode())n.nodeType===3?trText(n):trAttrs(n)}
+if(LG!=='en'){document.documentElement.lang=LG;
+ new MutationObserver(ms=>{for(const m of ms){if(m.type==='characterData')trAll(m.target);else m.addedNodes.forEach(trAll)}})
+  .observe(document.documentElement,{childList:true,subtree:true,characterData:true});
+ fetch('/i18n/'+LG+'.json').then(r=>r.ok?r.text():null).then(t=>{if(!t)return;let old='';try{old=localStorage.getItem('tb-i18n-'+LG)||'';localStorage.setItem('tb-i18n-'+LG,t)}catch(e){}
+  if(t!==old){D=JSON.parse(t);trAll(document.body)}}).catch(()=>{})}
+</script>
+</head><body>
 <header>
- <h1>Treadmill Bridge <small id="ver"></small></h1>
+ <h1>Treadmill Bridge <small id="ver" translate="no"></small></h1>
  <nav id="nav">
   <button data-p="workout" class="act">Workout</button><button data-p="graph">Graph</button><button data-p="stats">Stats</button>
   <button data-p="log">Log</button><button data-p="bridge">Bridge</button><button data-p="settings">Settings</button>
@@ -185,7 +214,7 @@ nav .tabbtn{color:var(--acc)}
 
 <section class="page act" id="p-workout">
  <div class="card live">
-  <h2>Live <span class="sp" id="tmname"></span></h2>
+  <h2>Live <span class="sp" id="tmname" translate="no"></span></h2>
   <div class="hero">
    <div class="big" id="speed">0.0<small>km/h</small></div>
    <div class="side"><div class="state" id="state">–</div><div class="note" id="phase">idle</div></div>
@@ -218,7 +247,7 @@ nav .tabbtn{color:var(--acc)}
   <div class="chips" id="inchips"></div>
   <div class="banner" id="msg"></div>
   <div class="note"><span id="armhint">Arm → </span>set speed → Start. Keys: <b>space/Esc</b> STOP, <b>↑↓</b> speed, <b>←→</b> incline.
-   Belt stops if this page or HA is silent for <span id="hbs">20</span> s. Keep the safety key attached.</div>
+   <span id="hbhint">Belt stops if this page or HA is silent for <span id="hbs">20</span> s.</span> Keep the safety key attached.</div>
  </div>
 </section>
 
@@ -264,7 +293,7 @@ nav .tabbtn{color:var(--acc)}
  <div class="card">
   <h2>Log <span class="sp" style="display:flex;gap:8px;align-items:center"><input type="text" id="flt" placeholder="filter" style="width:160px">
    <label style="white-space:nowrap"><input type="checkbox" id="follow" checked> follow</label></span></h2>
-  <pre id="log"></pre>
+  <pre id="log" translate="no"></pre>
  </div>
 </section>
 
@@ -288,7 +317,13 @@ nav .tabbtn{color:var(--acc)}
   <label></label><label style="color:var(--txt)"><input type="checkbox" id="rs-cnt" checked> also restore the counters (km, kcal, time, workouts)</label>
   <label></label><div><button type="button" id="b-restore">Restore from file</button></div>
  </div><div class="banner" id="bkmsg" style="margin-top:8px"></div></div>
- <div class="card"><h2>Treadmill Bluetooth services</h2><pre class="sv" id="svc">loading…</pre></div>
+ <div class="card" id="rep"><h2>Treadmill report</h2>
+  <p class="note" style="margin-top:0">Treadmill not found, or something does not work? Make a report and send it as a GitHub issue. It lists what the bridge sees over Bluetooth, so support for your treadmill can be added. It contains no IP addresses or Wi-Fi names.</p>
+  <div class="row"><button class="prim" id="b-rep" style="flex:0 0 auto">Make report</button><button id="b-near" style="flex:0 0 auto">Look inside a device…</button></div>
+  <div id="near" style="display:none;margin-top:10px"></div>
+  <pre class="sv" id="reptxt" translate="no" style="display:none;margin-top:10px"></pre>
+  <div class="row" id="repact" style="display:none;margin-top:10px"><button id="b-repcopy" style="flex:0 0 auto">Copy</button><a id="b-repgh" class="btnl" href="#" target="_blank" rel="noopener">Open a GitHub issue</a></div>
+  <div class="banner" id="repmsg" style="margin-top:8px"></div></div>
  <div class="card"><h2>Read-only FitShow command</h2>
   <div class="row"><input type="text" id="hex" placeholder="e.g. 50 02" style="flex:2"><button id="b-send">Send</button></div>
   <p class="note">Only 50/51/52 (info/status/data) are allowed. The reply appears in the Log tab.
@@ -296,15 +331,18 @@ nav .tabbtn{color:var(--acc)}
 </section>
 
 <section class="page" id="p-settings">
- <nav class="snav" id="snav"><a href="#" data-s="ss-tm">Treadmill &amp; safety</a><a href="#" data-s="ss-wo">Workout</a><a href="#" data-s="ss-app">Apps &amp; watches</a><a href="#" data-s="ss-hr">Heart-rate strap</a><a href="#" data-s="ss-ha">Home Assistant</a><a href="#" data-s="ss-wifi">Wi-Fi</a><a href="#" data-s="ss-login">Web login</a></nav>
+ <nav class="snav" id="snav"><a href="#" data-s="ss-tm">Treadmill &amp; safety</a><a href="#" data-s="ss-wo">Workout</a><a href="#" data-s="ss-app">Apps &amp; watches</a><a href="#" data-s="ss-hr">Heart-rate strap</a><a href="#" data-s="ss-ha">Home Assistant</a><a href="#" data-s="ss-wifi">Wi-Fi</a><a href="#" data-s="ss-login">Web login</a><a href="#" data-s="ss-lang">Language</a></nav>
  <div class="scol">
  <div class="card scard" id="ss-tm"><h2>Treadmill &amp; safety</h2>
-   <div class="set wide"><div class="t"><label for="s-treadmill_address">Treadmill</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span><div class="d">Empty = the first treadmill the bridge finds.</div></div><div class="c"><input id="s-treadmill_address" type="text" placeholder="first one found"><button id="b-findtm" type="button" class="sm">Find</button></div></div>
+   <div class="set wide"><div class="t"><label for="s-treadmill_address">Treadmill</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span><div class="d">Empty = the first treadmill the bridge finds.</div></div><div class="c"><input id="s-treadmill_address" type="text" placeholder="first one found"><button id="b-findtm" type="button" class="sm" style="min-width:9.5em">Find</button></div></div>
    <div id="tmlist" class="chips pick"></div>
    <div class="set"><div class="t"><label for="s-max_speed">Max speed</label><div class="d">The belt never goes faster, whoever asks.</div></div><div class="c"><div class="in"><input id="s-max_speed" type="number" step="0.1" min="1" max="18"><span>km/h</span></div></div></div>
    <div class="set"><div class="t"><label for="s-max_incline">Max incline</label></div><div class="c"><div class="in"><input id="s-max_incline" type="number" step="1" min="0" max="15"><span>%</span></div></div></div>
    <div class="set"><div class="t"><label for="s-max_run_min">Max run time</label><div class="d">The belt stops after this long. 0 = no limit.</div></div><div class="c"><div class="in"><input id="s-max_run_min" type="number" step="1" min="0" max="600"><span>min</span></div></div></div>
-   <div class="set"><div class="t"><label for="s-heartbeat_s">Auto-stop</label><div class="d">Stops the belt when the page or Home Assistant controlling it goes silent this long.</div></div><div class="c"><div class="in"><input id="s-heartbeat_s" type="number" step="1" min="5" max="120"><span>s</span></div></div></div>
+   <div class="set"><div class="t"><label for="s-auto_stop">Auto-stop</label><div class="d">Stops the belt when the page or Home Assistant that started it goes silent, e.g. a phone that locks or loses Wi-Fi. Off: the belt keeps running until STOP.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-auto_stop"><span></span></label></div></div>
+   <div class="sub" data-dep="auto_stop">
+   <div class="set"><div class="t"><label for="s-heartbeat_s">Silent for</label><div class="d">How long the controller may be silent before the belt stops.</div></div><div class="c"><div class="in"><input id="s-heartbeat_s" type="number" step="1" min="5" max="120"><span>s</span></div></div></div>
+   </div>
    <div class="set"><div class="t"><label for="s-require_arm">Arming required</label><div class="d">Start only works shortly after pressing “Arm”. Also a switch in Home Assistant.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-require_arm"><span></span></label></div></div>
  </div>
  <div class="card scard" id="ss-wo"><h2>Workout</h2>
@@ -349,6 +387,9 @@ nav .tabbtn{color:var(--acc)}
    <div class="set"><div class="t"><label for="s-admin_password">New password</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span><div class="d">At least 8 characters. Also used for firmware updates over Wi-Fi.</div></div><div class="c"><input id="s-admin_password" type="password" placeholder="unchanged" autocomplete="new-password"></div></div>
    <div class="set"><div class="t"><label for="s-admin_password2">Repeat</label></div><div class="c"><input id="s-admin_password2" type="password" placeholder="unchanged" autocomplete="new-password"></div></div>
  </div>
+ <div class="card scard" id="ss-lang"><h2>Language</h2>
+   <div class="set"><div class="t"><label for="lang-pick">Language</label><div class="d">For this browser only. Automatic follows the language of the device.</div></div><div class="c"><select id="lang-pick"><option value="auto">Automatic</option><option value="en" translate="no">English</option><option value="nl" translate="no">Nederlands</option><option value="de" translate="no">Deutsch</option></select></div></div>
+ </div>
  <div class="actions" id="sbar"><span class="note" id="dirty"></span><div class="banner" id="smsg"></div>
   <button id="b-restart2" style="display:none">Restart now</button><button id="b-reload">Undo</button><button class="prim" id="b-save">Save</button></div>
  <div class="sfoot"><button id="b-defaults" class="lnk dng">Reset all settings to defaults…</button></div>
@@ -387,12 +428,12 @@ function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');cle
 function banner(el,t,kind){el.textContent=t||'';el.className='banner'+(t?' show '+(kind||'err'):'')}
 function pill(id,cls){$(id).className='pill '+cls}
 async function api(u,body){try{const r=await fetch(u,{method:'POST',body});const t=await r.text();let j={};try{j=JSON.parse(t)}catch(e){}
- if(!r.ok)return{ok:false,error:j.error||t||('HTTP '+r.status)};return Object.assign({ok:true},j)}catch(e){return{ok:false,error:'No connection: '+e}}}
+ if(!r.ok)return{ok:false,error:T(j.error||t||('HTTP '+r.status))};return Object.assign({ok:true},j)}catch(e){return{ok:false,error:T('No connection')+': '+e}}}
 async function post(u){const r=await api(u);banner($('msg'),r.ok?'':r.error);return r.ok}
 // tabs
 function show(p){if(!$('p-'+p))p='workout';tab=p;document.querySelectorAll('.page').forEach(e=>e.classList.toggle('act',e.id==='p-'+p));
  document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('act',b.dataset.p===p));history.replaceState(null,'','#'+p);
- if(p==='graph')draw();if(p==='log')renderLog();if(p==='settings')loadSettings();if(p==='bridge')loadSvc();if(p==='stats')loadHist();if(p==='workout')spark()}
+ if(p==='graph')draw();if(p==='log')renderLog();if(p==='settings')loadSettings();if(p==='stats')loadHist();if(p==='workout')spark()}
 document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>show(b.dataset.p));
 // control
 const running=()=>S&&S.control&&(S.control.phase==='running'||S.control.phase==='starting');
@@ -414,7 +455,7 @@ function chips(){const key=lim.speed_presets+'|'+lim.incline_presets+'|'+lim.max
 $('b-stop').onclick=()=>{post('/api/control/stop');toast('STOP sent')};
 $('b-pause').onclick=()=>{post('/api/control/stop?pause=1');toast('Pause sent')};
 $('b-arm').onclick=()=>post(S&&S.control.armed?'/api/control/disarm':'/api/control/arm').then(refresh);
-$('b-start').onclick=async()=>{if(await post('/api/control/start?speed='+tSpeed)){toast('Starting at '+tSpeed.toFixed(1)+' km/h');
+$('b-start').onclick=async()=>{if(await post('/api/control/start?speed='+tSpeed)){toast(T('Starting at {v} km/h',{v:tSpeed.toFixed(1)}));
  if(tInc)setTimeout(()=>post('/api/control/target?speed='+tSpeed+'&incline='+tInc),300)}refresh()};
 document.addEventListener('keydown',e=>{if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)||tab!=='workout'&&e.key!=='Escape')return;
  if(e.key===' '||e.key==='Escape'){e.preventDefault();$('b-stop').click()}
@@ -426,13 +467,13 @@ function metrics(j){const f=j.ftms_data||{},s=j.fitshow_status||{},fr=o=>o.age_m
  kcal:F.kcal??0,hr:(j.hr_strap&&j.hr_strap.bpm)||F.hr||X.hr||0,steps:X.steps??0,state:X.state||(F.kmh>0?'running':'–'),src:[fr(f)?'FTMS':null,fr(s)?'FitShow':null].filter(Boolean).join(' + ')}}
 function render(j){S=j;renderTablet(j);const c=j.control,m=metrics(j);lim=c.limits||lim;chips();
  if(!render.done){render.done=1;tSpeed=clampSp(lim.start_kmh||c.target_kmh||2);showTargets()}
- $('ver').textContent='v'+j.version+(j.update&&j.update.available?' · update '+j.update.latest:'');$('tmname').textContent=j.connected?(j.treadmill||'').replace(/^connected to /,''):'';$('hbs').textContent=lim.heartbeat_s;
+ $('ver').textContent='v'+j.version+(j.update&&j.update.available?' · '+T('update')+' '+j.update.latest:'');$('tmname').textContent=j.connected?(j.treadmill||'').replace(/^connected to /,''):'';$('hbs').textContent=lim.heartbeat_s;$('hbhint').style.display=lim.auto_stop===false?'none':'';
  pill('p-tm',j.connected?'on':'off');pill('p-app',j.app_connected?'on':'');
  pill('p-mqtt',(j.mqtt||'').startsWith('connected')?'on':(j.mqtt==='disabled'?'':'off'));
  pill('p-wifi',j.rssi>-70?'on':j.rssi>-82?'warn':'off');$('wifit').textContent=j.rssi+' dBm';
  $('speed').innerHTML=m.speed.toFixed(1)+'<small>km/h</small>';
  const st=$('state');st.textContent=j.connected?m.state:'not connected';st.className='state'+(m.state==='running'?' run':(m.state==='stop'||m.state==='start')?' stop':'');
- $('phase').textContent='control: '+c.phase+(c.protocol!=='none'?' ('+c.protocol+')':'');
+ $('phase').textContent=T('control')+': '+T(c.phase)+(c.protocol!=='none'?' ('+c.protocol+')':'');
  $('t-inc').innerHTML=(+m.inc).toFixed(0)+'<small>%</small>';$('t-dist').innerHTML=(m.dist/1000).toFixed(2)+'<small>km</small>';
  $('t-time').textContent=fmtT(m.secs);$('t-pace').innerHTML=fmtPace(m.speed)+'<small>/km</small>';
  $('t-kcal').innerHTML=m.kcal+'<small>kcal</small>';$('t-hr').innerHTML=(m.hr||'–')+'<small>bpm</small>';$('t-steps').textContent=m.steps;
@@ -442,27 +483,27 @@ function render(j){S=j;renderTablet(j);const c=j.control,m=metrics(j);lim=c.limi
  $('xtiles').style.display=X.length?'':'none';
  $('xtiles').innerHTML=X.map(x=>'<div class="tile"><div class="l">'+x[0]+'</div><div class="v">'+String(x[1]).replace(/</g,'&lt;')+'<small>'+x[2]+'</small></div></div>').join('');
  const fs=j.fitshow_status||{},pb=$('prob');
- if(j.connected&&(fs.state_code===5||fs.state_code===6))banner(pb,fs.state_code===5?('Treadmill FAULT'+(fs.code!==undefined?' (code '+fs.code+')':'')+': check the console.'):'Safety key removed or treadmill in sleep mode.');
+ if(j.connected&&(fs.state_code===5||fs.state_code===6))banner(pb,fs.state_code===5?T('Treadmill FAULT{c}: check the console.',{c:fs.code!==undefined?' ('+T('code')+' '+fs.code+')':''}):'Safety key removed or treadmill in sleep mode.');
  else banner(pb,'');
- $('src').textContent=m.src?('Data: '+m.src+(j.app_connected?' · FitShow app connected through the bridge':'')):'No live data';
- const arm=$('b-arm'),needArm=lim.require_arm!==false;arm.style.display=needArm?'':'none';$('armhint').style.display=needArm?'':'none';arm.classList.toggle('armed',c.armed);arm.textContent=c.armed?('Armed '+fmtT(c.armed_left_s)):'Arm';
+ $('src').textContent=m.src?(T('Data')+': '+m.src+(j.app_connected?' · '+T('FitShow app connected through the bridge'):'')):'No live data';
+ const arm=$('b-arm'),needArm=lim.require_arm!==false;arm.style.display=needArm?'':'none';$('armhint').style.display=needArm?'':'none';arm.classList.toggle('armed',c.armed);arm.textContent=c.armed?(T('Armed')+' '+fmtT(c.armed_left_s)):'Arm';
  $('b-start').disabled=!((c.armed||!needArm)&&c.phase==='idle'&&j.connected&&!j.app_connected);
  if(running()&&Date.now()-dirty>4000){tSpeed=clampSp(c.target_kmh);tInc=clampIn(c.target_incline);showTargets()}
  else if(appRun()&&Date.now()-dirty>4000){tSpeed=clampSp(m.speed);tInc=clampIn(m.inc);showTargets()}
- const msg=$('msg');if(j.app_connected&&!running())banner(msg,(appRun()?'FitShow app workout: speed and incline changes here are sent to the treadmill too. ':'The FitShow app is connected: start the workout in the app. ')+'STOP here always works.','info');
+ const msg=$('msg');if(j.app_connected&&!running())banner(msg,T(appRun()?'FitShow app workout: speed and incline changes here are sent to the treadmill too.':'The FitShow app is connected: start the workout in the app.')+' '+T('STOP here always works.'),'info');
  else if(msg.classList.contains('info'))banner(msg,'');
  if(!j._cached&&running())fetch('/api/control/heartbeat',{method:'POST'});
  const kv=[['Treadmill',j.treadmill],['FitShow relay',j.relay],['Home Assistant',j.mqtt],['IP address',j.ip],['Wi-Fi signal',j.rssi+' dBm'],
   ['Uptime',fmtT(j.uptime_s)],['Free memory',Math.round(j.heap/1024)+' kB'],['Firmware',j.version+' ('+j.build+')'],['Last control event',c.last_event],
-  ['Limits',lim.max_kmh+' km/h · incline '+lim.max_incline+' · '+(lim.max_run_s?lim.max_run_s/60+' min':'no time limit')+' · auto-stop '+lim.heartbeat_s+' s']];
+  ['Limits',lim.max_kmh+' km/h · '+T('incline')+' '+lim.max_incline+' · '+(lim.max_run_s?lim.max_run_s/60+' min':T('no time limit'))+' · '+T('auto-stop')+' '+(lim.auto_stop===false?T('off'):lim.heartbeat_s+' s')]];
  $('sys').innerHTML=kv.map(([k,v])=>'<div>'+k+'</div><div>'+String(v??'–').replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</div>').join('');
- const T=j.stats;if(T){const hm=s=>(s/3600|0)+' h '+pad((s%3600)/60|0)+' min';
-  $('st-km').innerHTML=T.total_km.toFixed(1)+'<small>km</small>';$('sx-km').placeholder=T.total_km.toFixed(1);$('sx-kcal').placeholder=Math.round(T.total_kcal);$('sx-h').placeholder=Math.round(T.total_time_s/3600);$('st-time').textContent=hm(T.total_time_s);
-  $('st-kcal').innerHTML=Math.round(T.total_kcal)+'<small>kcal</small>';$('st-steps').textContent=T.total_steps;$('st-wo').textContent=T.workouts;
+ const ST=j.stats;if(ST){const hm=s=>(s/3600|0)+' h '+pad((s%3600)/60|0)+' min';
+  $('st-km').innerHTML=ST.total_km.toFixed(1)+'<small>km</small>';$('sx-km').placeholder=ST.total_km.toFixed(1);$('sx-kcal').placeholder=Math.round(ST.total_kcal);$('sx-h').placeholder=Math.round(ST.total_time_s/3600);$('st-time').textContent=hm(ST.total_time_s);
+  $('st-kcal').innerHTML=Math.round(ST.total_kcal)+'<small>kcal</small>';$('st-steps').textContent=ST.total_steps;$('st-wo').textContent=ST.workouts;
   const kvs=(o,rows)=>rows.map(([k,v])=>'<div>'+k+'</div><div>'+v+'</div>').join('');
-  $('st-cur').innerHTML=T.active&&T.current?kvs(T.current,[['Distance',T.current.km.toFixed(2)+' km'],['Time',fmtT(T.current.time_s)],['Calories',T.current.kcal+' kcal'],['Max speed',T.current.max_kmh+' km/h']]):'<div>–</div><div>no workout running</div>';
-  const L=T.last;$('st-last').innerHTML=L?kvs(L,[['Distance',L.km.toFixed(2)+' km'],['Time',fmtT(L.time_s)],['Calories',L.kcal+' kcal'],['Steps',L.steps],
-   ['Average speed',L.avg_kmh+' km/h'],['Max speed',L.max_kmh+' km/h'],['Ended',L.ended_s_ago!==undefined?fmtT(L.ended_s_ago)+' ago':'before the last restart']]):'<div>–</div><div>none yet</div>'}
+  $('st-cur').innerHTML=ST.active&&ST.current?kvs(ST.current,[['Distance',ST.current.km.toFixed(2)+' km'],['Time',fmtT(ST.current.time_s)],['Calories',ST.current.kcal+' kcal'],['Max speed',ST.current.max_kmh+' km/h']]):'<div>–</div><div>no workout running</div>';
+  const L=ST.last;$('st-last').innerHTML=L?kvs(L,[['Distance',L.km.toFixed(2)+' km'],['Time',fmtT(L.time_s)],['Calories',L.kcal+' kcal'],['Steps',L.steps],
+   ['Average speed',L.avg_kmh+' km/h'],['Max speed',L.max_kmh+' km/h'],['Ended',L.ended_s_ago!==undefined?T('{t} ago',{t:fmtT(L.ended_s_ago)}):'before the last restart']]):'<div>–</div><div>none yet</div>'}
  renderMaint(j.maint);renderUpd(j.update);
  const now=Date.now();hist.push([now,m.speed,+m.inc,m.hr]);while(hist.length&&now-hist[0][0]>3600000)hist.shift();
  if(tab==='workout')spark();if(tab==='graph')draw()}
@@ -471,16 +512,16 @@ async function refresh(){try{const r=await fetch('/api/status',{cache:'no-store'
 // charts
 function plot(cv,minutes,axes){const d=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;cv.width=w*d;cv.height=h*d;
  const g=cv.getContext('2d');g.scale(d,d);const now=Date.now(),span=minutes*60000,pts=hist.filter(p=>now-p[0]<=span);
- const L=axes?38:0,R=axes?32:0,T=axes?10:2,B=axes?20:2,W=w-L-R,H=h-T-B;
+ const L=axes?38:0,R=axes?32:0,TP=axes?10:2,B=axes?20:2,W=w-L-R,H=h-TP-B;
  const ms=Math.max(4,Math.ceil(Math.max(0,...pts.map(p=>p[1]))+1)),mi=Math.max(4,Math.ceil(Math.max(0,...pts.map(p=>p[2]))+1));
  if(axes){g.strokeStyle='#2a313b';g.fillStyle='#8a94a3';g.font='11px system-ui';g.lineWidth=1;
-  for(let i=0;i<=4;i++){const y=T+H*i/4;g.beginPath();g.moveTo(L,y);g.lineTo(L+W,y);g.stroke();
+  for(let i=0;i<=4;i++){const y=TP+H*i/4;g.beginPath();g.moveTo(L,y);g.lineTo(L+W,y);g.stroke();
    g.fillText((ms*(1-i/4)).toFixed(ms<10?1:0),4,y+4);g.fillText((mi*(1-i/4)).toFixed(0),L+W+6,y+4)}
-  const step=minutes/5;for(let k=0;k<=5;k++){const x=L+W*(1-k/5);g.fillText(k?('−'+(k*step)+'m'):'now',x-(k?14:22),h-5)}}
+  const step=minutes/5;for(let k=0;k<=5;k++){const x=L+W*(1-k/5);g.fillText(k?('−'+(k*step)+'m'):T('now'),x-(k?14:22),h-5)}}
  const X=t=>L+W*(1-(now-t)/span);
  const line=(idx,max,col,fill)=>{const q=pts.filter(p=>idx!==3||p[3]>0);if(q.length<2)return;g.beginPath();
-  q.forEach((p,i)=>{const y=T+H*(1-p[idx]/max);i?g.lineTo(X(p[0]),y):g.moveTo(X(p[0]),y)});g.strokeStyle=col;g.lineWidth=2;g.stroke();
-  if(fill){g.lineTo(X(q[q.length-1][0]),T+H);g.lineTo(X(q[0][0]),T+H);g.closePath();g.fillStyle=fill;g.fill()}};
+  q.forEach((p,i)=>{const y=TP+H*(1-p[idx]/max);i?g.lineTo(X(p[0]),y):g.moveTo(X(p[0]),y)});g.strokeStyle=col;g.lineWidth=2;g.stroke();
+  if(fill){g.lineTo(X(q[q.length-1][0]),TP+H);g.lineTo(X(q[0][0]),TP+H);g.closePath();g.fillStyle=fill;g.fill()}};
  line(1,ms,'#4cc2ff','rgba(76,194,255,.13)');line(2,mi,'#f5b942');if(axes)line(3,220,'#ff5a5f')}
 const spark=()=>plot($('spark'),5,false),draw=()=>plot($('chart'),rangeMin,true);
 document.querySelectorAll('#range button').forEach(b=>b.onclick=()=>{rangeMin=+b.dataset.m;
@@ -495,19 +536,48 @@ async function pollLog(){try{const r=await fetch('/api/log?since='+logNext,{cach
  if(n)logNext=n;const add=t.split('\n').filter(Boolean);if(add.length){logLines=logLines.concat(add).slice(-800);renderLog()}}catch(e){}}
 $('flt').oninput=renderLog;
 // bridge
-let svcLoaded=0;async function loadSvc(){if(svcLoaded)return;try{$('svc').textContent=await (await fetch('/services')).text();svcLoaded=1}catch(e){}}
+// Treadmill report: text for a GitHub issue; "look inside" connects to one nearby device and lists its services
+const REPO='https://github.com/WouterJN/TreadmillBridge';
+function repMsg(t,c){const b=$('repmsg');b.textContent=t;b.className='banner'+(t?' show '+({bad:'err',ok:'okb'}[c]||'info'):'')}
+async function makeReport(){
+ repMsg('');try{const t=await (await fetch('/api/report')).text();const x=$('reptxt');x.textContent=t;x.style.display='';$('repact').style.display='';
+ const v=(S&&S.version)||'';let u=REPO+'/issues/new?template=treadmill_report.yml&version='+encodeURIComponent(v);
+ if(t.length<5500)u+='&report='+encodeURIComponent(t);$('b-repgh').href=u;$('b-repgh').dataset.full=t.length<5500?1:''}
+ catch(e){repMsg(T('bridge not reachable'),'bad')}}
+$('b-rep').onclick=makeReport;
+$('b-repcopy').onclick=()=>{const r=document.createRange();r.selectNodeContents($('reptxt'));const s=getSelection();s.removeAllRanges();s.addRange(r);
+ let ok=false;try{ok=document.execCommand('copy')}catch(e){}repMsg(ok?T('Copied. Paste it into the issue.'):T('Selected: copy it with Ctrl+C / Cmd+C.'),'ok')};
+$('b-repgh').onclick=()=>{if(!$('b-repgh').dataset.full)$('b-repcopy').click()};
+let nearT=0;
+async function loadNear(){
+ try{const j=await (await fetch('/api/nearby')).json();const el=$('near');el.style.display='';
+ if(j.connected){el.innerHTML='<p class="note">'+T('The bridge is connected to a treadmill, so its services are already in the report. To look inside another device, turn the treadmill off first.')+'</p>';return}
+ const d=j.devices.filter(x=>x.connectable&&(x.name||x.services)).slice(0,12);
+ el.innerHTML=d.length?'<p class="note" style="margin-top:0">'+T('Pick your treadmill. The bridge connects for a few seconds, lists its services and listens to what it sends; it never writes to it.')+'</p>'+d.map(x=>
+  '<div class="row" style="align-items:center;margin:4px 0"><div style="flex:1;min-width:0;overflow-wrap:anywhere"><b>'+E(x.name||'?')+'</b> <span class="note">'+x.rssi+' dBm'+(x.services?' · '+E(x.services):'')+'</span></div><button class="sm" data-insp="'+E(x.address)+'" style="flex:0 0 auto">'+T('Look inside')+'</button></div>').join('')
+  :'<p class="note">'+T('None seen yet (the list fills while the bridge is searching).')+'</p>';
+ el.querySelectorAll('[data-insp]').forEach(b=>b.onclick=()=>{el.querySelectorAll('[data-insp]').forEach(x=>x.disabled=true);busyBtn(b,true,T('Looking inside…'));inspect(b.dataset.insp)});
+ if(j.inspect==='busy'){clearTimeout(nearT);nearT=setTimeout(pollInsp,1500)}}catch(e){repMsg(T('bridge not reachable'),'bad')}}
+async function inspect(a){
+ const r=await fetch('/api/inspect',{method:'POST',body:new URLSearchParams({address:a})});const j=await r.json().catch(()=>({}));
+ if(!r.ok){repMsg(T(j.error||'failed'),'bad');loadNear();return}
+ repMsg(T('Looking inside… about 15 s.'));clearTimeout(nearT);nearT=setTimeout(pollInsp,2000)}
+async function pollInsp(){try{const j=await (await fetch('/api/nearby')).json();
+ if(j.inspect==='busy'){nearT=setTimeout(pollInsp,1500);return}
+ loadNear();repMsg(j.inspect==='done'?T('Done. The result is at the end of the report.'):T('Could not look inside this device; see the end of the report.'),j.inspect==='done'?'ok':'bad');makeReport()}catch(e){nearT=setTimeout(pollInsp,3000)}}
+$('b-near').onclick=loadNear;
 $('b-send').onclick=async()=>{const r=await fetch('/send?hex='+encodeURIComponent($('hex').value),{redirect:'manual'});toast(r.status>=400?await r.text():'Sent, see the Log tab')};
-async function restart(){if(!confirm('Restart the bridge? The page reconnects by itself in about 20 s.'))return;const r=await api('/api/restart');
+async function restart(){if(!confirm(T('Restart the bridge? The page reconnects by itself in about 20 s.')))return;const r=await api('/api/restart');
  toast(r.ok?'Restarting…':r.error)}
 $('b-restart').onclick=restart;$('b-restart2').onclick=restart;
 // settings
-const SK=['require_arm','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','footpod','maint_km','maint_days','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid'];
+const SK=['require_arm','auto_stop','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','footpod','maint_km','maint_days','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid'];
 const PW=['mqtt_password','wifi_password','admin_password','admin_password2'];
 const gv=k=>{const e=$('s-'+k);return e.type==='checkbox'?(e.checked?'1':'0'):e.value};
 const sv=(k,v)=>{const e=$('s-'+k);if(e.type==='checkbox')e.checked=!!v;else e.value=v};
 let snap={};
 function unsaved(){const n=SK.filter(k=>gv(k)!==snap[k]).length+PW.filter(k=>k!=='admin_password2'&&$('s-'+k).value).length;
- $('dirty').textContent=n?n+' unsaved change'+(n>1?'s':''):'No changes';$('sbar').classList.toggle('dirty',n>0);$('b-save').disabled=!n;$('b-reload').disabled=!n;return n}
+ $('dirty').textContent=n?T(n>1?'{n} unsaved changes':'{n} unsaved change',{n}):T('No changes');$('sbar').classList.toggle('dirty',n>0);$('b-save').disabled=!n;$('b-reload').disabled=!n;return n}
 function deps(){document.querySelectorAll('[data-dep]').forEach(r=>r.classList.toggle('off',!$('s-'+r.dataset.dep).checked))}
 document.querySelectorAll('#snav a').forEach(a=>a.onclick=e=>{e.preventDefault();$(a.dataset.s).scrollIntoView({behavior:'smooth',block:'start'})});
 function snavMark(){const ps=$('p-settings'),cards=[...document.querySelectorAll('.scard')];let cur=cards[0];
@@ -532,18 +602,19 @@ const BZ=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||''}c
 $('tz-pick').innerHTML=TZ.map((t,i)=>'<option value="'+i+'">'+t[0]+'</option>').join('')+'<option value="x">Other (POSIX rule)…</option>';
 function tzSync(){const v=$('s-timezone').value,i=TZ.findIndex(t=>t[1]===v);$('tz-pick').value=i>=0?i:'x';$('tz-cr').classList.toggle('hide',i>=0);
  const b=TZ.findIndex(t=>t[2].split(' ').includes(BZ)),h=$('tz-h');h.textContent='For the dates in the workout history. ';
- if(b>=0&&TZ[b][1]!==v){const a=document.createElement('a');a.href='#';a.textContent='Use this device\'s time zone ('+TZ[b][0]+')';
+ if(b>=0&&TZ[b][1]!==v){const a=document.createElement('a');a.href='#';a.textContent=T('Use this device\'s time zone ({z})',{z:T(TZ[b][0])});
   a.onclick=e=>{e.preventDefault();$('s-timezone').value=TZ[b][1];tzSync();unsaved()};h.appendChild(a)}}
 $('tz-pick').onchange=()=>{const v=$('tz-pick').value;if(v!=='x')$('s-timezone').value=TZ[v][1];tzSync();if(v==='x')$('tz-cr').classList.remove('hide');unsaved()};
 $('s-timezone').addEventListener('input',()=>{const i=TZ.findIndex(t=>t[1]===$('s-timezone').value);if(i>=0)$('tz-pick').value=i});
 async function loadSettings(force){if(loadSettings.done&&!force&&!unsaved())return;try{const j=await (await fetch('/api/settings',{cache:'no-store'})).json();
  SK.forEach(k=>sv(k,j[k]));snap={};SK.forEach(k=>snap[k]=gv(k));
- $('s-mqtt_password').placeholder=j.mqtt_password_set?'unchanged (set)':'not set';
- PW.forEach(k=>$('s-'+k).value='');$('s-wifi_password').placeholder=j.wifi_password_set?'unchanged (set)':'unchanged';
+ $('s-mqtt_password').placeholder=T(j.mqtt_password_set?'unchanged (set)':'not set');
+ PW.forEach(k=>$('s-'+k).value='');$('s-wifi_password').placeholder=T(j.wifi_password_set?'unchanged (set)':'unchanged');
  loadSettings.done=1;deps();tzSync();unsaved();snavMark();banner($('smsg'),'')}catch(e){banner($('smsg'),'Could not load settings')}}
 $('p-settings').addEventListener('input',()=>{deps();unsaved()});$('p-settings').addEventListener('change',()=>{deps();unsaved()});
 window.addEventListener('beforeunload',e=>{if(loadSettings.done&&unsaved()){e.preventDefault();e.returnValue=''}});
 $('b-reload').onclick=()=>loadSettings(true);
+$('lang-pick').value=LGSET;$('lang-pick').onchange=e=>{e.stopPropagation();try{localStorage.setItem('tb-lang',$('lang-pick').value)}catch(x){}location.reload()};
 // update settings on the Bridge tab save at once
 async function saveUpd(){const r=await api('/api/settings',new URLSearchParams({update_check:$('s-update_check').checked?'1':'0',update_beta:$('s-update_beta').value}));
  banner($('updmsg'),r.ok?'Saved.':r.error,r.ok?'okb':'err');refresh()}
@@ -556,18 +627,26 @@ $('b-stset').onclick=async()=>{const fd=new URLSearchParams({km:$('sx-km').value
  if(!$('sx-km').value&&!$('sx-kcal').value&&!$('sx-h').value)return banner($('stmsg'),'Fill in at least one total');
  const r=await api('/api/stats/set',fd);banner($('stmsg'),r.ok?'Totals set.':r.error,r.ok?'okb':'err');
  if(r.ok)['sx-km','sx-kcal','sx-h'].forEach(i=>$(i).value='');refresh()};
-$('b-streset').onclick=async()=>{if(!confirm('Reset ALL totals and the last workout to 0? This cannot be undone.'))return;
+$('b-streset').onclick=async()=>{if(!confirm(T('Reset ALL totals and the last workout to 0? This cannot be undone.')))return;
  const r=await api('/api/stats/reset');banner($('stmsg'),r.ok?'All totals reset.':r.error,r.ok?'okb':'err');refresh()};
-$('b-findhr').onclick=async()=>{const L=$('hrlist');L.innerHTML='<span class="note">Searching…</span>';
+$('b-findhr').onclick=async()=>{const L=$('hrlist'),B=$('b-findhr');if(B.disabled)return;busyBtn(B,true,T('Searching…'));setTimeout(()=>busyBtn(B,false,T('Search')),10600);L.innerHTML='<span class="note">'+T('Searching…')+'</span>';
  try{await fetch('/api/hr/devices?scan=1',{cache:'no-store'});await new Promise(r=>setTimeout(r,10500));
  const l=await (await fetch('/api/hr/devices',{cache:'no-store'})).json();
  L.innerHTML=l.length?'':'<span class="note">No strap found. Is the strap on "on" and saved, and is it worn / broadcasting?</span>';
  l.forEach(t=>{const b=document.createElement('button');b.type='button';b.textContent=(t.name||'?')+' · '+t.address+' · '+t.rssi+' dBm';
   b.onclick=()=>{$('s-hr_address').value=t.address};L.appendChild(b)})}catch(e){L.innerHTML=''}};
-$('b-findtm').onclick=async()=>{try{const l=await (await fetch('/api/treadmills',{cache:'no-store'})).json();
- $('tmlist').innerHTML=l.length?'':'<span class="note">None seen yet (the list fills while the bridge is searching).</span>';
- l.forEach(t=>{const b=document.createElement('button');b.type='button';b.textContent=(t.name||'?')+' · '+t.address+' · '+t.rssi+' dBm'+(t.fitshow?' · FitShow':'')+(t.ftms?' · FTMS':'')+(t.walkingpad?' · WalkingPad':'');
-  b.onclick=()=>{$('s-treadmill_address').value=t.address};$('tmlist').appendChild(b)})}catch(e){}};
+// Find: searches for 12 s and shows treadmills as they turn up (spinner + countdown on the button)
+function busyBtn(b,on,txt){b.disabled=on;b.classList.toggle('busy',on);b.textContent=txt}
+$('b-findtm').onclick=async()=>{const B=$('b-findtm'),L=$('tmlist');if(B.disabled)return;let n=0;
+ L.innerHTML='<span class="note">'+T('Searching for treadmills nearby… Switch the treadmill on; it must not be connected to another app.')+'</span>';
+ const draw=l=>{if(!l.length)return;n=l.length;L.innerHTML='';const cur=$('s-treadmill_address').value;
+  l.sort((a,b)=>b.rssi-a.rssi).forEach(t=>{const b=document.createElement('button');b.type='button';b.translate=false;
+   b.textContent=(t.name||'?')+' · '+t.address+' · '+t.rssi+' dBm'+(t.fitshow?' · FitShow':'')+(t.ftms?' · FTMS':'')+(t.walkingpad?' · WalkingPad':'');
+   b.classList.toggle('sel',t.address===cur);b.onclick=()=>{$('s-treadmill_address').value=t.address;L.querySelectorAll('button').forEach(x=>x.classList.toggle('sel',x===b));unsaved()};L.appendChild(b)})};
+ for(let i=12;i>0;i--){busyBtn(B,true,T('Searching… {s} s',{s:i}));try{draw(await (await fetch('/api/treadmills',{cache:'no-store'})).json())}catch(e){}
+  await new Promise(r=>setTimeout(r,1000))}
+ busyBtn(B,false,T('Find again'));
+ if(!n)L.innerHTML='<span class="note">'+T('No treadmill found. Is it switched on, and not connected to another app or phone? Not a FitShow, FTMS or WalkingPad treadmill? Make a treadmill report on the Bridge tab.')+'</span>'};
 $('b-save').onclick=async()=>{const p1=$('s-admin_password').value,p2=$('s-admin_password2').value;
  if(p1!==p2)return banner($('smsg'),'The two passwords are not the same');
  const fd=new URLSearchParams();SK.forEach(k=>fd.append(k,gv(k)));
@@ -575,31 +654,31 @@ $('b-save').onclick=async()=>{const p1=$('s-admin_password').value,p2=$('s-admin
  const r=await api('/api/settings',fd);if(!r.ok)return banner($('smsg'),r.error);
  banner($('smsg'),r.restart_needed?'Saved. Some changes take effect after a restart.':'Saved.','okb');$('b-restart2').style.display=r.restart_needed?'':'none';
  presetKey='';loadSettings(true);refresh()};
-$('b-defaults').onclick=async()=>{if(!confirm('Reset all settings to the firmware defaults?'))return;const r=await api('/api/settings/reset');
+$('b-defaults').onclick=async()=>{if(!confirm(T('Reset all settings to the firmware defaults?')))return;const r=await api('/api/settings/reset');
  if(r.ok){banner($('smsg'),'Defaults restored. Restart to apply everything.','okb');$('b-restart2').style.display='';loadSettings(true)}else banner($('smsg'),r.error)};
 // maintenance, firmware, backup
 const E=s=>String(s??'–').replace(/&/g,'&amp;').replace(/</g,'&lt;');
 const kvh=rows=>rows.map(([k,v])=>'<div>'+k+'</div><div>'+v+'</div>').join('');
-const ago=s=>s<90?s+' s ago':s<5400?Math.round(s/60)+' min ago':Math.round(s/3600)+' h ago';
+const ago=s=>T('{t} ago',{t:s<90?s+' s':s<5400?Math.round(s/60)+' min':Math.round(s/3600)+' h'});
 function renderMaint(M){if(!M)return;const b=$('b-maint');
  if(!M.enabled){$('st-maint').innerHTML=kvh([['Reminder','off (set an interval in Settings)']]);b.disabled=true;return}b.disabled=false;
  const r=[['Status',M.due?'<b style="color:var(--warn)">due now</b>':'ok']];
- if(M.km_left!==undefined)r.push(['Distance left',M.km_left>=0?M.km_left.toFixed(1)+' km':'overdue by '+(-M.km_left).toFixed(1)+' km']);
- if(M.days_left!==undefined)r.push(['Days left',M.days_left>=0?M.days_left:'overdue by '+(-M.days_left)+' days']);
+ if(M.km_left!==undefined)r.push(['Distance left',M.km_left>=0?M.km_left.toFixed(1)+' km':T('overdue by {v}',{v:(-M.km_left).toFixed(1)+' km'})]);
+ if(M.days_left!==undefined)r.push(['Days left',M.days_left>=0?M.days_left:T('overdue by {v}',{v:(-M.days_left)+' '+T('days')})]);
  r.push(['Since last time',M.km_since.toFixed(1)+' km'+(M.last?' · '+E(M.last.slice(0,10)):'')]);$('st-maint').innerHTML=kvh(r)}
 function renderUpd(U){if(!U)return;
  $('upd').innerHTML=kvh([['Installed',E(U.current)],['Latest release',U.latest?E(U.latest)+(U.release_url?' · <a href="'+E(U.release_url)+'" target="_blank" rel="noopener">release notes</a>':''):'–'],
   ['Status',E(U.state)+(U.progress!==undefined?' ('+U.progress+' %)':'')],['Last check',U.checked?E(U.checked.slice(0,16).replace('T',' ')):'–'],]);
  if(document.activeElement!==$('s-update_check'))$('s-update_check').checked=!!U.auto;if(document.activeElement!==$('s-update_beta'))$('s-update_beta').value=U.beta?'1':'0';
- const i=$('b-updinst');i.style.display=U.available?'':'none';i.textContent='Install '+U.latest;i.disabled=U.busy;$('b-updchk').disabled=U.busy}
-$('b-maint').onclick=async()=>{if(!confirm('Mark the maintenance as done? The next interval starts now.'))return;
+ const i=$('b-updinst');i.style.display=U.available?'':'none';i.textContent=T('Install')+' '+U.latest;i.disabled=U.busy;$('b-updchk').disabled=U.busy}
+$('b-maint').onclick=async()=>{if(!confirm(T('Mark the maintenance as done? The next interval starts now.')))return;
  const r=await api('/api/maintenance/done');banner($('mtmsg'),r.ok?'Done. New interval started.':r.error,r.ok?'okb':'err');refresh()};
-$('b-updchk').onclick=async()=>{if(!confirm('The bridge restarts for about 30 seconds to check GitHub (Bluetooth is off meanwhile). Continue?'))return;
+$('b-updchk').onclick=async()=>{if(!confirm(T('The bridge restarts for about 30 seconds to check GitHub (Bluetooth is off meanwhile). Continue?')))return;
  const r=await api('/api/update/check');banner($('updmsg'),r.ok?'Checking… the bridge is back in about 30 s.':r.error,r.ok?'info':'err')};
-$('b-updinst').onclick=async()=>{const U=S&&S.update||{};if(!confirm('Install firmware '+U.latest+'? The bridge downloads it, then restarts (about 1 minute).'))return;
+$('b-updinst').onclick=async()=>{const U=S&&S.update||{};if(!confirm(T('Install firmware {v}? The bridge downloads it, then restarts (about 1 minute).',{v:U.latest})))return;
  const r=await api('/api/update/install');banner($('updmsg'),r.ok?'Installing… the page reconnects after the restart.':r.error,r.ok?'info':'err')};
 $('b-restore').onclick=async()=>{const f=$('rs-file').files[0],c=$('rs-cnt').checked;if(!f)return banner($('bkmsg'),'Choose a backup file first');
- if(!confirm('Restore the settings from '+f.name+'?'+(c?' The counters are replaced too.':'')))return;
+ if(!confirm(T('Restore the settings from {f}?',{f:f.name})+(c?' '+T('The counters are replaced too.'):'')))return;
  const r=await api('/api/restore'+(c?'?counters=1':''),await f.text());
  banner($('bkmsg'),r.ok?(r.restart_needed?'Restored. Restart the bridge (Status card) to apply everything.':'Restored.'):r.error,r.ok?'okb':'err');
  if(r.ok){loadSettings(true);refresh()}};
@@ -623,12 +702,12 @@ function renderTablet(j){if(!$('tm').classList.contains('open'))return;const m=m
  $('tm-name').textContent=j.connected?'':'treadmill not connected';
  $('tm-spd').innerHTML=(run?m.speed:tSpeed).toFixed(1)+'<small>'+(run?'km/h':'km/h start')+'</small>';
  $('tm-time').textContent=fmtT(m.secs);
- const st=$('tm-st');st.textContent=run?'running · control '+c.phase:(j.connected?'ready':'–');st.className='st'+(run?' run':'');
+ const st=$('tm-st');st.textContent=run?T('running')+' · '+T('control')+' '+T(c.phase):(j.connected?T('ready'):'–');st.className='st'+(run?' run':'');
  $('tm-dist').innerHTML=(m.dist/1000).toFixed(2)+'<small>km</small>';$('tm-pace').innerHTML=fmtPace(m.speed)+'<small>/km</small>';
  $('tm-hr').innerHTML=(m.hr||'–')+'<small>bpm</small>';$('tm-kcal').innerHTML=m.kcal+'<small>kcal</small>';
  $('tm-inc').innerHTML=(run?+m.inc:tInc).toFixed(0)+'<small>%</small>';$('tm-inct').classList.toggle('noinc',!lim.max_incline);document.querySelectorAll('#tm .incb').forEach(b=>b.classList.toggle('noinc',!lim.max_incline));$('tm-steps').textContent=m.steps;
  const stp=$('tm-stop'),canStart=!run&&!$('b-start').disabled;
- stp.textContent=run?'STOP':(canStart?'START '+tSpeed.toFixed(1):'STOP');stp.className=run||!canStart?'stp':'go';
+ stp.textContent=run?'STOP':(canStart?T('START')+' '+tSpeed.toFixed(1):'STOP');stp.className=run||!canStart?'stp':'go';
  stp.onclick=run||!canStart?()=>$('b-stop').click():()=>$('b-start').click()}
 if(location.hash==='#tablet')setTimeout(tmOpen,300);
 show(location.hash==='#tablet'?'workout':(location.hash||'#workout').slice(1).replace(/[^a-z]/g,'')||'workout');

@@ -1,4 +1,4 @@
-# PlatformIO pre-build script: gzips the pages in web/ into src/generated/webui_gz.h (not in git).
+# PlatformIO pre-build script: gzips the pages and translations in web/ into src/generated/webui_gz.h (not in git).
 # Edit web/*.html, not the generated header. The gzip has no timestamp, so the same pages give the same firmware.
 import gzip
 import os
@@ -9,7 +9,8 @@ try:
 except NameError:  # run by hand: python scripts/embed_web.py
     ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-PAGES = [("index.html", "kIndexHtmlGz"), ("setup.html", "kSetupHtmlGz")]
+PAGES = [("index.html", "kIndexHtmlGz"), ("setup.html", "kSetupHtmlGz"),
+         ("i18n/nl.json", "kI18nNlGz"), ("i18n/de.json", "kI18nDeGz")]  # translations: web/i18n/<lang>.json
 OUT = os.path.join(ROOT, "src", "generated", "webui_gz.h")
 
 

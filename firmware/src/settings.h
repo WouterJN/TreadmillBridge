@@ -14,7 +14,8 @@ struct Settings {
   float maxSpeed;         // km/h, 1..18
   int maxIncline;         // 0..15
   int maxRunMin;          // 0 = no limit
-  int heartbeatS;         // belt stops when the controller is silent this long (5..120)
+  bool autoStop;          // stop the belt when the controller goes silent (off by default; on for bridges set up before 0.16)
+  int heartbeatS;         // ... after this long (5..120)
   float startSpeed;       // km/h used when Start is pressed without a target
   String speedPresets;    // "2,3,4,5,6,8,10,12"
   String inclinePresets;  // "0,2,4,6,8,10,15"

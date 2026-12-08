@@ -5,7 +5,20 @@ update when its version is higher than the installed one.
 
 ## [Unreleased]
 
+### New
+- **Treadmill report** (Bridge tab): one click collects what the bridge sees over Bluetooth (nearby devices, the
+  treadmill's services, last data) without IP addresses or Wi-Fi names, and opens a GitHub issue with it.
+  **Look inside a device…** connects to an unknown treadmill for a few seconds, lists its services and records what
+  it sends, without ever writing to it.
+- **Dutch and German**: the web pages follow the language of your device, or pick one under Settings → Language.
+  Translations are one file per language (`firmware/web/i18n`).
+
 ### Changed
+- **Auto-stop can be switched off**, and is off on new bridges: the belt no longer stops when the page or Home
+  Assistant that started it goes silent, unless you turn it on (Settings → Treadmill & safety). Bridges set up
+  before this version keep it on until you change it. STOP, the limits and the safety key work as before.
+- **Find treadmill** shows that it is searching (spinner and countdown), lists treadmills as they turn up, strongest
+  first, and explains what to do when none is found.
 - **License**: from now on [PolyForm Noncommercial 1.0.0](LICENSE) instead of MIT. Free for personal and
   non-commercial use; commercial use needs permission. Earlier releases (up to 0.15.1) stay under MIT.
 
