@@ -40,12 +40,18 @@ strap.
   and settings. Works on a phone, tablet or desktop.
 - **Lifetime statistics** — total km, calories, time, steps and workouts, kept in the ESP32's flash. Every workout
   counts, whether started from the bridge, Home Assistant, an app or the console.
-- **Workout history** — last 50 workouts with date and time, downloadable as CSV.
-- **Heart-rate strap** (optional) — any strap or watch with standard Bluetooth heart rate.
+- **Workout history** — last 50 workouts with date and time, downloadable as CSV. The last 30 workouts can
+  also be downloaded as a **TCX file** (time, distance, speed, heart rate) for Strava, Garmin Connect and others.
+- **Heart-rate strap** (optional) — any strap or watch with standard Bluetooth heart rate. Optionally the bridge
+  passes the strap's heart rate on to your apps (off by default).
+- **Maintenance reminder** — e.g. "lubricate the belt" every 300 km or 90 days (adjustable), on the dashboard
+  and in Home Assistant with a "Maintenance done" button.
 - **Extra sensors appear automatically** when your treadmill reports them: average speed, elevation gain,
   kcal/h, MET, remaining time, power, machine and training status.
-- **Easy setup** — Wi-Fi setup hotspot with captive portal, treadmill picker, all settings in the browser,
-  firmware updates over Wi-Fi.
+- **Easy setup** — Wi-Fi setup hotspot with captive portal, treadmill picker, all settings in the browser.
+- **Updates from GitHub** — the bridge checks for a new release weekly (or on demand) and installs it with one
+  click, from the dashboard or as an update entity in Home Assistant.
+- **Backup and restore** — all settings (and optionally the lifetime counters) in one file.
 - **Safety built in** — STOP always works without a password, the belt stops when the controlling page or
   Home Assistant goes silent, optional "arming" before a remote start, speed and incline limits, and an
   automatic return to the previous firmware after repeated crashes.
@@ -56,9 +62,13 @@ strap.
 |---|---|
 | ![Graph](docs/screenshots/graph.png) | ![Stats](docs/screenshots/stats.png) |
 
-| Settings | Log |
+| Bridge & firmware | Log |
 |---|---|
-| ![Settings](docs/screenshots/settings.png) | ![Log](docs/screenshots/log.png) |
+| ![Bridge](docs/screenshots/bridge.png) | ![Log](docs/screenshots/log.png) |
+
+| Settings |
+|---|
+| ![Settings](docs/screenshots/settings.png) |
 
 <p align="center"><img src="docs/screenshots/mobile.png" width="300" alt="Phone view"></p>
 
@@ -114,6 +124,8 @@ A **Treadmill Bridge** device appears in Home Assistant with all entities, among
 | Lifetime | total distance, total calories, total time, total steps, workouts, last workout |
 | Problem | problem (fault / safety key / sleep), fault code |
 | Control | start, stop, pause buttons; target speed and target incline numbers; arming switches |
+| Maintenance | distance and days until maintenance, maintenance due, "maintenance done" button |
+| Firmware | update entity: shows a new release and installs it |
 | Health | IP address, Wi-Fi signal, uptime, free memory, firmware, restart reason, restart button |
 
 The lifetime counters are `total_increasing` sensors, so Home Assistant can show them per day, week or month in
@@ -133,7 +145,13 @@ FTMS translated from FitShow ("always translate", useful when a treadmill's own 
 
 ### Updates
 
-After the first USB flash, update over Wi-Fi:
+The bridge checks GitHub for a new release every Sunday night (turn this off under **Settings → Updates and
+backup**). Under **Bridge → Firmware** you can check now and install with one click; Home Assistant shows the
+same as an update entity. Checking and installing restart the bridge into a short update mode without Bluetooth
+(about 30 s for a check, 1–2 minutes for an install), and only happen while the belt is idle and no app is
+connected.
+
+You can also update by hand over Wi-Fi:
 
 ```bash
 OTA_PASSWORD='your admin password' pio run -e esp32dev-ota -t upload --upload-port <bridge-ip>
@@ -150,7 +168,9 @@ All settings live in the browser (**Settings** tab) and are stored on the ESP32:
   maximum run time, start speed, auto-stop delay, speed and incline presets.
 - **Bluetooth** — name shown in apps, app relay on/off, FTMS for apps (auto / always translate), fixed treadmill
   address.
-- **Heart-rate strap** — on/off and strap picker.
+- **Heart-rate strap** — on/off, strap picker, and heart rate to apps (on/off).
+- **Maintenance** — interval in km and days (0 = off).
+- **Updates and backup** — weekly update check on/off, download a backup file, restore from it.
 - **Clock** — time zone for the workout history (time comes from your router or `pool.ntp.org`).
 - **Home Assistant (MQTT)**, **Wi-Fi** and **web login**.
 
@@ -168,7 +188,8 @@ You are controlling a moving belt from a distance. Please:
 ## HTTP API
 
 Everything the dashboard does is available as a small JSON API (basic auth `admin`), e.g.
-`GET /api/status`, `GET /api/history`, `GET /api/history.csv`, `GET/POST /api/settings`,
+`GET /api/status`, `GET /api/history`, `GET /api/history.csv`, `GET /api/workout.tcx?start=…`,
+`GET/POST /api/settings`, `GET /api/backup`, `POST /api/restore`, `POST /api/maintenance/done`,
 `POST /api/control/start|stop|target|arm`. See `firmware/src/network.cpp`.
 
 ## Development

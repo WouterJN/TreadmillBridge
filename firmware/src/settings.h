@@ -28,6 +28,12 @@ struct Settings {
   String wifiPass;
   bool hrEnabled;         // heart-rate strap on/off (default off)
   String hrAddr;          // heart-rate strap address ("" = off)
+  bool hrToApps;          // send the strap's heart rate to apps (FitShow / FTMS / heart-rate service), default off [restart]
+  // Maintenance reminder (e.g. lubricate the belt): every maintKm km or maintDays days, 0 = off
+  int maintKm;
+  int maintDays;
+  // Firmware updates: check GitHub (UPDATE_REPO) once a day for a newer release
+  bool updateCheck;
   // Clock (for the workout history)
   String timezone;        // POSIX TZ, default Europe/Amsterdam
   // Web / OTA
@@ -45,3 +51,8 @@ void settingsSetRequireArm(bool on);
 void settingsSetWifi(const String& ssid, const String& pass);  // from the setup page
 void settingsSetAdminPassword(const String& pass);           // first start  // from Home Assistant (switch "Arming required")
 String settingsJson();  // passwords are never returned, only whether they are set
+String settingsBackupJson();  // like settingsJson, plus the Wi-Fi and MQTT passwords (not the admin password)
+// Restores settings from a backup / settings JSON (flat keys, as settingsBackupJson writes them).
+bool settingsFromJson(const String& json, bool& restartNeeded, String& error);
+// Value of "key" in flat JSON text (string unescaped, numbers / true / false as text). False if missing.
+bool jsonValue(const String& json, const char* key, String& out);

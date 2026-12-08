@@ -10,6 +10,8 @@
 #include "log.h"
 #include "settings.h"
 #include "control.h"
+#include "ftms.h"
+#include "hr.h"
 #include "treadmill.h"
 
 namespace {
@@ -42,6 +44,11 @@ uint8_t gAdvRaw[31];
 size_t gAdvLen = 0;
 uint32_t gAppTx = 0, gAppRx = 0;
 volatile uint32_t gLastFitshowWrite = 0;  // when an app last wrote to FFF2
+volatile uint16_t gAppMtu = 23;           // smallest MTU of the connected apps
+NimBLECharacteristic* gHrMeasure = nullptr;  // own Heart Rate service (setting hr_to_apps)
+
+// Strap heart rate for the apps: only when the setting is on and the strap sends fresh values.
+bool strapForApps(uint8_t& bpm) { return cfg.hrToApps && hrBpm(bpm) && bpm > 0; }
 
 // ---- FTMS made from FitShow (treadmills without FTMS, or ftms_mode = translate) ----
 bool gEmulate = false;
@@ -208,7 +215,8 @@ void emuLoop() {
   put16(b, n, m ? s.kcal : 0);
   put16(b, n, 0xFFFF);                                   // kcal per hour: not available
   b[n++] = 0xFF;                                         // kcal per minute: not available
-  b[n++] = m ? s.heartRate : 0;
+  uint8_t strap = 0;
+  b[n++] = strapForApps(strap) ? strap : (m ? s.heartRate : 0);
   put16(b, n, m ? s.seconds : 0);
   gFtmsData->setValue(b, n);
   gFtmsData->notify();
@@ -225,8 +233,12 @@ class ServerCallbacks : public NimBLEServerCallbacks {
     gAppConnections++;
     logf("RELAY: app connected (%s)", info.getAddress().toString().c_str());
   }
+  void onMTUChange(uint16_t mtu, NimBLEConnInfo&) override {
+    gAppMtu = gAppConnections > 1 ? min<uint16_t>((uint16_t)gAppMtu, mtu) : mtu;
+  }
   void onDisconnect(NimBLEServer*, NimBLEConnInfo& info, int reason) override {
     if (gAppConnections > 0) gAppConnections--;
+    if (gAppConnections == 0) gAppMtu = 23;
     logf("RELAY: app disconnected (%s, reason %d)", info.getAddress().toString().c_str(), reason);
   }
 } gServerCallbacks;
@@ -351,9 +363,20 @@ void relaySetup() {
   gFtmsCp->setCallbacks(&gFtmsCpWrite);
   for (uint16_t u : {0x2ad4, 0x2ad5, 0x2ad6, 0x2ad8, 0x2ad7}) addReadable(ftms, u);
 
+  // Heart Rate service: the strap's heart rate for apps that want a separate heart-rate sensor (e.g. Zwift).
+  NimBLEService* hrs = nullptr;
+  if (cfg.hrToApps) {
+    hrs = gServer->createService(NimBLEUUID((uint16_t)0x180d));
+    gHrMeasure = hrs->createCharacteristic(NimBLEUUID((uint16_t)0x2a37), NIMBLE_PROPERTY::NOTIFY);
+    NimBLECharacteristic* loc = hrs->createCharacteristic(NimBLEUUID((uint16_t)0x2a38), NIMBLE_PROPERTY::READ);
+    const uint8_t chest = 1;
+    loc->setValue(&chest, 1);
+  }
+
   info->start();
   fs->start();
   ftms->start();
+  if (hrs) hrs->start();
   gServer->start();
   logf("RELAY: GATT server ready, will advertise as '%s' once the treadmill is connected", cfg.bridgeName.c_str());
 #else
@@ -366,7 +389,15 @@ void relaySetTreadmillAdvertisement(const uint8_t* payload, size_t len) { buildA
 void relaySetValue(uint16_t uuid16, const uint8_t* data, size_t len) {
   if (gEmulate && uuid16 >= 0x2acc && uuid16 <= 0x2ada) return;  // our own FTMS values
   auto it = gReadable.find(uuid16);
-  if (it != gReadable.end()) it->second->setValue(data, len);
+  if (it == gReadable.end()) return;
+  if (uuid16 == 0x2acc && cfg.hrToApps && len >= 2 && len <= 8) {  // feature: "heart rate measurement supported"
+    uint8_t f[8];
+    memcpy(f, data, len);
+    f[1] |= 0x04;  // bit 10
+    it->second->setValue(f, len);
+    return;
+  }
+  it->second->setValue(data, len);
 }
 
 void relayTreadmillReady(bool ready) {
@@ -406,6 +437,16 @@ void relayFromTreadmill(uint8_t src, const uint8_t* data, size_t len) {
     case SRC_FTMS_CONTROL: c = gFtmsCp; indicate = true; break;
   }
   if (!c) return;
+  uint8_t bpm = 0, buf[64];
+  if (len <= sizeof(buf) && (src == SRC_FITSHOW || src == SRC_FTMS_DATA) && strapForApps(bpm)) {
+    if (src == SRC_FITSHOW) {  // complete status frame with metrics: heart-rate byte replaced
+      memcpy(buf, data, len);
+      if (fitshow::setStatusHeartRate(buf, len, bpm)) data = buf;
+    } else {                   // FTMS treadmill data: heart-rate field replaced or added (if it still fits)
+      size_t n = ftms::withHeartRate(data, len, bpm, buf, min<size_t>(sizeof(buf), (size_t)(gAppMtu - 3)));
+      if (n) { data = buf; len = n; }
+    }
+  }
   c->setValue(data, len);
   if (indicate) c->indicate();
   else c->notify();
@@ -439,6 +480,14 @@ void relayLoop() {
     }
   }
   if (gEmulate && gTreadmillReady && gAppConnections > 0) emuLoop();
+  static uint32_t lastHr = 0;
+  uint8_t bpm = 0;
+  if (gHrMeasure && gAppConnections > 0 && millis() - lastHr > 1000 && strapForApps(bpm)) {
+    lastHr = millis();
+    const uint8_t m[2] = {0x00, bpm};  // flags: 8-bit heart rate
+    gHrMeasure->setValue(m, 2);
+    gHrMeasure->notify();
+  }
   // Re-start advertising after an app disconnects (NimBLE stops it on connect). Retry at most every 5 s.
   static uint32_t lastTry = 0;
   if (gTreadmillReady && gAppConnections == 0 && !NimBLEDevice::getAdvertising()->isAdvertising() &&
@@ -457,7 +506,8 @@ String relayStateText() {
 #if RELAY_ENABLED
   if (!gServer) return "disabled";
   String s = gAppConnections > 0 ? "app connected" : (gAdvertising ? "advertising" : "idle");
-  s += " as '" + cfg.bridgeName + "', FTMS " + (gEmulate ? "translated from FitShow" : "passed through") + ", app->treadmill " + String(gAppTx) + ", treadmill->app " + String(gAppRx);
+  s += " as '" + cfg.bridgeName + "', FTMS " + (gEmulate ? "translated from FitShow" : "passed through") +
+       (cfg.hrToApps ? ", strap heart rate to apps" : "") + ", app->treadmill " + String(gAppTx) + ", treadmill->app " + String(gAppRx);
   return s;
 #else
   return "disabled";

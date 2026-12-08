@@ -50,6 +50,13 @@ bool parseStatus(const uint8_t* f, size_t len, Status& out) {
   return true;
 }
 
+bool setStatusHeartRate(uint8_t* f, size_t len, uint8_t bpm) {
+  if (!isValidFrame(f, len) || f[1] != CMD_STATUS || len < 16) return false;
+  f[13] = bpm;
+  f[len - 2] = checksum(f + 1, len - 3);
+  return true;
+}
+
 const char* stateName(uint8_t state) {
   switch (state) {
     case 0: return "normal";

@@ -68,6 +68,10 @@ void settingsLoad() {
   cfg.wifiPass = prefs.getString("wpass", WIFI_PASSWORD);
   cfg.hrEnabled = prefs.getBool("hren", false);
   cfg.hrAddr = prefs.getString("hraddr", "");
+  cfg.hrToApps = prefs.getBool("hrapps", false);
+  cfg.maintKm = prefs.getInt("maintkm", 300);
+  cfg.maintDays = prefs.getInt("maintdays", 90);
+  cfg.updateCheck = prefs.getBool("updchk", true);
   cfg.timezone = prefs.getString("tz", "CET-1CEST,M3.5.0,M10.5.0/3");
   cfg.adminPass = prefs.getString("apass", OTA_PASSWORD);
   prefs.end();
@@ -106,6 +110,8 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   float f;
   if (!str("bridge_name", n.bridgeName, 29, true, false)) return false;
   if (get("hr_enabled", v)) n.hrEnabled = v == "1" || v == "true" || v == "on";
+  if (get("hr_to_apps", v)) { bool b = v == "1" || v == "true" || v == "on"; restart |= b != n.hrToApps; n.hrToApps = b; }
+  if (get("update_check", v)) n.updateCheck = v == "1" || v == "true" || v == "on";
   if (get("ftms_mode", v)) { uint8_t m = v == "translate" || v == "1" ? 1 : 0; restart |= m != n.ftmsMode; n.ftmsMode = m; }
   if (get("relay_enabled", v)) { bool b = v == "1" || v == "true" || v == "on"; restart |= b != n.relayEnabled; n.relayEnabled = b; }
   if (!str("treadmill_address", n.treadmillAddr, 17, true, true)) return false;
@@ -135,6 +141,8 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
     if (v.length() < 8) { error = "admin password: at least 8 characters"; return false; }
     if (v != n.adminPass) { n.adminPass = v; restart = true; }
   }
+  f = n.maintKm;     if (!num("maint_km", 0, 5000, f)) return false;    n.maintKm = (int)f;
+  f = n.maintDays;   if (!num("maint_days", 0, 730, f)) return false;   n.maintDays = (int)f;
   if (n.startSpeed > n.maxSpeed) n.startSpeed = n.maxSpeed;
 
   prefs.begin("tb", false);
@@ -159,6 +167,10 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   prefs.putString("tz", n.timezone);
   prefs.putBool("hren", n.hrEnabled);
   prefs.putString("hraddr", n.hrAddr);
+  prefs.putBool("hrapps", n.hrToApps);
+  prefs.putInt("maintkm", n.maintKm);
+  prefs.putInt("maintdays", n.maintDays);
+  prefs.putBool("updchk", n.updateCheck);
   prefs.putString("apass", n.adminPass);
   prefs.end();
   cfg = n;
@@ -215,8 +227,54 @@ String settingsJson() {
   j += ",\"timezone\":" + jsonStr(cfg.timezone);
   j += ",\"hr_enabled\":" + String(cfg.hrEnabled ? "true" : "false");
   j += ",\"hr_address\":" + jsonStr(cfg.hrAddr);
+  j += ",\"hr_to_apps\":" + String(cfg.hrToApps ? "true" : "false");
+  j += ",\"maint_km\":" + String(cfg.maintKm);
+  j += ",\"maint_days\":" + String(cfg.maintDays);
+  j += ",\"update_check\":" + String(cfg.updateCheck ? "true" : "false");
   j += ",\"wifi_password_set\":" + String(cfg.wifiPass.length() ? "true" : "false");
   j += ",\"mqtt_password_set\":" + String(cfg.mqttPass.length() ? "true" : "false");
   j += "}";
   return j;
+}
+
+String settingsBackupJson() {
+  String j = settingsJson();
+  j.remove(j.length() - 1);  // drop "}"
+  j += ",\"wifi_password\":" + jsonStr(cfg.wifiPass) + ",\"mqtt_password\":" + jsonStr(cfg.mqttPass) + "}";
+  return j;
+}
+
+bool jsonValue(const String& json, const char* key, String& out) {
+  String k = String("\"") + key + "\"";
+  int p = 0;
+  while ((p = json.indexOf(k, p)) >= 0) {
+    int q = p + k.length();
+    while (q < (int)json.length() && json[q] == ' ') q++;
+    if (q >= (int)json.length() || json[q] != ':') { p = q; continue; }  // a value equal to the key name
+    q++;
+    while (q < (int)json.length() && (json[q] == ' ' || json[q] == '\n' || json[q] == '\r' || json[q] == '\t')) q++;
+    out = "";
+    if (q < (int)json.length() && json[q] == '"') {
+      for (q++; q < (int)json.length() && json[q] != '"'; q++) {
+        char c = json[q];
+        if (c == '\\' && q + 1 < (int)json.length()) {
+          c = json[++q];
+          if (c == 'n') c = '\n';
+          else if (c == 't') c = '\t';
+          else if (c == 'u') { q += 4; continue; }  // not used by the bridge's own files
+        }
+        out += c;
+      }
+      return true;
+    }
+    while (q < (int)json.length() && json[q] != ',' && json[q] != '}' && json[q] != '\n') out += json[q++];
+    out.trim();
+    return out.length() > 0 && out != "null";
+  }
+  return false;
+}
+
+bool settingsFromJson(const String& json, bool& restartNeeded, String& error) {
+  auto get = [&json](const char* k, String& v) -> bool { return jsonValue(json, k, v); };
+  return settingsUpdate(get, restartNeeded, error);
 }

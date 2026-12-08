@@ -174,8 +174,13 @@ table.hist{width:100%;border-collapse:collapse;font-size:13px}table.hist th,tabl
   Home Assistant makes day / week / month totals from these sensors.</p></div>
  <div class="card"><h2>Current workout</h2><div class="kv" id="st-cur"></div></div>
  <div class="card"><h2>Last workout</h2><div class="kv" id="st-last"></div></div>
- <div class="card"><h2>History <span class="sp"><a href="/api/history.csv">download CSV</a></span></h2>
+ <div class="card" style="grid-column:1/-1"><h2>History <span class="sp"><a href="/api/history.csv">download CSV</a></span></h2>
+  <p class="note" style="margin-top:0">TCX files (time, distance, speed, heart rate) can be uploaded to Strava, Garmin Connect and others as a manual activity.</p>
   <div style="overflow-x:auto"><table class="hist" id="st-hist"></table></div></div>
+ <div class="card"><h2>Maintenance</h2><div class="kv" id="st-maint"></div>
+  <div class="row" style="margin-top:10px"><button id="b-maint">Done: start a new interval</button></div>
+  <p class="note">E.g. lubricate the belt. Interval in Settings → Maintenance. Home Assistant gets "Maintenance due" and a "Maintenance done" button.</p>
+  <div class="banner" id="mtmsg"></div></div>
  <div class="card"><h2>Adjust totals</h2>
   <p class="note">E.g. take over the total distance from the treadmill console. Workouts and steps are kept.</p>
   <div class="f"><label for="sx-km">Total distance (km)</label><input id="sx-km" type="number" step="0.1" min="0">
@@ -196,6 +201,10 @@ table.hist{width:100%;border-collapse:collapse;font-size:13px}table.hist th,tabl
 <section class="page" id="p-bridge">
  <div class="card"><h2>Status</h2><div class="kv" id="sys"></div>
   <div class="row" style="margin-top:12px"><button id="b-restart">Restart bridge</button><button onclick="location.href='/update'">Firmware update</button></div></div>
+ <div class="card"><h2>Firmware</h2><div class="kv" id="upd"></div>
+  <div class="row" style="margin-top:12px"><button id="b-updchk">Check now</button><button class="prim" id="b-updinst" style="display:none">Install</button></div>
+  <p class="note">Checking and installing restart the bridge into a short update mode without Bluetooth (about 30 s for a check, 1–2 min for an install). Only while the belt is idle and no app is connected.
+  A file can still be uploaded by hand at <a href="/update">/update</a>.</p><div class="banner" id="updmsg"></div></div>
  <div class="card"><h2>Treadmill Bluetooth services</h2><pre class="sv" id="svc">loading…</pre></div>
  <div class="card"><h2>Read-only FitShow command</h2>
   <div class="row"><input type="text" id="hex" placeholder="e.g. 50 02" style="flex:2"><button id="b-send">Send</button></div>
@@ -230,11 +239,27 @@ table.hist{width:100%;border-collapse:collapse;font-size:13px}table.hist th,tabl
   <label for="s-hr_address">Strap address</label><input id="s-hr_address" type="text" placeholder="aa:bb:cc:dd:ee:ff">
   <label></label><div><button id="b-findhr" type="button">Search straps (10 s)</button><div id="hrlist" class="chips" style="margin-top:6px"></div></div>
   <div class="h">Any strap or watch that sends standard Bluetooth heart rate (wear it / start "broadcast heart rate"). Its heart rate replaces the treadmill's in Home Assistant and on this page. Turn on, save, then search.</div>
+  <label for="s-hr_to_apps">Heart rate to apps</label><select id="s-hr_to_apps"><option value="0">off</option><option value="1">on</option></select>
+  <div class="h">Also send the strap's heart rate to the apps connected to the bridge (FitShow, FTMS apps), and offer it as a Bluetooth heart-rate sensor (e.g. for Zwift). Needs a restart.</div>
  </div></div>
  <div class="card"><h2>Clock</h2><div class="f">
   <label for="s-timezone">Time zone (POSIX)</label><input id="s-timezone" type="text">
   <div class="h">For the dates in the workout history. Netherlands: CET-1CEST,M3.5.0,M10.5.0/3. Time comes from the router / pool.ntp.org.</div>
  </div></div>
+ <div class="card"><h2>Maintenance</h2><div class="f">
+  <label for="s-maint_km">Every (km)</label><input id="s-maint_km" type="number" step="1" min="0" max="5000">
+  <label for="s-maint_days">Or every (days)</label><input id="s-maint_days" type="number" step="1" min="0" max="730">
+  <div class="h">Reminder for e.g. lubricating the belt, whichever comes first. 0 = off. Check your treadmill's manual; often every 300 km or 3 months.</div>
+ </div></div>
+ <div class="card"><h2>Updates and backup</h2><div class="f">
+  <label for="s-update_check">Check for updates</label><select id="s-update_check"><option value="1">weekly</option><option value="0">off</option></select>
+  <div class="h">Looks for a newer release on GitHub on Sunday night (the bridge restarts for about 30 s, only when idle). Installing always needs a click (Bridge tab) or Home Assistant.</div>
+  <label>Backup</label><div><a href="/api/backup"><button type="button">Download backup</button></a></div>
+  <div class="h">Settings (including the Wi-Fi and MQTT passwords, not the admin password) and the counters. Keep the file safe.</div>
+  <label for="rs-file">Restore</label><input id="rs-file" type="file" accept=".json,application/json">
+  <label></label><label style="color:var(--txt)"><input type="checkbox" id="rs-cnt" checked> also restore the counters (km, kcal, time, workouts)</label>
+  <label></label><div><button type="button" id="b-restore">Restore from file</button></div>
+ </div><div class="banner" id="bkmsg" style="margin-top:8px"></div></div>
  <div class="card"><h2>Home Assistant (MQTT)</h2><div class="f">
   <label for="s-mqtt_host">Broker</label><input id="s-mqtt_host" type="text" placeholder="empty = off">
   <label for="s-mqtt_port">Port</label><input id="s-mqtt_port" type="number" min="1" max="65535">
@@ -309,7 +334,7 @@ function metrics(j){const f=j.ftms_data||{},s=j.fitshow_status||{},fr=o=>o.age_m
  kcal:F.kcal??0,hr:(j.hr_strap&&j.hr_strap.bpm)||F.hr||X.hr||0,steps:X.steps??0,state:X.state||(F.kmh>0?'running':'–'),src:[fr(f)?'FTMS':null,fr(s)?'FitShow':null].filter(Boolean).join(' + ')}}
 function render(j){S=j;const c=j.control,m=metrics(j);lim=c.limits||lim;chips();
  if(!render.done){render.done=1;tSpeed=clampSp(lim.start_kmh||c.target_kmh||2);showTargets()}
- $('ver').textContent='v'+j.version;$('tmname').textContent=j.connected?(j.treadmill||'').replace(/^connected to /,''):'';$('hbs').textContent=lim.heartbeat_s;
+ $('ver').textContent='v'+j.version+(j.update&&j.update.available?' · update '+j.update.latest:'');$('tmname').textContent=j.connected?(j.treadmill||'').replace(/^connected to /,''):'';$('hbs').textContent=lim.heartbeat_s;
  pill('p-tm',j.connected?'on':'off');pill('p-app',j.app_connected?'on':'');
  pill('p-mqtt',(j.mqtt||'').startsWith('connected')?'on':(j.mqtt==='disabled'?'':'off'));
  pill('p-wifi',j.rssi>-70?'on':j.rssi>-82?'warn':'off');$('wifit').textContent=j.rssi+' dBm';
@@ -346,6 +371,7 @@ function render(j){S=j;const c=j.control,m=metrics(j);lim=c.limits||lim;chips();
   $('st-cur').innerHTML=T.active&&T.current?kvs(T.current,[['Distance',T.current.km.toFixed(2)+' km'],['Time',fmtT(T.current.time_s)],['Calories',T.current.kcal+' kcal'],['Max speed',T.current.max_kmh+' km/h']]):'<div>–</div><div>no workout running</div>';
   const L=T.last;$('st-last').innerHTML=L?kvs(L,[['Distance',L.km.toFixed(2)+' km'],['Time',fmtT(L.time_s)],['Calories',L.kcal+' kcal'],['Steps',L.steps],
    ['Average speed',L.avg_kmh+' km/h'],['Max speed',L.max_kmh+' km/h'],['Ended',L.ended_s_ago!==undefined?fmtT(L.ended_s_ago)+' ago':'before the last restart']]):'<div>–</div><div>none yet</div>'}
+ renderMaint(j.maint);renderUpd(j.update);
  const now=Date.now();hist.push([now,m.speed,+m.inc,m.hr]);while(hist.length&&now-hist[0][0]>3600000)hist.shift();
  if(tab==='workout')spark();if(tab==='graph')draw()}
 async function refresh(){try{const r=await fetch('/api/status',{cache:'no-store'});render(await r.json());okAt=Date.now()}catch(e){}}
@@ -382,14 +408,14 @@ async function restart(){if(!confirm('Restart the bridge? The page reconnects by
  toast(r.ok?'Restarting…':r.error)}
 $('b-restart').onclick=restart;$('b-restart2').onclick=restart;
 // settings
-const SK=['require_arm','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid'];
+const SK=['require_arm','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','maint_km','maint_days','update_check','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid'];
 async function loadSettings(force){if(loadSettings.done&&!force)return;try{const j=await (await fetch('/api/settings',{cache:'no-store'})).json();
- SK.forEach(k=>{const e=$('s-'+k);if(e)e.value=(k==='relay_enabled'||k==='require_arm'||k==='hr_enabled')?(j[k]?'1':'0'):j[k]});
+ SK.forEach(k=>{const e=$('s-'+k);if(e)e.value=(k==='relay_enabled'||k==='require_arm'||k==='hr_enabled'||k==='hr_to_apps'||k==='update_check')?(j[k]?'1':'0'):j[k]});
  $('s-mqtt_password').placeholder=j.mqtt_password_set?'unchanged (set)':'not set';
  ['mqtt_password','admin_password','admin_password2','wifi_password'].forEach(k=>$('s-'+k).value='');$('s-wifi_password').placeholder=j.wifi_password_set?'unchanged (set)':'unchanged';loadSettings.done=1;banner($('smsg'),'')}catch(e){banner($('smsg'),'Could not load settings')}}
 $('b-reload').onclick=()=>loadSettings(true);
 async function loadHist(){try{const l=await (await fetch('/api/history',{cache:'no-store'})).json();
- $('st-hist').innerHTML=l.length?'<tr><th>Start</th><th>Time</th><th>km</th><th>kcal</th><th>Steps</th><th>Avg</th><th>Max</th></tr>'+l.map(w=>'<tr><td>'+(w.start?w.start.slice(0,16).replace('T',' '):'?')+'</td><td>'+fmtT(w.time_s)+'</td><td>'+w.km.toFixed(2)+'</td><td>'+w.kcal+'</td><td>'+w.steps+'</td><td>'+w.avg_kmh.toFixed(1)+'</td><td>'+w.max_kmh.toFixed(1)+'</td></tr>').join(''):'<tr><td class="note">No workouts yet.</td></tr>'}catch(e){}}
+ $('st-hist').innerHTML=l.length?'<tr><th>Start</th><th>Time</th><th>km</th><th>kcal</th><th>Steps</th><th>Avg</th><th>Max</th><th>Export</th></tr>'+l.map(w=>'<tr><td>'+(w.start?w.start.slice(0,16).replace('T',' '):'?')+'</td><td>'+fmtT(w.time_s)+'</td><td>'+w.km.toFixed(2)+'</td><td>'+w.kcal+'</td><td>'+w.steps+'</td><td>'+w.avg_kmh.toFixed(1)+'</td><td>'+w.max_kmh.toFixed(1)+'</td><td>'+(w.tcx?'<a href="/api/workout.tcx?start='+w.id+'">TCX</a>':'–')+'</td></tr>').join(''):'<tr><td class="note">No workouts yet.</td></tr>'}catch(e){}}
 $('b-stset').onclick=async()=>{const T=S&&S.stats||{},v=(id,d)=>$(id).value===''?d:$(id).value;
  const fd=new URLSearchParams({km:v('sx-km',T.total_km||0),kcal:v('sx-kcal',Math.round(T.total_kcal||0)),hours:v('sx-h',Math.round((T.total_time_s||0)/3600))});
  const r=await api('/api/stats/set',fd);banner($('stmsg'),r.ok?'Totals set.':r.error,r.ok?'okb':'err');refresh()};
@@ -414,6 +440,31 @@ $('b-save').onclick=async()=>{const p1=$('s-admin_password').value,p2=$('s-admin
  presetKey='';loadSettings(true);refresh()};
 $('b-defaults').onclick=async()=>{if(!confirm('Reset all settings to the firmware defaults?'))return;const r=await api('/api/settings/reset');
  if(r.ok){banner($('smsg'),'Defaults restored. Restart to apply everything.','okb');$('b-restart2').style.display='';loadSettings(true)}else banner($('smsg'),r.error)};
+// maintenance, firmware, backup
+const E=s=>String(s??'–').replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const kvh=rows=>rows.map(([k,v])=>'<div>'+k+'</div><div>'+v+'</div>').join('');
+const ago=s=>s<90?s+' s ago':s<5400?Math.round(s/60)+' min ago':Math.round(s/3600)+' h ago';
+function renderMaint(M){if(!M)return;const b=$('b-maint');
+ if(!M.enabled){$('st-maint').innerHTML=kvh([['Reminder','off (set an interval in Settings)']]);b.disabled=true;return}b.disabled=false;
+ const r=[['Status',M.due?'<b style="color:var(--warn)">due now</b>':'ok']];
+ if(M.km_left!==undefined)r.push(['Distance left',M.km_left>=0?M.km_left.toFixed(1)+' km':'overdue by '+(-M.km_left).toFixed(1)+' km']);
+ if(M.days_left!==undefined)r.push(['Days left',M.days_left>=0?M.days_left:'overdue by '+(-M.days_left)+' days']);
+ r.push(['Since last time',M.km_since.toFixed(1)+' km'+(M.last?' · '+E(M.last.slice(0,10)):'')]);$('st-maint').innerHTML=kvh(r)}
+function renderUpd(U){if(!U)return;
+ $('upd').innerHTML=kvh([['Installed',E(U.current)],['Latest release',U.latest?E(U.latest)+(U.release_url?' · <a href="'+E(U.release_url)+'" target="_blank" rel="noopener">release notes</a>':''):'–'],
+  ['Status',E(U.state)+(U.progress!==undefined?' ('+U.progress+' %)':'')],['Last check',U.checked?E(U.checked.slice(0,16).replace('T',' ')):'–'],['Automatic check',U.auto?'weekly (Sunday night)':'off']]);
+ const i=$('b-updinst');i.style.display=U.available?'':'none';i.textContent='Install '+U.latest;i.disabled=U.busy;$('b-updchk').disabled=U.busy}
+$('b-maint').onclick=async()=>{if(!confirm('Mark the maintenance as done? The next interval starts now.'))return;
+ const r=await api('/api/maintenance/done');banner($('mtmsg'),r.ok?'Done. New interval started.':r.error,r.ok?'okb':'err');refresh()};
+$('b-updchk').onclick=async()=>{if(!confirm('The bridge restarts for about 30 seconds to check GitHub (Bluetooth is off meanwhile). Continue?'))return;
+ const r=await api('/api/update/check');banner($('updmsg'),r.ok?'Checking… the bridge is back in about 30 s.':r.error,r.ok?'info':'err')};
+$('b-updinst').onclick=async()=>{const U=S&&S.update||{};if(!confirm('Install firmware '+U.latest+'? The bridge downloads it, then restarts (about 1 minute).'))return;
+ const r=await api('/api/update/install');banner($('updmsg'),r.ok?'Installing… the page reconnects after the restart.':r.error,r.ok?'info':'err')};
+$('b-restore').onclick=async()=>{const f=$('rs-file').files[0],c=$('rs-cnt').checked;if(!f)return banner($('bkmsg'),'Choose a backup file first');
+ if(!confirm('Restore the settings from '+f.name+'?'+(c?' The counters are replaced too.':'')))return;
+ const r=await api('/api/restore'+(c?'?counters=1':''),await f.text());
+ banner($('bkmsg'),r.ok?(r.restart_needed?'Restored. Restart the bridge to apply everything.':'Restored.'):r.error,r.ok?'okb':'err');
+ if(r.ok){$('b-restart2').style.display=r.restart_needed?'':'none';loadSettings(true);refresh()}};
 // start
 show((location.hash||'#workout').slice(1).replace(/[^a-z]/g,'')||'workout');
 refresh();pollLog();setInterval(refresh,1000);setInterval(pollLog,2000);

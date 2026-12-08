@@ -76,6 +76,32 @@ bool parseTreadmillData(const uint8_t* d, size_t len, TreadmillData& out) {
   return r.ok;
 }
 
+size_t withHeartRate(const uint8_t* in, size_t len, uint8_t bpm, uint8_t* out, size_t maxLen) {
+  TreadmillData t;
+  if (len < 2 || !parseTreadmillData(in, len, t)) return 0;
+  uint16_t f = t.flags;
+  // offset of the heart-rate byte = size of the fields before it
+  size_t off = 2;
+  if (!(f & (1 << 0))) off += 2;
+  if (f & (1 << 1)) off += 2;
+  if (f & (1 << 2)) off += 3;
+  if (f & (1 << 3)) off += 4;
+  if (f & (1 << 4)) off += 4;
+  if (f & (1 << 5)) off += 1;
+  if (f & (1 << 6)) off += 1;
+  if (f & (1 << 7)) off += 5;
+  bool has = f & (1 << 8);
+  size_t n = has ? len : len + 1;
+  if (n > maxLen || off > len) return 0;
+  for (size_t i = 0; i < off; i++) out[i] = in[i];
+  out[off] = bpm;
+  for (size_t i = off + (has ? 1 : 0); i < len; i++) out[i + (has ? 0 : 1)] = in[i];
+  f |= (1 << 8);
+  out[0] = f & 0xFF;
+  out[1] = f >> 8;
+  return n;
+}
+
 bool parseSpeedRange(const uint8_t* d, size_t len, float& minKmh, float& maxKmh, float& stepKmh) {
   Reader r{d, len};
   minKmh = r.u16() / 100.0f;

@@ -3,6 +3,7 @@
 #include <PubSubClient.h>
 #include <WiFi.h>
 #include <esp_system.h>
+#include <climits>
 
 #include "config.h"
 #include "control.h"
@@ -14,6 +15,7 @@
 #include "stats.h"
 #include "hr.h"
 #include "treadmill.h"
+#include "update.h"
 
 namespace {
 
@@ -22,6 +24,7 @@ const char* kAvail = "treadmill_bridge/availability";
 const char* kState = "treadmill_bridge/state";
 const char* kCmd = "treadmill_bridge/cmd/";    // + name
 const char* kHaStatus = "homeassistant/status";
+const char* kUpdate = "treadmill_bridge/update";  // state of the firmware update entity
 
 WiFiClient gNet;
 PubSubClient gMqtt(gNet);
@@ -83,6 +86,16 @@ String sensor(const char* key, const char* unit, const char* devClass, const cha
 }
 
 String cmd(const char* name) { return String(kCmd) + name; }
+
+void publishUpdate() {
+  String latest = updateLatest();
+  String j = "{\"installed_version\":\"" FW_VERSION "\",\"latest_version\":\"" + (latest.length() ? latest : String(FW_VERSION)) +
+             "\",\"title\":\"Treadmill Bridge firmware\",\"in_progress\":" + (updateBusy() ? "true" : "false");
+  String url = updateReleaseUrl();
+  if (url.length()) j += ",\"release_url\":\"" + url + "\"";
+  j += "}";
+  gMqtt.publish(kUpdate, j.c_str(), true);
+}
 
 void sendDiscovery() {
   // sensors
@@ -173,7 +186,31 @@ void sendDiscovery() {
   announce("button", "start", "Start", String("\"cmd_t\":\"") + cmd("start") + "\",\"ic\":\"mdi:play\"");
   announce("button", "stop", "Stop", String("\"cmd_t\":\"") + cmd("stop") + "\",\"ic\":\"mdi:stop\"");
   announce("button", "pause", "Pause", String("\"cmd_t\":\"") + cmd("pause") + "\",\"ic\":\"mdi:pause\"");
+  // maintenance reminder: only while an interval is set (otherwise the entities are removed)
+  struct { const char* comp; const char* id; } maint[] = {
+      {"sensor", "maintenance_km_left"}, {"sensor", "maintenance_days_left"}, {"binary_sensor", "maintenance_due"}, {"button", "maintenance_done"}};
+  if (statsMaintEnabled()) {
+    if (cfg.maintKm > 0)
+      announce("sensor", "maintenance_km_left", "Maintenance in", sensor("maint_km", "km", "distance", nullptr, "mdi:oil"));
+    if (cfg.maintDays > 0)
+      announce("sensor", "maintenance_days_left", "Maintenance in days", sensor("maint_days", "d", "duration", nullptr, "mdi:calendar-clock"));
+    announce("binary_sensor", "maintenance_due", "Maintenance due",
+             String("\"stat_t\":\"") + kState + "\",\"val_tpl\":\"{{ value_json.maint_due }}\",\"dev_cla\":\"problem\",\"pl_on\":\"ON\",\"pl_off\":\"OFF\",\"ic\":\"mdi:oil\"");
+    announce("button", "maintenance_done", "Maintenance done", String("\"cmd_t\":\"") + cmd("maint_done") + "\",\"ic\":\"mdi:check-circle-outline\"");
+  }
+  for (auto& m : maint) {  // remove what does not apply
+    bool keep = statsMaintEnabled();
+    if (!strcmp(m.id, "maintenance_km_left")) keep = keep && cfg.maintKm > 0;
+    if (!strcmp(m.id, "maintenance_days_left")) keep = keep && cfg.maintDays > 0;
+    if (!keep) gMqtt.publish((String("homeassistant/") + m.comp + "/treadmill_bridge_" + uid() + "/" + m.id + "/config").c_str(), "", true);
+  }
+
+  // firmware update (GitHub releases): install from HA
+  announce("update", "firmware_update", "Firmware",
+           String("\"stat_t\":\"") + kUpdate + "\",\"cmd_t\":\"" + cmd("update") +
+               "\",\"pl_inst\":\"install\",\"dev_cla\":\"firmware\",\"ent_cat\":\"config\"");
   gDiscoverySent = true;
+  publishUpdate();
   logf("MQTT: discovery published");
 }
 
@@ -283,6 +320,10 @@ void publishState() {
   j += ",\"reset\":\"" + String(resetReason()) + "\"";
   j += ",\"mqtt_connects\":" + String(gConnects);
   j += ",\"ssid\":\"" + esc(WiFi.SSID()) + "\"";
+  j += ",\"maint_due\":\"" + String(statsMaintDue() ? "ON" : "OFF") + "\"";
+  if (cfg.maintKm > 0) j += ",\"maint_km\":" + String(max(0.0f, statsMaintKmLeft()), 1);
+  int md = statsMaintDaysLeft();
+  if (cfg.maintDays > 0) j += ",\"maint_days\":" + (md == INT32_MIN ? String("null") : String(max(0, md)));
   j += "}";
   gMqtt.publish(kState, j.c_str(), false);
 }
@@ -335,6 +376,16 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
       ESP.restart();
     } else {
       logf("MQTT: restart refused: belt controlled or app connected");
+    }
+  } else if (c == "maint_done") {
+    statsMaintDone();
+  } else if (c == "update") {
+    if (v == "install") {
+      if (updateInstall(err)) {
+        gMqtt.publish(kAvail, "offline", true);
+      } else {
+        logf("MQTT: update refused: %s", err.c_str());
+      }
     }
   } else if (c == "start") {
     if (controlStart("", gWantSpeed, err)) {
@@ -403,6 +454,10 @@ void mqttLoop() {
     gLastBeat = now;
     controlHeartbeat();
   }
+
+  static String lastUpd;
+  String upd = updateLatest() + (updateBusy() ? "*" : "");
+  if (upd != lastUpd) { lastUpd = upd; publishUpdate(); }
 
   uint32_t every = active || relayAppConnected() ? 1000 : 5000;
   if (gLastState == 0 || now - gLastState > every) {

@@ -58,6 +58,9 @@ struct Status {
 // to be confirmed against a capture from our own treadmill.
 bool parseStatus(const uint8_t* f, size_t len, Status& out);
 
+// Sets the heart rate in a 0x51 status frame that carries metrics (fixes the checksum). False if it has none.
+bool setStatusHeartRate(uint8_t* f, size_t len, uint8_t bpm);
+
 const char* stateName(uint8_t state);
 
 // Re-assembles frames from BLE notifications (a frame may arrive split, or

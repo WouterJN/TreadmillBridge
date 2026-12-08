@@ -19,6 +19,7 @@
 #include "stats.h"
 #include "hr.h"
 #include "treadmill.h"
+#include "update.h"
 #include "webui.h"
 
 #ifndef FW_VERSION
@@ -150,6 +151,8 @@ static void handleApiStatus() {
     j += ",\"hr_strap\":{\"state\":\"" + hrStateText() + "\",\"bpm\":" + (hrBpm(b) ? String(b) : String("null")) + "}";
     j += ",\"clock\":\"" + (statsClockValid() ? statsIsoTime((uint32_t)::time(nullptr)) : String("not set")) + "\"";
   }
+  j += ",\"maint\":" + statsMaintJson();
+  j += ",\"update\":" + updateJson();
   j += ",\"control\":" + controlJson() + "}";
   sendJson(200, j);
 }
@@ -461,6 +464,69 @@ static void startServices() {
     long h = server.arg("hours").toInt();
     if (km < 0 || km > 1e6 || kcal < 0 || kcal > 1e8 || h < 0 || h > 100000) return sendJson(400, jsonErr("values out of range"));
     statsSet(km, kcal, (uint32_t)h);
+    sendJson(200, "{\"ok\":true}");
+  });
+  server.on("/api/maintenance/done", HTTP_POST, []() {
+    if (!requireAuth()) return;
+    statsMaintDone();
+    mqttRediscover();
+    sendJson(200, "{\"ok\":true}");
+  });
+  server.on("/api/workout.tcx", HTTP_GET, []() {
+    if (!requireAuth()) return;
+    uint32_t start = strtoul(server.arg("start").c_str(), nullptr, 10);
+    String name = "treadmill-" + statsIsoTime(start).substring(0, 16) + ".tcx";
+    name.replace(":", "");
+    name.replace("T", "-");
+    bool begun = false;
+    bool ok = statsTcx(start, [&](const String& part) {
+      if (!begun) {
+        server.sendHeader("Content-Disposition", "attachment; filename=" + name);
+        server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+        server.send(200, "application/vnd.garmin.tcx+xml", "");
+        begun = true;
+      }
+      server.sendContent(part);
+    });
+    if (!ok && !begun) return sendJson(404, jsonErr("no track stored for this workout"));
+    server.sendContent("");  // end of chunked reply
+  });
+  server.on("/api/backup", HTTP_GET, []() {
+    if (!requireAuth()) return;
+    String j = "{\"backup\":\"treadmill-bridge\",\"firmware\":\"" FW_VERSION "\",\"created\":\"" +
+               (statsClockValid() ? statsIsoTime((uint32_t)::time(nullptr)) : String("")) + "\",\n\"settings\":" +
+               settingsBackupJson() + ",\n\"stats\":" + statsBackupJson() + "}\n";
+    server.sendHeader("Content-Disposition", "attachment; filename=treadmill-bridge-backup.json");
+    server.send(200, "application/json", j);
+  });
+  server.on("/api/restore", HTTP_POST, []() {
+    if (!requireAuth()) return;
+    String body = server.arg("plain");
+    String kind;
+    if (!jsonValue(body, "backup", kind) || kind != "treadmill-bridge") return sendJson(400, jsonErr("this is not a Treadmill Bridge backup file"));
+    int st = body.indexOf("\"stats\"");
+    String settingsPart = st > 0 ? body.substring(0, st) : body;  // keep the stats keys out of the settings
+    bool restart = false;
+    String err;
+    if (!settingsFromJson(settingsPart, restart, err)) return sendJson(400, jsonErr("settings: " + err));
+    bool counters = server.arg("counters") == "1" && st > 0;
+    if (counters && !statsRestoreJson(body.substring(st))) return sendJson(400, jsonErr("counters missing in the file"));
+    setenv("TZ", cfg.timezone.c_str(), 1);
+    tzset();
+    mqttRediscover();
+    logf("backup restored (settings%s)", counters ? " + counters" : "");
+    sendJson(200, String("{\"ok\":true,\"restart_needed\":") + (restart ? "true" : "false") + "}");
+  });
+  server.on("/api/update/check", HTTP_POST, []() {
+    if (!requireAuth()) return;
+    String err;
+    if (!updateCheckNow(err)) return sendJson(409, jsonErr(err));
+    sendJson(200, "{\"ok\":true}");
+  });
+  server.on("/api/update/install", HTTP_POST, []() {
+    if (!requireAuth()) return;
+    String err;
+    if (!updateInstall(err)) return sendJson(409, jsonErr(err));
     sendJson(200, "{\"ok\":true}");
   });
   server.on("/update", HTTP_GET, handleUpdatePage);

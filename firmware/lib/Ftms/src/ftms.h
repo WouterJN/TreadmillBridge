@@ -60,4 +60,9 @@ const char* trainingStatusName(uint8_t status);  // second byte of 0x2AD3
 // One-line summary of the fields that are present. Returns length.
 size_t formatTreadmillData(const TreadmillData& t, char* out, size_t cap);
 
+// Copies a Treadmill Data packet with its heart rate set to bpm: replaced when the packet has one, otherwise
+// inserted (flag bit 8) if the result stays within maxLen. Returns the new length, 0 if the packet is invalid
+// or would not fit (then send the original).
+size_t withHeartRate(const uint8_t* in, size_t len, uint8_t bpm, uint8_t* out, size_t maxLen);
+
 }  // namespace ftms

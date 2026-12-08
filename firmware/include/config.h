@@ -59,3 +59,10 @@
 #ifndef MQTT_PASSWORD
 #define MQTT_PASSWORD ""
 #endif
+
+// ---- Firmware updates ----
+// GitHub repository whose latest release the bridge checks (Settings → "Check for updates"). Its release must have
+// an asset named treadmill-bridge-ota.bin.
+#ifndef UPDATE_REPO
+#define UPDATE_REPO "WouterJN/TreadmillBridge"
+#endif

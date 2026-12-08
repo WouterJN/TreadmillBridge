@@ -78,6 +78,20 @@ void test_parse_status() {
   TEST_ASSERT_EQUAL_UINT8(120, s.heartRate);
 }
 
+void test_set_heart_rate() {
+  uint8_t f[kMaxFrame];
+  size_t n = makeStatus(f);
+  TEST_ASSERT_TRUE(setStatusHeartRate(f, n, 141));
+  TEST_ASSERT_TRUE(isValidFrame(f, n));
+  Status s;
+  TEST_ASSERT_TRUE(parseStatus(f, n, s));
+  TEST_ASSERT_EQUAL_UINT8(141, s.heartRate);
+  TEST_ASSERT_EQUAL_UINT16(200, s.steps);
+  const uint8_t p[] = {0x51, 0x00};
+  n = buildFrame(p, sizeof(p), f, sizeof(f));
+  TEST_ASSERT_FALSE(setStatusHeartRate(f, n, 141));  // idle frame: no metrics
+}
+
 void test_parse_short_status() {
   const uint8_t p[] = {0x51, 0x00};
   uint8_t f[kMaxFrame];
@@ -138,6 +152,7 @@ int main(int, char**) {
   RUN_TEST(test_rejects_bad_frames);
   RUN_TEST(test_read_only_commands);
   RUN_TEST(test_parse_status);
+  RUN_TEST(test_set_heart_rate);
   RUN_TEST(test_parse_short_status);
   RUN_TEST(test_assembler_split_and_noise);
   RUN_TEST(test_hex_helpers);

@@ -15,6 +15,7 @@
 #include "settings.h"
 #include "stats.h"
 #include "treadmill.h"
+#include "update.h"
 
 #include "config.h"  // includes secrets.h if present (optional)
 
@@ -25,6 +26,8 @@ void setup() {
   logf("TreadmillBridge " FW_VERSION " starting");
   healthSetup();  // may switch back to the previous firmware after a crash loop
   settingsLoad();  // before everything that uses cfg
+  updateSetup();
+  if (updateModePending()) updateModeRun();  // check / install without Bluetooth, then restart (never returns)
   statsSetup();
   networkSetup();
   treadmillSetup();
@@ -40,6 +43,7 @@ void loop() {
   statsLoop();
   healthLoop();
   hrLoop();
+  updateLoop();
   controlLoop();  // safety checks run every loop
   delay(2);
 }

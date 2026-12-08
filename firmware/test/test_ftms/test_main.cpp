@@ -90,6 +90,30 @@ void test_status_names() {
   TEST_ASSERT_EQUAL_STRING("manual mode", trainingStatusName(0x0D));
 }
 
+void test_with_heart_rate() {
+  // speed 5.00, distance 300 m, incline 2.0 / ramp, energy 20, HR 0, elapsed 120 (flags 0x058C)
+  const uint8_t a[] = {0x8C, 0x05, 0xF4, 0x01, 0x2C, 0x01, 0x00, 0x14, 0x00, 0x00, 0x00,
+                       0x14, 0x00, 0xFF, 0xFF, 0xFF, 0x00, 0x78, 0x00};
+  uint8_t out[24];
+  size_t n = withHeartRate(a, sizeof(a), 123, out, 20);
+  TEST_ASSERT_EQUAL(sizeof(a), n);
+  TreadmillData t;
+  TEST_ASSERT_TRUE(parseTreadmillData(out, n, t));
+  TEST_ASSERT_EQUAL(123, t.heartRate);
+  TEST_ASSERT_EQUAL(120, t.elapsedS);
+  // without HR (flags 0x048C): inserted
+  const uint8_t b[] = {0x8C, 0x04, 0xF4, 0x01, 0x2C, 0x01, 0x00, 0x14, 0x00, 0x00, 0x00,
+                       0x14, 0x00, 0xFF, 0xFF, 0xFF, 0x78, 0x00};
+  n = withHeartRate(b, sizeof(b), 99, out, 20);
+  TEST_ASSERT_EQUAL(sizeof(b) + 1, n);
+  TEST_ASSERT_TRUE(parseTreadmillData(out, n, t));
+  TEST_ASSERT_TRUE(t.hasHeartRate);
+  TEST_ASSERT_EQUAL(99, t.heartRate);
+  TEST_ASSERT_EQUAL(120, t.elapsedS);
+  TEST_ASSERT_EQUAL_FLOAT(5.0f, t.speedKmh);
+  TEST_ASSERT_EQUAL(0, withHeartRate(b, sizeof(b), 99, out, 18));  // would not fit
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_speed_only);
@@ -98,5 +122,6 @@ int main(int, char**) {
   RUN_TEST(test_truncated_packet_rejected);
   RUN_TEST(test_ranges_and_features);
   RUN_TEST(test_status_names);
+  RUN_TEST(test_with_heart_rate);
   return UNITY_END();
 }
