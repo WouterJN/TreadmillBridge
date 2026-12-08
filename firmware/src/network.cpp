@@ -467,10 +467,11 @@ static void startServices() {
   });
   server.on("/api/stats/set", HTTP_POST, []() {
     if (!requireAuth()) return;
-    double km = server.arg("km").toDouble(), kcal = server.arg("kcal").toDouble();
-    long h = server.arg("hours").toInt();
-    if (km < 0 || km > 1e6 || kcal < 0 || kcal > 1e8 || h < 0 || h > 100000) return sendJson(400, jsonErr("values out of range"));
-    statsSet(km, kcal, (uint32_t)h);
+    // empty or missing field = keep that total
+    auto val = [](const char* k) { String v = server.arg(k); v.trim(); return v.length() ? v.toDouble() : -1.0; };
+    double km = val("km"), kcal = val("kcal"), h = val("hours");
+    if (km > 1e6 || kcal > 1e8 || h > 100000) return sendJson(400, jsonErr("values out of range"));
+    statsSet(km, kcal, h);
     sendJson(200, "{\"ok\":true}");
   });
   server.on("/api/maintenance/done", HTTP_POST, []() {

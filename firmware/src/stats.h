@@ -26,7 +26,7 @@ const Totals& statsTotals();
 const Workout& statsLastWorkout();
 bool statsWorkoutActive();
 void statsReset();                                              // all totals to 0
-void statsSet(double distanceKm, double kcal, uint32_t hours);  // e.g. take over the console's odometer
+void statsSet(double distanceKm, double kcal, double hours);  // e.g. take over the console odometer; negative = keep
 String statsJson();
 
 // Workout history (last 50, newest first), needs the clock (NTP) for dates.

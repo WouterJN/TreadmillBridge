@@ -313,14 +313,16 @@ void statsReset() {
   logf("STATS: all totals reset");
 }
 
-void statsSet(double distanceKm, double kcal, uint32_t hours) {
-  gMaintM += distanceKm * 1000.0 - gTot.distanceM;  // km since the last maintenance stay the same
-  saveMaint();
-  gTot.distanceM = distanceKm * 1000.0;
-  gTot.kcal = kcal;
-  gTot.timeS = hours * 3600;
+void statsSet(double distanceKm, double kcal, double hours) {
+  if (distanceKm >= 0) {
+    gMaintM += distanceKm * 1000.0 - gTot.distanceM;  // km since the last maintenance stay the same
+    saveMaint();
+    gTot.distanceM = distanceKm * 1000.0;
+  }
+  if (kcal >= 0) gTot.kcal = kcal;
+  if (hours >= 0) gTot.timeS = (uint32_t)(hours * 3600 + 0.5);
   save();
-  logf("STATS: totals set to %.1f km, %.0f kcal, %u h", distanceKm, kcal, (unsigned)hours);
+  logf("STATS: totals set to %.1f km, %.0f kcal, %.1f h", gTot.distanceM / 1000.0, gTot.kcal, gTot.timeS / 3600.0);
 }
 
 String statsJson() {
