@@ -3,6 +3,11 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [Unreleased]
+
+### Changed
+- The Tablet button in the menu has more space and a divider before it, so it is not pressed by accident.
+
 ## [0.16.0] - 2026-12-08
 
 ### New

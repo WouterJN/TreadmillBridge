@@ -170,7 +170,7 @@ table.hist{width:100%;border-collapse:collapse;font-size:13px}table.hist th,tabl
  #tm .t .v{font-size:clamp(22px,min(5vh,9vw),84px)}
  #tm .ctl{grid-template-columns:repeat(4,1fr)}#tm .ctl .stp{grid-column:1/-1;order:5}}
 @media (max-width:600px){#tm .t.inc{padding-right:14px}#tm .ib{display:none}#tm .ctl .incb{display:block;grid-column:span 2;font-size:20px;padding:1.4vh 0}#tm .ctl .incb.noinc{display:none}#tm .ctl button{padding:1.5vh 0;font-size:clamp(18px,3vh,30px)}#tm .spd{font-size:min(13vh,26vw)}#tm .tme{font-size:min(5.5vh,12vw)}#tm{gap:10px}}
-nav .tabbtn{color:var(--acc)}
+nav .tabbtn{color:var(--acc);margin-left:32px;position:relative;border:1px solid var(--line)}nav .tabbtn::before{content:"";position:absolute;left:-17px;top:20%;height:60%;border-left:1px solid var(--line)}
 </style>
 <script>
 // Translations: English is in the page; /i18n/<lang>.json maps English text to the other language. Text nodes,
