@@ -336,4 +336,8 @@
 "Searching… {s} s":"Zoeken… {s} s",
 "Find again":"Opnieuw zoeken",
 "No treadmill found. Is it switched on, and not connected to another app or phone? Not a FitShow, FTMS or WalkingPad treadmill? Make a treadmill report on the Bridge tab.":"Geen loopband gevonden. Staat hij aan, en is hij niet verbonden met een andere app of telefoon? Geen FitShow-, FTMS- of WalkingPad-loopband? Maak een loopbandrapport bij Bridge.",
-"Looking inside…":"Bekijken…"}
+"Looking inside…":"Bekijken…",
+"Resume":"Hervatten",
+"RESUME":"HERVAT",
+"Resuming at {v} km/h":"Hervatten op {v} km/u",
+"paused":"gepauzeerd"}

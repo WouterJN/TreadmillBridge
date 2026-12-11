@@ -31,6 +31,10 @@
 #ifndef TEST_HEARTBEAT_S
 #define TEST_HEARTBEAT_S 20       // auto-stop if the controlling page/script goes silent
 #endif
+#ifndef PAUSE_MAX_MIN
+#define PAUSE_MAX_MIN 30         // a pause longer than this becomes a stop (the workout ends)
+#endif
+
 #ifndef TEST_ARM_S
 #define TEST_ARM_S 600            // a START must come within 10 min of arming; a running belt is NOT stopped when it expires
 #endif

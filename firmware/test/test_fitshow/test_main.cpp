@@ -60,6 +60,15 @@ static size_t makeStatus(uint8_t* out) {
   return buildFrame(p, sizeof(p), out, kMaxFrame);
 }
 
+void test_pause_codes() {
+  // as the FitShow app 5.6 sends them: 53 0A pause, 53 01 start/resume, 53 03 stop; state 10 = paused
+  TEST_ASSERT_EQUAL_HEX8(0x0A, CTRL_PAUSE);
+  TEST_ASSERT_EQUAL_HEX8(0x01, CTRL_START);
+  TEST_ASSERT_EQUAL_HEX8(0x03, CTRL_STOP);
+  TEST_ASSERT_EQUAL_STRING("paused", stateName(STATE_PAUSED));
+  TEST_ASSERT_FALSE(isReadOnlyCommand(CMD_CONTROL));
+}
+
 void test_parse_status() {
   uint8_t f[kMaxFrame];
   size_t n = makeStatus(f);
@@ -156,5 +165,6 @@ int main(int, char**) {
   RUN_TEST(test_parse_short_status);
   RUN_TEST(test_assembler_split_and_noise);
   RUN_TEST(test_hex_helpers);
+  RUN_TEST(test_pause_codes);
   return UNITY_END();
 }

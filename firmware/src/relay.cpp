@@ -174,7 +174,12 @@ void emuControlPoint(const uint8_t* d, size_t n) {
       return cpReply(op, 0x01);
     }
     case 0x07:  // start / resume
-      if (!gEmu.running && gEmu.startStep == 0) {
+      if (!gEmu.running && gEmu.startStep == 0 && haveS && s.state == fitshow::STATE_PAUSED) {
+        fsControl({fitshow::CMD_CONTROL, fitshow::CTRL_START, 0, 0, 0, 0, 0, 0, 0, 0});  // resume: no user data
+        gEmu.startStep = 2;
+        gEmu.stepAt = millis();
+        logf("RELAY/FTMS: app RESUME");
+      } else if (!gEmu.running && gEmu.startStep == 0) {
         fsControl({fitshow::CMD_CONTROL, 0x00, 0x00, 0x00, 110, 30, 75, 170});  // user data, as the FitShow app does
         gEmu.startStep = 1;
         gEmu.stepAt = millis();
@@ -183,7 +188,7 @@ void emuControlPoint(const uint8_t* d, size_t n) {
       return cpReply(op, 0x01);
     case 0x08: {  // stop (01) / pause (02)
       bool pause = n >= 2 && d[1] == 0x02;
-      fsControl({fitshow::CMD_CONTROL, (uint8_t)(pause ? 0x06 : 0x03)});
+      fsControl({fitshow::CMD_CONTROL, pause ? fitshow::CTRL_PAUSE : fitshow::CTRL_STOP});
       gEmu.startStep = 0;
       gEmu.havePending = false;
       logf("RELAY/FTMS: app %s", pause ? "PAUSE" : "STOP");
@@ -219,7 +224,7 @@ void emuLoop() {
       }
       gEmu.startStep = 0;
     } else {
-      machineStatus({0x02, 0x01});  // stopped
+      machineStatus({0x02, (uint8_t)(haveS && s.state == fitshow::STATE_PAUSED ? 0x02 : 0x01)});  // paused / stopped
     }
   }
   if (gEmu.startStep == 2 && now - gEmu.stepAt > 20000) gEmu.startStep = 0;  // never reached RUNNING

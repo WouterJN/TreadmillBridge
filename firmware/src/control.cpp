@@ -13,7 +13,7 @@
 namespace {
 
 enum class Proto { None, FitShow, Ftms };
-enum class Phase { Idle, Starting, Running, Stopping };
+enum class Phase { Idle, Starting, Running, Stopping, Paused };
 
 Proto gProto = Proto::None;
 Phase gPhase = Phase::Idle;
@@ -29,6 +29,12 @@ bool gTargetSent = false;
 int gStopTries = 0;
 uint32_t gLastStopTx = 0;
 bool gStopPause = false;
+bool gResuming = false;      // Starting after a real (state 10) pause: no user data, the treadmill keeps its counters
+bool gResumed = false;       // Starting after any pause (keeps the run time)
+uint32_t gPausedSince = 0;
+bool gWasMoving = false;     // FTMS: a pause only counts if the belt was running
+float gLastSpeed = 0;        // last speed seen while the belt moved outside the bridge's control (console, app)
+int gLastIncline = 0;
 String gLastEvent = "idle";
 
 const char* protoName(Proto p) { return p == Proto::FitShow ? "fitshow" : p == Proto::Ftms ? "ftms" : "none"; }
@@ -38,6 +44,7 @@ const char* phaseName(Phase p) {
     case Phase::Starting: return "starting";
     case Phase::Running: return "running";
     case Phase::Stopping: return "stopping";
+    case Phase::Paused: return "paused";
   }
   return "?";
 }
@@ -102,6 +109,20 @@ bool beltReport(float& speed, bool& moving, bool& running) {
   return false;
 }
 
+// FitShow state as the treadmill reports it now, or -1 (no fresh FitShow status).
+int fsState() {
+  fitshow::Status s;
+  uint32_t age;
+  if (!treadmillHasFitshow() || !treadmillLastStatus(s, age) || age > 3000) return -1;
+  return s.state;
+}
+
+void enterPaused(const String& why) {
+  setPhase(Phase::Paused);
+  gPausedSince = millis();
+  event(why);
+}
+
 // ---- protocol commands ----
 
 bool fsSend(std::initializer_list<uint8_t> bytes) {
@@ -135,7 +156,8 @@ void sendStop() {
   Proto p = gProto;
   if (p == Proto::None) p = treadmillHasFitshow() ? Proto::FitShow : Proto::Ftms;
   if (p == Proto::FitShow && treadmillHasFitshow()) {
-    fsSend({fitshow::CMD_CONTROL, (uint8_t)(gStopPause ? 0x06 : 0x03)});  // 53 06 pause / 53 03 stop
+    // 53 0A pause / 53 03 stop, as the FitShow app sends them
+    fsSend({fitshow::CMD_CONTROL, (uint8_t)(gStopPause ? fitshow::CTRL_PAUSE : fitshow::CTRL_STOP)});
   } else if (treadmillHasFtmsControl()) {
     ftmsSend({0x00});                                    // request control (harmless if already granted)
     ftmsSend({0x08, (uint8_t)(gStopPause ? 0x02 : 0x01)});  // stop/pause
@@ -149,24 +171,25 @@ void sendStop() {
 void stepStart(uint32_t now, float speed, bool running) {
   if (gProto == Proto::FitShow) {
     switch (gStep) {
-      case 0:  // user data first, as the FitShow app and qdomyos-zwift do
-        fsSend({fitshow::CMD_CONTROL, 0x00, 0x00, 0x00, 110, 30, 75, 170});
+      case 0:  // user data first, as the FitShow app and qdomyos-zwift do (not for a resume: the app sends only 53 01)
+        if (!gResuming) fsSend({fitshow::CMD_CONTROL, 0x00, 0x00, 0x00, 110, 30, 75, 170});
         gStep = 1;
         gStepAt = now;
         break;
       case 1:
-        if (now - gStepAt > 400) {
-          fsSend({fitshow::CMD_CONTROL, 0x01, 0, 0, 0, 0, 0, 0, 0, 0});  // start
+        if (now - gStepAt > (gResuming ? 0u : 400u)) {
+          fsSend({fitshow::CMD_CONTROL, 0x01, 0, 0, 0, 0, 0, 0, 0, 0});  // start, also resume after a pause
           gStep = 2;
           gStepAt = now;
-          event("start sent, waiting for countdown to finish");
+          event(gResuming ? "resume sent, waiting for the belt" : "start sent, waiting for countdown to finish");
         }
         break;
       case 2:
         // The controller ignores speed during the START countdown: wait for RUNNING.
         if (running) {
           sendTarget();
-          gRunSince = now;
+          if (!gResumed) gRunSince = now;
+          gResuming = gResumed = false;
           setPhase(Phase::Running);
           event("running, target " + String(gTargetSpeed, 1) + " km/h incline " + String(gTargetIncline));
         }
@@ -190,7 +213,8 @@ void stepStart(uint32_t now, float speed, bool running) {
       case 2:
         if (running || now - gStepAt > 4000) {
           sendTarget();
-          gRunSince = now;
+          if (!gResumed) gRunSince = now;
+          gResuming = gResumed = false;
           setPhase(Phase::Running);
           event("running, target " + String(gTargetSpeed, 1) + " km/h incline " + String(gTargetIncline));
         }
@@ -214,7 +238,7 @@ void controlArm() {
 
 void controlDisarm() {
   gArmedUntil = 0;
-  if (gPhase != Phase::Idle && gPhase != Phase::Stopping) controlStop(false, "disarmed");
+  if (gPhase != Phase::Idle && gPhase != Phase::Stopping && gPhase != Phase::Paused) controlStop(false, "disarmed");
   event("disarmed");
 }
 
@@ -240,9 +264,35 @@ bool controlStart(const String& proto, float speedKmh, String& error) {
   gTargetSent = false;
   gStep = 0;
   gStopTries = 0;
+  gResuming = gResumed = false;
   gLastHeartbeat = millis();
   setPhase(Phase::Starting);
   event(String("START requested via ") + protoName(p) + ", " + String(gTargetSpeed, 1) + " km/h");
+  return true;
+}
+
+bool controlResume(String& error) {
+  if (gPhase != Phase::Paused) { error = String("not paused: ") + phaseName(gPhase); return false; }
+  if (cfg.requireArm && !armed()) { error = "not armed"; return false; }
+  if (!treadmillConnected()) { error = "treadmill not connected"; return false; }
+  if (relayAppConnected()) { error = "FitShow app is connected via the relay: resume in the app"; return false; }
+  int st = gProto == Proto::FitShow ? fsState() : -1;
+  if (gProto == Proto::FitShow && st != fitshow::STATE_PAUSED && st != 0 && st != 1) {
+    error = String("treadmill is not ready: ") + (st >= 0 ? fitshow::stateName(st) : "no state");
+    return false;
+  }
+  gTargetSpeed = clampSpeed(gTargetSpeed);
+  gTargetIncline = clampIncline(gTargetIncline);
+  gStep = 0;
+  gStopTries = 0;
+  // A treadmill with a real pause (state 10) continues with 53 01 alone; some (like the TR200i) have none: they
+  // took the pause as a stop and reset their counters, so the full start is sent again and the bridge adds up.
+  gResumed = true;
+  gResuming = gProto == Proto::FitShow ? st == fitshow::STATE_PAUSED : true;
+  gTargetSent = false;
+  gLastHeartbeat = millis();
+  setPhase(Phase::Starting);
+  event("RESUME requested, " + String(gTargetSpeed, 1) + " km/h");
   return true;
 }
 
@@ -261,6 +311,12 @@ bool controlSetTarget(float speedKmh, int incline, String& error) {
     event("app workout: target " + String(gTargetSpeed, 1) + " km/h incline " + String(gTargetIncline));
     return true;
   }
+  if (gPhase == Phase::Paused) {  // remembered for the resume
+    gTargetSpeed = clampSpeed(speedKmh);
+    gTargetIncline = clampIncline(incline);
+    event("paused: resume at " + String(gTargetSpeed, 1) + " km/h incline " + String(gTargetIncline));
+    return true;
+  }
   if (gPhase != Phase::Running && gPhase != Phase::Starting) { error = "belt not started by the bridge"; return false; }
   gTargetSpeed = clampSpeed(speedKmh);
   gTargetIncline = clampIncline(incline);
@@ -271,7 +327,17 @@ bool controlSetTarget(float speedKmh, int incline, String& error) {
 }
 
 void controlStop(bool pause, const char* reason) {
+  if (pause && gPhase == Phase::Paused) return;  // already paused: nothing to send
+  // Only the bridge's own workout (or nothing) is remembered as paused; FTMS cannot report a pause.
+  gWasMoving = gPhase == Phase::Running || gPhase == Phase::Starting;
+  if (pause && gPhase == Phase::Idle) {  // pausing a workout started at the console: resume at its speed
+    if (gProto == Proto::None && treadmillHasFitshow()) gProto = Proto::FitShow;
+    gTargetSpeed = clampSpeed(gLastSpeed > 0 ? gLastSpeed : cfg.startSpeed);
+    gTargetIncline = clampIncline(gLastIncline);
+    gRunSince = millis();
+  }
   gStopPause = pause;
+  gResuming = false;
   gStopTries = 0;
   setPhase(Phase::Stopping);
   sendStop();
@@ -279,8 +345,32 @@ void controlStop(bool pause, const char* reason) {
 }
 
 void controlLoop() {
-  if (gPhase == Phase::Idle) return;
   uint32_t now = millis();
+  if (gPhase == Phase::Idle) {
+    float spd;
+    int inc;
+    if (controlReported(spd, inc) && spd > 0) {
+      gLastSpeed = spd;
+      gLastIncline = inc;
+    }
+    // Paused at the console or by an app that has gone: take it over, so it can be resumed or stopped from here.
+    // With the FitShow app connected the app is in charge (it shows its own resume button).
+    static uint32_t seenSince = 0;
+    if (treadmillConnected() && !relayAppConnected() && fsState() == fitshow::STATE_PAUSED) {
+      if (!seenSince) seenSince = now;
+      if (now - seenSince > 2000) {
+        seenSince = 0;
+        gProto = Proto::FitShow;
+        gRunSince = now;
+        gTargetSpeed = clampSpeed(gLastSpeed > 0 ? gLastSpeed : cfg.startSpeed);
+        gTargetIncline = clampIncline(gLastIncline);
+        enterPaused("treadmill reports paused");
+      }
+    } else {
+      seenSince = 0;
+    }
+    return;
+  }
 
   if (!treadmillConnected()) {
     event("BLE connection lost - belt state unknown: use the console stop or the safety key");
@@ -295,12 +385,36 @@ void controlLoop() {
 
   if (gPhase == Phase::Stopping) {
     if (fresh && !moving && now - gPhaseSince > 1500) {
-      event("belt stopped");
+      int st = gProto == Proto::FitShow ? fsState() : -1;
+      if (!gStopPause) {
+        event("belt stopped");
+      } else if (relayAppConnected()) {
+        event("paused (resume in the FitShow app)");
+      } else if (gProto == Proto::FitShow && st == fitshow::STATE_PAUSED) {
+        return enterPaused("paused");
+      } else if (gProto == Proto::Ftms && gWasMoving) {
+        return enterPaused("paused");
+      } else if (gProto == Proto::FitShow && st != 0 && st != 1 && now - gPhaseSince < 8000) {
+        return;  // belt still, waiting for the treadmill to report paused
+      } else if (gWasMoving) {
+        // No pause in the treadmill itself (it stopped and reset its counters): the bridge keeps the workout.
+        return enterPaused("paused (the treadmill stopped; resume starts it again)");
+      } else {
+        event(String("pause: the treadmill reports ") + (st >= 0 ? fitshow::stateName(st) : "no state") + ", not paused");
+      }
       setPhase(Phase::Idle);
       gProto = Proto::None;
+    } else if (fresh && !moving) {
+      // still, but not confirmed yet: no need to send it again
     } else if (now - gLastStopTx > 2000) {
       if (gStopTries < 4) {
         sendStop();
+      } else if (gStopPause) {  // the treadmill does not take the pause command: stop it for real
+        gStopPause = false;
+        gStopTries = 0;
+        setPhase(Phase::Stopping);
+        sendStop();
+        event("pause not accepted by the treadmill: STOP sent");
       } else {
         event("stop not confirmed after 4 tries - use the console stop or the safety key");
         setPhase(Phase::Idle);
@@ -308,6 +422,18 @@ void controlLoop() {
       }
     }
     return;
+  }
+
+  if (gPhase == Phase::Paused) {
+    if (fresh && moving) {  // resumed at the console (or by the app)
+      setPhase(Phase::Running);
+      gLastHeartbeat = now;
+      gStopTries = 0;
+      event("resumed at the treadmill");
+    } else if (now - gPausedSince > PAUSE_MAX_MIN * 60000UL) {
+      controlStop(false, "paused too long");
+    }
+    return;  // the belt is still: no heartbeat needed
   }
 
   // ---- safety checks while Starting / Running ----
@@ -327,6 +453,8 @@ void controlLoop() {
     if (!stillSince) stillSince = now;
     if (now - stillSince > 3000) {
       stillSince = 0;
+      if (gProto == Proto::FitShow && fsState() == fitshow::STATE_PAUSED && !relayAppConnected())
+        return enterPaused("paused at the treadmill");
       event("belt stopped at the treadmill");
       setPhase(Phase::Idle);
       gProto = Proto::None;
@@ -348,6 +476,7 @@ String controlJson() {
   j += ",\"armed_left_s\":" + String(armed() ? (gArmedUntil - now) / 1000 : 0);
   j += ",\"heartbeat_age_s\":" + String((now - gLastHeartbeat) / 1000);
   j += ",\"run_s\":" + String(gPhase == Phase::Running ? (now - gRunSince) / 1000 : 0);
+  j += ",\"paused_s\":" + String(gPhase == Phase::Paused ? (now - gPausedSince) / 1000 : 0);
   j += ",\"target_kmh\":" + String(gTargetSpeed, 1);
   j += ",\"target_incline\":" + String(gTargetIncline);
   j += ",\"reported_kmh\":" + (fresh ? String(speed, 2) : String("null"));
@@ -382,6 +511,9 @@ bool controlReported(float& speedKmh, int& incline) {
 }
 
 const char* controlPhase() { return phaseName(gPhase); }
+bool controlInPause() {
+  return gPhase == Phase::Paused || (gPhase == Phase::Stopping && gStopPause) || (gPhase == Phase::Starting && gResumed);
+}
 bool controlArmed() { return armed(); }
 uint32_t controlArmedLeftS() { return armed() ? (gArmedUntil - millis()) / 1000 : 0; }
 String controlLastEvent() { return gLastEvent; }

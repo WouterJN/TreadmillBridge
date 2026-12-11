@@ -336,4 +336,8 @@
 "Searching… {s} s":"Suche… {s} s",
 "Find again":"Erneut suchen",
 "No treadmill found. Is it switched on, and not connected to another app or phone? Not a FitShow, FTMS or WalkingPad treadmill? Make a treadmill report on the Bridge tab.":"Kein Laufband gefunden. Ist es eingeschaltet und nicht mit einer anderen App oder einem Handy verbunden? Kein FitShow-, FTMS- oder WalkingPad-Laufband? Erstelle einen Laufband-Bericht unter Bridge.",
-"Looking inside…":"Schaue nach…"}
+"Looking inside…":"Schaue nach…",
+"Resume":"Fortsetzen",
+"RESUME":"WEITER",
+"Resuming at {v} km/h":"Fortsetzen mit {v} km/h",
+"paused":"pausiert"}

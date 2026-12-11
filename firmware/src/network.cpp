@@ -204,6 +204,13 @@ static void handleStart() {
   sendJson(200, "{\"ok\":true}");
 }
 
+static void handleResume() {
+  if (!requireAuth()) return;
+  String err;
+  if (!controlResume(err)) return sendJson(409, jsonErr(err));
+  sendJson(200, "{\"ok\":true}");
+}
+
 static void handleTarget() {
   if (!requireAuth()) return;
   String err;
@@ -476,6 +483,7 @@ static void startServices() {
   server.on("/api/control/start", HTTP_POST, handleStart);
   server.on("/api/control/target", HTTP_POST, handleTarget);
   server.on("/api/control/stop", HTTP_POST, handleStop);
+  server.on("/api/control/resume", HTTP_POST, handleResume);
   server.on("/api/settings", HTTP_GET, handleSettingsGet);
   server.on("/api/settings", HTTP_POST, handleSettingsPost);
   server.on("/api/settings/reset", HTTP_POST, handleSettingsReset);

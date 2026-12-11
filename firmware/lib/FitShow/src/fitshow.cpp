@@ -67,6 +67,7 @@ const char* stateName(uint8_t state) {
     case 5: return "fault";
     case 6: return "safety key / sleep";
     case 7: return "study";
+    case 10: return "paused";
     default: return "unknown";
   }
 }

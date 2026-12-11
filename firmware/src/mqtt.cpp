@@ -197,6 +197,7 @@ void sendDiscovery() {
   announce("button", "start", "Start", String("\"cmd_t\":\"") + cmd("start") + "\",\"ic\":\"mdi:play\"");
   announce("button", "stop", "Stop", String("\"cmd_t\":\"") + cmd("stop") + "\",\"ic\":\"mdi:stop\"");
   announce("button", "pause", "Pause", String("\"cmd_t\":\"") + cmd("pause") + "\",\"ic\":\"mdi:pause\"");
+  announce("button", "resume", "Resume", String("\"cmd_t\":\"") + cmd("resume") + "\",\"ic\":\"mdi:play-pause\"");
   // maintenance reminder: only while an interval is set (otherwise the entities are removed)
   struct { const char* comp; const char* id; } maint[] = {
       {"sensor", "maintenance_km_left"}, {"sensor", "maintenance_days_left"}, {"binary_sensor", "maintenance_due"}, {"button", "maintenance_done"}};
@@ -356,7 +357,7 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
   logf("MQTT cmd %s %s", c.c_str(), v.c_str());
 
   if (c == "stop" || c == "pause") {  // always allowed
-    gStartedByHa = false;
+    if (c == "stop") gStartedByHa = false;  // after a pause HA may resume its own workout
     controlStop(c == "pause", "Home Assistant");
   } else if (c == "require_arm") {
     settingsSetRequireArm(v == "ON");
@@ -399,6 +400,9 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
         logf("MQTT: update refused: %s", err.c_str());
       }
     }
+  } else if (c == "resume") {
+    if (controlResume(err)) gStartedByHa = true;
+    else logf("MQTT: resume refused: %s", err.c_str());
   } else if (c == "start") {
     if (controlStart("", gWantSpeed, err)) {
       gStartedByHa = true;
@@ -446,7 +450,7 @@ void mqttLoop() {
   uint32_t now = millis();
   const char* ph = controlPhase();
   bool active = !strcmp(ph, "running") || !strcmp(ph, "starting");
-  if (!active) gStartedByHa = false;
+  if (!active && strcmp(ph, "paused") && strcmp(ph, "stopping")) gStartedByHa = false;
 
   if (WiFi.status() != WL_CONNECTED) return;
   if (!gMqtt.connected()) {

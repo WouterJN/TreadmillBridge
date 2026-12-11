@@ -8,6 +8,8 @@
 #include <vector>
 #include <time.h>
 
+#include "config.h"
+#include "control.h"
 #include "fitshow.h"
 #include "ftms.h"
 #include "hr.h"
@@ -268,13 +270,27 @@ void statsLoop() {
     return;
   }
 
-  // counters went back (to 0): the treadmill ended the workout
-  if (time < gPrevTime || dist < gPrevDist) { finishWorkout("treadmill reset its counters"); return; }
+  // Paused (FitShow state 10, or the bridge paused it): one workout, until the pause becomes a stop.
+  bool paused = (haveS && s.state == fitshow::STATE_PAUSED) || controlInPause();
+  // counters went back (to 0): the treadmill ended the workout - unless the bridge paused it or is resuming it
+  // (a treadmill without a pause of its own resets its counters on pause): then keep adding from the new values.
+  if (time < gPrevTime || dist < gPrevDist) {
+    if (!paused) { finishWorkout("treadmill reset its counters"); return; }
+    gPrevDist = dist; gPrevTime = time; gPrevKcal = kcal; gPrevSteps = steps;
+  }
   // belt stopped and nothing moves for 60 s: ended (some treadmills keep the counters until the next start)
-  if (speed <= 0) {
+  // A pause is timed on its own and restarts the 60 s, so the moment after a resume is never seen as "stopped".
+  static uint32_t pausedSince = 0;
+  if (paused) {
+    gZeroSince = 0;
+    if (!pausedSince) pausedSince = now;
+    if (now - pausedSince > (PAUSE_MAX_MIN + 1) * 60000UL) { pausedSince = 0; finishWorkout("paused too long"); return; }
+  } else if (speed <= 0) {
+    pausedSince = 0;
     if (!gZeroSince) gZeroSince = now;
     if (now - gZeroSince > 60000) { finishWorkout("belt stopped"); return; }
   } else {
+    pausedSince = 0;
     gZeroSince = 0;
   }
 

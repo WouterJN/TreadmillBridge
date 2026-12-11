@@ -37,7 +37,7 @@ a **translator** (FitShow and WalkingPad become standard FTMS, so Zwift and Kino
   Suunto, so an indoor run gets the treadmill's exact speed instead of a guess from your wrist.
 - **Automate your workout room.** Every value is an entity in Home Assistant: switch on a fan above 8 km/h, dim the
   lights when the belt starts, send a notification after 5 km, or show your yearly kilometres on a dashboard.
-- **Control the belt from anywhere.** Start, stop, pause, speed and incline from the web page, Home Assistant
+- **Control the belt from anywhere.** Start, stop, pause and resume, speed and incline from the web page, Home Assistant
   (scripts, buttons, voice assistants) or an app, with safety limits and an optional automatic stop if the controller goes silent.
 - **Turn an old tablet into a big display.** Tablet mode shows huge numbers and big buttons on the treadmill.
 - **Bring your own heart-rate strap.** Its heart rate goes to the dashboard, Home Assistant and, if you like, your apps.
@@ -202,7 +202,7 @@ A **Treadmill Bridge** device appears in Home Assistant with all entities, among
 | Sensors | speed, incline, distance, workout time, calories, steps, pace, heart rate, treadmill state |
 | Lifetime | total distance, total calories, total time, total steps, workouts, last workout |
 | Problem | problem (fault / safety key / sleep), fault code |
-| Control | start, stop, pause buttons; target speed and target incline numbers; "Arming required" switch (plus "Control armed" while arming is required) |
+| Control | start, stop, pause, resume buttons; target speed and target incline numbers; "Arming required" switch (plus "Control armed" while arming is required) |
 | Maintenance | distance and days until maintenance, maintenance due, "maintenance done" button |
 | Firmware | update entity: shows a new release and installs it |
 | Health | IP address, Wi-Fi signal, uptime, free memory, firmware, restart reason, restart button |

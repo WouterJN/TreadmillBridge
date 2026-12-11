@@ -3,7 +3,21 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
-## [Unreleased]
+## [0.17.0] - 2026-12-11
+
+### New
+- **Pause and resume.** Pause stops the belt and keeps the workout; **Resume** starts it again at the speed and
+  incline from before the pause, and time, distance and calories continue. Resume is on the workout page (the Pause
+  button turns into Resume), in tablet mode (next to STOP) and in Home Assistant (new Resume button), with the same
+  arming rule as Start. STOP still ends the workout. A pause of more than 30 minutes becomes a stop.
+- Works on treadmills with a pause of their own and on treadmills without one (they stop and reset their
+  counters on pause; the bridge keeps adding up, so the workout stays one workout in the history and the export).
+- A treadmill paused at its console can be resumed or stopped from the bridge.
+
+### Fixed
+- Pause sends the same command as the FitShow app (`53 0A`); FTMS apps that pause through the bridge get it too.
+- A pause longer than a minute no longer splits the workout in two in the history.
+- If the treadmill does not take the pause command and keeps running, the bridge sends a real STOP.
 
 ### Changed
 - The Tablet button in the menu has more space and a divider before it, so it is not pressed by accident.

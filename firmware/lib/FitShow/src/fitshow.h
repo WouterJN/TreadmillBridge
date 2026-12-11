@@ -18,6 +18,11 @@ constexpr uint8_t CMD_INFO = 0x50;
 constexpr uint8_t CMD_STATUS = 0x51;
 constexpr uint8_t CMD_DATA = 0x52;
 constexpr uint8_t CMD_CONTROL = 0x53;  // moves the belt: start / speed / incline / stop
+// 53 <sub>: as the FitShow app 5.6 sends them (53 00 user data, 53 02 speed+incline)
+constexpr uint8_t CTRL_START = 0x01;   // also resumes after a pause (the counters continue)
+constexpr uint8_t CTRL_STOP = 0x03;    // ends the workout (the counters reset)
+constexpr uint8_t CTRL_PAUSE = 0x0A;   // belt stops, the workout can be resumed with CTRL_START
+constexpr uint8_t STATE_PAUSED = 10;   // 0x51 state while paused
 constexpr uint8_t CMD_KEY = 0x54;
 
 // Sub-commands of CMD_INFO

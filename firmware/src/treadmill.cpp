@@ -624,7 +624,8 @@ bool wpControl(const uint8_t* p, size_t len) {
       wpQueue(walkingpad::CMD_SPEED, p[2]);
       return true;
     case 0x03:  // stop
-    case 0x06:  // pause
+    case 0x06:  // pause (older bridges)
+    case 0x0A:  // pause, as the FitShow app sends it
       gWpQueue.clear();  // a stop goes first, and twice in case the pad ignored one
       wpQueue(walkingpad::CMD_SPEED, 0);
       wpQueue(walkingpad::CMD_SPEED, 0);
