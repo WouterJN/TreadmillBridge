@@ -6,6 +6,7 @@
 #include "fitshow.h"
 #include "ftms.h"
 #include "log.h"
+#include "program.h"
 #include "relay.h"
 #include "settings.h"
 #include "treadmill.h"
@@ -321,6 +322,7 @@ bool controlSetTarget(float speedKmh, int incline, String& error, bool fromProgr
   gTargetSpeed = clampSpeed(speedKmh);
   gTargetIncline = clampIncline(incline);
   if (!fromProgram) gLastHeartbeat = millis();  // a program on the bridge is not a sign that someone is watching
+  if (!fromProgram) programUserTarget(gTargetSpeed, gTargetIncline);
   if (gPhase == Phase::Running) sendTarget();  // while Starting it is sent once RUNNING
   event("target " + String(gTargetSpeed, 1) + " km/h incline " + String(gTargetIncline));
   return true;
@@ -492,6 +494,7 @@ String controlJson() {
 
 float controlMaxSpeed() { return maxSpeed(); }
 int controlMaxIncline() { return maxIncline(); }
+float controlTargetSpeed() { return gTargetSpeed; }
 
 bool controlReported(float& speedKmh, int& incline) {
   fitshow::Status s;

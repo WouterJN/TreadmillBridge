@@ -77,6 +77,10 @@ void settingsLoad() {
   cfg.maintKm = prefs.getInt("maintkm", 300);
   cfg.weightKg = prefs.getInt("weight", 75);
   cfg.runPower = prefs.getBool("runpow", true);
+  cfg.zwiftIncline = prefs.getBool("zwinc", false);
+  cfg.zwiftIntensity = prefs.getInt("zwint", 100);
+  cfg.inclineScale = prefs.getInt("inclsc", 100);
+  cfg.progManual = prefs.getBool("progman", false);
   cfg.thresholdKmh = prefs.getFloat("thresh", 10.0f);
   cfg.dircon = prefs.getBool("dircon", false);
   cfg.maintDays = prefs.getInt("maintdays", 90);
@@ -141,6 +145,8 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   if (get("hr_enabled", v)) n.hrEnabled = v == "1" || v == "true" || v == "on";
   if (get("footpod", v)) { bool b = v == "1" || v == "true" || v == "on"; restart |= b != n.footpod; n.footpod = b; }
   if (get("run_power", v)) n.runPower = v == "1" || v == "true" || v == "on";
+  if (get("zwift_incline", v)) { bool b = v == "1" || v == "true" || v == "on"; restart |= b != n.zwiftIncline; n.zwiftIncline = b; }
+  if (get("prog_manual", v)) n.progManual = v == "1" || v == "true" || v == "on";
   if (get("dircon", v)) { bool b = v == "1" || v == "true" || v == "on"; restart |= b != n.dircon; n.dircon = b; }
   if (get("hr_to_apps", v)) { bool b = v == "1" || v == "true" || v == "on"; restart |= b != n.hrToApps; n.hrToApps = b; }
   if (get("update_check", v)) n.updateCheck = v == "1" || v == "true" || v == "on";
@@ -248,6 +254,8 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   if (!plain("notify_user", "Notification user / chat id", n.ntfUser, 64, "_-@")) return false;
   f = n.maintKm;     if (!num("maint_km", 0, 5000, f)) return false;    n.maintKm = (int)f;
   f = n.weightKg;    if (!num("weight_kg", 20, 250, f)) return false;   n.weightKg = (int)(f + 0.5f);
+  f = n.inclineScale; if (!num("incline_scale", 0, 200, f)) return false; n.inclineScale = (int)(f + 0.5f);
+  f = n.zwiftIntensity; if (!num("zwift_intensity", 0, 200, f)) return false; n.zwiftIntensity = (int)(f + 0.5f);
   f = n.thresholdKmh; if (!num("threshold_kmh", 3, 25, f)) return false; n.thresholdKmh = f;
   f = n.maintDays;   if (!num("maint_days", 0, 730, f)) return false;   n.maintDays = (int)f;
   if (n.startSpeed > n.maxSpeed) n.startSpeed = n.maxSpeed;
@@ -280,6 +288,10 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   prefs.putInt("maintkm", n.maintKm);
   prefs.putInt("weight", n.weightKg);
   prefs.putBool("runpow", n.runPower);
+  prefs.putBool("zwinc", n.zwiftIncline);
+  prefs.putInt("zwint", n.zwiftIntensity);
+  prefs.putInt("inclsc", n.inclineScale);
+  prefs.putBool("progman", n.progManual);
   prefs.putFloat("thresh", n.thresholdKmh);
   prefs.putBool("dircon", n.dircon);
   prefs.putInt("maintdays", n.maintDays);
@@ -366,6 +378,10 @@ String settingsJson() {
   j += ",\"maint_km\":" + String(cfg.maintKm);
   j += ",\"weight_kg\":" + String(cfg.weightKg);
   j += ",\"run_power\":" + String(cfg.runPower ? "true" : "false");
+  j += ",\"zwift_incline\":" + String(cfg.zwiftIncline ? "true" : "false");
+  j += ",\"zwift_intensity\":" + String(cfg.zwiftIntensity);
+  j += ",\"incline_scale\":" + String(cfg.inclineScale);
+  j += ",\"prog_manual\":" + String(cfg.progManual ? "true" : "false");
   j += ",\"threshold_kmh\":" + String(cfg.thresholdKmh, 1);
   j += ",\"dircon\":" + String(cfg.dircon ? "true" : "false");
   j += ",\"maint_days\":" + String(cfg.maintDays);

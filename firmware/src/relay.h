@@ -1,6 +1,8 @@
 #pragma once
 #include <Arduino.h>
 
+String relayZwiftJson();  // Zwift hills (beta): last gradient and the incline set; "null" when off
+
 #include <string>
 
 // RELAY (stage 2): the ESP32 is a BLE *server* that looks like the treadmill to the FitShow app

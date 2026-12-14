@@ -5,6 +5,7 @@
 #include <WebServer.h>
 
 #include "control.h"
+#include "fit_workout.h"
 #include "fitshow.h"
 #include "hr.h"
 #include "log.h"
@@ -28,6 +29,42 @@ float gSentSpeed = -1;
 int gSentIncline = -1000;
 size_t gSentIdx = SIZE_MAX;
 String gLast = "";        // how the last program ended
+bool gInclProg = false;   // a step has set the incline (before that the incline is the treadmill's own: not scaled)
+// "Your changes hold" (setting prog_manual): speed / incline of your own, kept until the next step.
+bool gHoldS = false, gHoldI = false;
+float gHoldSpeed = 0;
+int gHoldIncline = 0;
+float gSeenSpd = -1;
+int gSeenInc = -1000;
+uint32_t gSpdSince = 0, gIncSince = 0;
+
+float sentSpeedClamped() { return gSentSpeed > controlMaxSpeed() ? controlMaxSpeed() : gSentSpeed; }
+int sentInclineClamped() {
+  int v = gSentIncline < 0 ? 0 : gSentIncline;
+  return v > controlMaxIncline() ? controlMaxIncline() : v;
+}
+void holdSpeed(float v, const char* how) {
+  if (gHoldS && fabsf(v - gHoldSpeed) < 0.05f) return;
+  gHoldS = true;
+  gHoldSpeed = v;
+  gSentSpeed = v;
+  logf("PROGRAM: your speed %.1f km/h holds until the next step (%s)", v, how);
+}
+// What the program asks now: its own target, scaled incline, or your held value.
+float effSpeed() { return gHoldS ? gHoldSpeed : gRun.speed(); }
+int effIncline() {
+  if (gHoldI) return gHoldIncline;
+  if (gInclProg && cfg.inclineScale != 100) return (int)lroundf(gRun.incline() * cfg.inclineScale / 100.0f);
+  return (int)gRun.incline();
+}
+
+void holdIncline(int v, const char* how) {
+  if (gHoldI && v == gHoldIncline) return;
+  gHoldI = true;
+  gHoldIncline = v;
+  gSentIncline = v;
+  logf("PROGRAM: your incline %d %% holds until the next step (%s)", v, how);
+}
 
 // Examples written the first time, so the list is never empty.
 const char* const kExamples[][2] = {
@@ -162,6 +199,10 @@ bool start(String& err) {
   gSentIncline = -1000;
   gSentIdx = SIZE_MAX;
   gLast = "";
+  gInclProg = false;
+  gHoldS = gHoldI = false;
+  gSeenSpd = -1;
+  gSeenInc = -1000;
   logf("PROGRAM: '%s' started (%u steps)", gProg.name.c_str(), (unsigned)gProg.steps.size());
   return true;
 }
@@ -223,16 +264,31 @@ void programLoop() {
     gLastTick = now;
     float spd = 0;
     int inc = 0;
-    controlReported(spd, inc);
+    bool reported = controlReported(spd, inc);
     if (gStarted) gRun.tick(dt, spd, freshHr(), controlMaxSpeed());
     gStarted = true;
     if (gRun.done()) {
       controlStop(false, "program finished");
       return finish("finished: " + String(gProg.name.c_str()));
     }
-    float ts = gRun.speed();
-    int ti = (int)gRun.incline();
     bool stepChanged = gRun.index() != gSentIdx;
+    if (stepChanged) gHoldS = gHoldI = false;
+    if (gProg.steps[gRun.index()].incl0 != workout::kKeep) gInclProg = true;
+    float ts = gRun.speed();
+    int ti = gHoldI ? gHoldIncline : effIncline();
+    // A change at the console (or by an app): the belt settles at another speed / incline than the program set.
+    if (cfg.progManual && reported && !stepChanged && gSentIdx != SIZE_MAX) {
+      if (fabsf(spd - gSeenSpd) > 0.05f) gSpdSince = now;
+      if (inc != gSeenInc) gIncSince = now;
+      gSeenSpd = spd;
+      gSeenInc = inc;
+      if (!gHoldS && spd > 0 && now - gLastSend > 4000 && now - gSpdSince > 3000 && fabsf(spd - sentSpeedClamped()) >= 0.25f)
+        holdSpeed(spd, "changed on the treadmill");
+      if (!gHoldI && now - gLastSend > 4000 && now - gIncSince > 4000 && inc != sentInclineClamped())
+        holdIncline(inc, "changed on the treadmill");
+    }
+    if (gHoldS) ts = gHoldSpeed;
+    if (gHoldI) ti = gHoldIncline;
     bool differs = fabsf(ts - gSentSpeed) > 0.04f || ti != gSentIncline;
     // Step changes at once; ramps and heart-rate changes at most every 2 s.
     if (ts > 0 && differs && (stepChanged || now - gLastSend > 2000)) {
@@ -255,10 +311,16 @@ void programLoop() {
   }
 }
 
+void programUserTarget(float speedKmh, int incline) {
+  if (!gActive || !cfg.progManual || gSentIdx == SIZE_MAX || controlPhase() != "running") return;
+  if (fabsf(speedKmh - sentSpeedClamped()) > 0.04f) holdSpeed(speedKmh, "set by you");
+  if (incline != sentInclineClamped()) holdIncline(incline, "set by you");
+}
+
 String programStateText() {
   if (!gActive) return "";
   String s = String(gProg.name.c_str()) + " " + String(gRun.index() + 1) + "/" + String(gProg.steps.size());
-  s += " · " + String(gRun.speed(), 1) + " km/h";
+  s += " · " + String(effSpeed(), 1) + " km/h";
   if (gRun.hrMode()) s += " · hr " + String(gProg.steps[gRun.index()].hr);
   if (gRun.stepLeftS()) s += " · " + fmtTime(gRun.stepLeftS()) + " left";
   else if (gRun.stepLeftM()) s += " · " + String(gRun.stepLeftM()) + " m left";
@@ -273,8 +335,9 @@ String programJson() {
          ",\"steps\":" + String(gProg.steps.size()) + ",\"left_s\":" + String(gRun.stepLeftS()) +
          ",\"left_m\":" + String(gRun.stepLeftM()) + ",\"elapsed_s\":" + String(gRun.elapsedS()) +
          ",\"total_s\":" + String(gProg.totalS) + ",\"total_m\":" + String(gProg.totalM) +
-         ",\"distance_m\":" + String((uint32_t)gRun.distanceM()) + ",\"target_kmh\":" + String(gRun.speed(), 1) +
-         ",\"target_incline\":" + String((int)gRun.incline());
+         ",\"distance_m\":" + String((uint32_t)gRun.distanceM()) + ",\"target_kmh\":" + String(effSpeed(), 1) +
+         ",\"target_incline\":" + String(effIncline()) + ",\"incline_scale\":" + String(cfg.inclineScale) +
+         ",\"hold\":\"" + String(gHoldS && gHoldI ? "both" : gHoldS ? "speed" : gHoldI ? "incline" : "") + "\"";
     if (i < gProg.steps.size() && gProg.steps[i].hr) j += ",\"hr_target\":" + String(gProg.steps[i].hr);
     if (i + 1 < gProg.steps.size()) {
       const workout::Step& n = gProg.steps[i + 1];
@@ -335,6 +398,22 @@ void programRegisterApi(WebServer& srv, bool (*authFn)()) {
     String t = readFile(id);
     if (!t.length()) return err(404, "program not found");
     server.send(200, "text/plain; charset=utf-8", t);
+  });
+
+  // A saved program as a Garmin workout (FIT): copy it to the watch's GARMIN/NewFiles folder.
+  server.on("/api/program.fit", HTTP_GET, []() {
+    WebServer& server = *gSrv;
+    if (!auth()) return;
+    String id = server.arg("id");
+    if (!validId(id)) return err(400, "bad id");
+    workout::Program p;
+    String e;
+    if (!load(id, p, e)) return err(404, e.length() ? e : String("program not found"));
+    std::vector<uint8_t> f;
+    std::string fe;
+    if (!bridge::fitWorkout(p, (uint32_t)time(nullptr), f, fe)) return err(422, fe.c_str());
+    server.sendHeader("Content-Disposition", "attachment; filename=\"" + id + ".fit\"");
+    server.send_P(200, "application/octet-stream", (const char*)f.data(), f.size());
   });
 
   // Steps of a saved program (id=) or, without id, of the running one: for the profile charts.

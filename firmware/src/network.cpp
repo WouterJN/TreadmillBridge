@@ -12,6 +12,7 @@
 #include "ftms.h"
 #include "config.h"
 #include "control.h"
+#include "live.h"
 #include "log.h"
 #include "mqtt.h"
 #include "program.h"
@@ -120,8 +121,7 @@ static void sendJson(int code, const String& body) { server.send(code, "applicat
 
 static String jsonErr(const String& e) { return "{\"ok\":false,\"error\":\"" + e + "\"}"; }
 
-static void handleApiStatus() {
-  if (!requireAuth()) return;
+static String statusJson() {
   String j = "{\"version\":\"" FW_VERSION "\",\"chip\":\"" CHIP_NAME "\",\"uptime_s\":" + String(millis() / 1000);
   j += ",\"rssi\":" + String(WiFi.RSSI());
   j += ",\"connected\":" + String(treadmillConnected() ? "true" : "false");
@@ -180,8 +180,15 @@ static void handleApiStatus() {
   }
   j += ",\"maint\":" + statsMaintJson();
   j += ",\"update\":" + updateJson();
+  j += ",\"live\":" + String(liveClients());
+  j += ",\"zwift\":" + relayZwiftJson();
   j += ",\"control\":" + controlJson() + "}";
-  sendJson(200, j);
+  return j;
+}
+
+static void handleApiStatus() {
+  if (!requireAuth()) return;
+  sendJson(200, statusJson());
 }
 
 static void handleApiLog() {
@@ -491,6 +498,10 @@ static void startServices() {
   server.on("/control", HTTP_GET, handleControlPage);
   server.on("/api/status", HTTP_GET, handleApiStatus);
   server.on("/api/log", HTTP_GET, handleApiLog);
+  server.on("/api/live/token", HTTP_GET, []() {
+    if (!requireAuth()) return;
+    sendJson(200, "{\"port\":" + String(kLivePort) + ",\"token\":\"" + liveNewToken() + "\"}");
+  });
   server.on("/api/control/arm", HTTP_POST, handleArm);
   server.on("/api/control/disarm", HTTP_POST, handleDisarm);
   server.on("/api/control/heartbeat", HTTP_POST, handleHeartbeat);
@@ -691,6 +702,7 @@ static void startServices() {
   server.on("/update", HTTP_GET, handleUpdatePage);
   server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
   server.begin();
+  liveBegin(statusJson);
   gStarted = true;
   logf("web: http://%s/ or http://%s.local/", WiFi.localIP().toString().c_str(), kHostname);
 }
@@ -864,6 +876,7 @@ void networkLoop() {
   if (gApActive) gDns.processNextRequest();
   if (gStarted) {
     if (gOtaStarted) ArduinoOTA.handle();
+    liveLoop();
     server.handleClient();
   }
 }

@@ -24,6 +24,7 @@ bool controlSetTarget(float speedKmh, int incline, String& error, bool fromProgr
 bool controlReported(float& speedKmh, int& incline);  // what the treadmill reports now
 float controlMaxSpeed();  // effective: settings, capped by the treadmill's own range
 int controlMaxIncline();
+float controlTargetSpeed();  // the speed the bridge last asked for
 // pause = FitShow 53 0A / FTMS 08 02: the belt stops, the workout can be resumed. Always allowed.
 void controlStop(bool pause, const char* reason);
 

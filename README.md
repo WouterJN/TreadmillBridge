@@ -35,7 +35,8 @@ exported or uploaded wherever you like). No app, no cloud, no account.
 ## What you can do with it
 
 - **Ride Zwift or Kinomap on a treadmill that doesn't support them.** FitShow, WalkingPad and other brands show up
-  in your app as a standard FTMS treadmill, over Bluetooth or over Wi-Fi.
+  in your app as a standard FTMS treadmill, over Bluetooth or over Wi-Fi. **Zwift hills** (beta): the treadmill's
+  incline follows the route in Zwift.
 - **Train with a plan, without a phone.** Intervals, hills, a 5 km tempo run or "keep my heart rate at 130": the
   bridge runs the program and sets speed and incline itself. Import Zwift workouts and GPX routes.
 - **Use your app and Home Assistant at the same time.** No more choosing who gets the one Bluetooth connection.
@@ -81,6 +82,9 @@ report is all that is needed to add it.
   target incline from the app. The FitShow service is passed through 1:1 as well.
 - **Zwift over Wi-Fi** (optional) — the bridge also offers its FTMS treadmill over the network (Wahoo DIRCON), so
   Zwift on a laptop, Apple TV or phone finds it without Bluetooth.
+- **Zwift hills** (beta, optional) — Zwift sends the route's gradient to the bridge, which sets the treadmill's
+  incline: with a hill strength (50 % turns a 10 % climb into 5 %), never above your maximum incline, downhill stays
+  flat.
 - **Sports watches** (optional) — Bluetooth running footpod (Running Speed and Cadence) with speed, distance and cadence.
 - **Home Assistant** — MQTT auto-discovery: a device with sensors, controls, statistics, programs, maintenance and a
   firmware update entity. Nothing to configure in YAML.
@@ -94,13 +98,19 @@ report is all that is needed to add it.
   Twelve examples are included: intervals, hill walk, pyramid, run/walk for beginners, fat-burn walk, 12 % incline
   walk, hill intervals, progression run, 5 km tempo, 10 km steady, heart rate 130 and zone 2.
 - **Heart-rate mode** — pick a target heart rate (and a maximum speed); the bridge adjusts the speed every 10 seconds.
+- **Incline strength** — scales the incline of every program (handy for steep GPX routes): 50 % makes a 10 % hill 5 %.
+- **Your changes hold** (optional) — change the speed or incline during a program, on the treadmill or anywhere
+  else, and the program leaves it until the next step.
+- **For Garmin** — download a program as a Garmin workout (`.fit`, repeats kept as repeats, incline in the step
+  names) and copy it to the watch's `GARMIN/NewFiles` folder over USB.
 - **On the dashboard** — the whole program as a profile (speed, incline, heart-rate zones), where you are, the next
   three steps and the time left, with Skip and End. The same strip in tablet mode.
 - **Running power** — an estimate from speed, incline and your weight, for apps, Home Assistant and the dashboard.
 
 **See**
 - **Web dashboard** — live workout view, controls, programs, speed/incline/heart-rate graph, statistics, log and
-  settings. Works on a phone, tablet or desktop, and installs nothing.
+  settings. Works on a phone, tablet or desktop, and installs nothing. Live data is pushed to the page (WebSocket),
+  with polling as a fallback.
 - **Tablet mode** — full screen with huge numbers, the program ahead, a big STOP button and speed and incline buttons.
 - **In your language** — English, Dutch (Nederlands) and German (Deutsch); it follows your device, or pick one under
   Settings → Language & time.
@@ -309,6 +319,14 @@ upload mode right after the workout (the bridge restarts for about a minute whil
 Turn on **Settings → Apps & watches → Zwift over Wi-Fi**, save and restart. In Zwift's pairing screen the bridge
 appears as a treadmill on the network (on the same Wi-Fi as Zwift), next to any Bluetooth devices.
 
+### 10. Zwift hills (beta, optional)
+
+Turn on **Settings → Apps & watches → Zwift hills**, set the **hill strength**, save and restart. Pair the bridge in
+Zwift over Bluetooth as your run speed source and, if Zwift offers it, as controllable device. While you run, the
+dashboard shows Zwift's gradient and the incline it set. Zwift decides which accounts get incline control (at the
+moment a Zwift subscription). This feature is new: please share how it works with your treadmill in a
+[treadmill report](../../issues/new?template=treadmill_report.yml) or a [discussion](../../discussions).
+
 ### Tablet mode
 
 Tap **Tablet** in the menu, or open `http://treadmill-bridge.local/#tablet` (handy as a home-screen bookmark).
@@ -340,8 +358,8 @@ page offers the restart after saving.
 
 - **Treadmill** — *Treadmill & safety*: which treadmill, maximum speed, incline and run time, auto-stop, arming.
   *Workout*: start speed, speed and incline presets, maintenance interval, programs (threshold speed for Zwift
-  workouts) and running power (body weight).
-- **Connections** — *Apps & watches*: app relay, name in apps, FTMS for apps, footpod, Zwift over Wi-Fi.
+  workouts, incline strength, your changes hold) and running power (body weight).
+- **Connections** — *Apps & watches*: app relay, name in apps, FTMS for apps, footpod, Zwift over Wi-Fi, Zwift hills (beta) and hill strength.
   *Heart-rate strap*: on/off, strap picker, heart rate to apps. *Home Assistant*: MQTT broker and login.
 - **Uploads & sharing** — Strava, intervals.icu, Runalyze, SportTracks, Smashrun, webhook and notification, each
   with its status.
@@ -387,7 +405,8 @@ Everything the dashboard does is available as a small JSON API (basic auth `admi
 | Status | `GET /api/status`, `GET /api/log?since=` |
 | Control | `POST /api/control/start`, `stop` (`?pause=1` to pause), `resume`, `target`, `arm` |
 | History | `GET /api/history`, `/api/history.csv`, `/api/workout.json?start=`, `/api/workout.tcx?start=`, `/api/workout.fit?start=`, `POST /api/history/delete?start=` |
-| Programs | `GET /api/programs`, `GET/POST /api/program?id=`, `GET /api/program/steps?id=`, `POST /api/program/start?id=` (or `hr=&max=`), `/skip`, `/end`, `/delete` |
+| Programs | `GET /api/programs`, `GET/POST /api/program?id=`, `GET /api/program/steps?id=`, `GET /api/program.fit?id=` (Garmin workout), `POST /api/program/start?id=` (or `hr=&max=`), `/skip`, `/end`, `/delete` |
+| Live | `GET /api/live/token`, then a WebSocket on port 81 (`ws://<bridge>:81/?t=<token>`): `S` + status JSON every second, `L` + log lines |
 | Settings | `GET/POST /api/settings`, `GET /api/backup`, `POST /api/restore`, `POST /api/maintenance/done` |
 
 See `firmware/src/network.cpp` and `firmware/src/program.cpp`.
@@ -403,7 +422,7 @@ pio test -e native           # protocol and program unit tests on your computer
 The code is split into small modules in `firmware/src/`: `treadmill` (BLE client and the brand protocols), `relay`
 (BLE server for apps, including the translation to FTMS), `dircon` (Zwift over Wi-Fi), `control` (belt control and
 safety), `program` (programs and heart-rate mode), `mqtt` (Home Assistant), `network` (Wi-Fi, web server, API),
-`stats` (counters, history and tracks), `strava` (uploads and notifications), `hr` (heart-rate strap), `update`,
+`stats` (counters, history and tracks), `strava` (uploads and notifications), `live` (WebSocket push), `hr` (heart-rate strap), `update`,
 `settings` and `health`. `web/` holds the dashboard and setup page, gzipped into the firmware at build time, with the
 translations in `web/i18n/`. Protocol and format code lives in `firmware/lib/` (FitShow, FTMS, WalkingPad, Brands,
 Dircon, Workout, Improv, and TCX/FIT export in BridgeUtil), all covered by unit tests.

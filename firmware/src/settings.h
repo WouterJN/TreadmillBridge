@@ -32,6 +32,10 @@ struct Settings {
   bool footpod;           // also act as a Bluetooth running footpod (RSC) for sports watches, default off [restart]
   bool hrToApps;          // send the strap's heart rate to apps (FitShow / FTMS / heart-rate service), default off [restart]
   int weightKg;           // body weight, for the running power estimate (default 75)
+  int inclineScale;       // programs: incline strength in % (100 = as written; e.g. 50 for steep GPX routes)
+  bool progManual;        // programs: a speed/incline change of your own holds until the next step (default off)
+  bool zwiftIncline;      // beta: Zwift sets the incline from the route's gradient (Wahoo run service; restart)
+  int zwiftIntensity;     // % of Zwift's gradient that becomes incline (default 100)
   bool runPower;          // send estimated running power to apps (FTMS), Home Assistant and the web page (default on)
   float thresholdKmh;     // threshold speed: "100 %" in Zwift workout files (default 10)
   bool dircon;            // Wahoo Direct Connect: Zwift & co. over Wi-Fi (default off)        [restart]

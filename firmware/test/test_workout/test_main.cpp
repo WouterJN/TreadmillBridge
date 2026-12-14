@@ -4,6 +4,8 @@
 #include <string>
 #include <unity.h>
 
+#include "fit.h"
+#include "fit_workout.h"
 #include "workout.h"
 
 using namespace workout;
@@ -162,6 +164,32 @@ void test_power() {
   TEST_ASSERT_EQUAL_FLOAT(runningPowerW(4, 0, 75), runningPowerW(4, -3, 75));
 }
 
+void test_fit_workout() {
+  workout::Program p;
+  std::string e;
+  TEST_ASSERT_TRUE(workout::parseText("name: Intervals\n5:00 5 1\nrepeat 6\n 1:00 9\n 2:00 5.5\nend\n1km 7 2-4\n10:00 hr 130\n5:00 4.5 0\n", p, e));
+  std::vector<uint8_t> f;
+  TEST_ASSERT_TRUE(bridge::fitWorkout(p, 1797000000, f, e));
+  TEST_ASSERT_EQUAL_UINT8(14, f[0]);
+  TEST_ASSERT_EQUAL_MEMORY(".FIT", &f[8], 4);
+  uint32_t data = f[4] | f[5] << 8 | f[6] << 16 | (uint32_t)f[7] << 24;
+  TEST_ASSERT_EQUAL_UINT32(f.size() - 16, data);
+  TEST_ASSERT_EQUAL_HEX16(0, bridge::fitCrc(0, f.data(), f.size()));  // CRC over everything incl. the CRC = 0
+  TEST_ASSERT_EQUAL_HEX16(0, bridge::fitCrc(0, f.data(), 14));
+  // 1 + (2 + repeat) + 3 = 7 steps in the file instead of 16
+  std::string s(f.begin(), f.end());
+  TEST_ASSERT_TRUE(s.find("Intervals") != std::string::npos);
+  TEST_ASSERT_TRUE(s.find("incline 2-4%") != std::string::npos);
+  size_t wkt = s.find("Intervals");
+  TEST_ASSERT_EQUAL_UINT8(7, (uint8_t)f[wkt - 2]);  // num_valid_steps just before the name
+  // too many different steps
+  std::string big = "name: GPX\n";
+  for (int i = 0; i < 150; i++) big += "100m - " + std::to_string(i % 13) + "\n";
+  TEST_ASSERT_TRUE(workout::parseText(big, p, e));
+  TEST_ASSERT_FALSE(bridge::fitWorkout(p, 1797000000, f, e));
+  TEST_ASSERT_TRUE(e.find("too many steps") != std::string::npos);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_text_basic);
@@ -172,5 +200,6 @@ int main(int, char**) {
   RUN_TEST(test_runner);
   RUN_TEST(test_hr);
   RUN_TEST(test_power);
+  RUN_TEST(test_fit_workout);
   return UNITY_END();
 }

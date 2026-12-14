@@ -15,3 +15,6 @@ void programRegisterApi(WebServer& server, bool (*auth)());
 bool programActive();
 String programStateText();  // short, for Home Assistant: "Intervals 3/12 · 8.5 km/h · 1:20 left", "" when none
 String programJson();       // state for /api/status
+// A speed/incline target from someone else (page, Home Assistant, app) while a program runs: with the setting
+// "Your changes hold" it is kept until the next step. Called by control.cpp.
+void programUserTarget(float speedKmh, int incline);

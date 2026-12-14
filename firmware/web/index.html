@@ -124,6 +124,7 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}input::-webkit
 .set .c .in{width:130px}.set.wide .c .in{width:118px}
 .in{position:relative;display:flex;align-items:center}.in input{padding-right:46px;text-align:right}
 .in span{position:absolute;right:10px;color:var(--mut);font-size:12.5px;pointer-events:none}
+.beta{display:inline-block;margin-left:8px;font-size:10.5px;color:#f5b942;border:1px solid #f5b94266;border-radius:99px;padding:0 7px;vertical-align:1px;text-transform:uppercase;letter-spacing:.04em}
 .rsb{display:inline-block;margin-left:8px;font-size:10.5px;color:var(--mut);border:1px solid var(--line);border-radius:99px;padding:0 7px;vertical-align:1px;cursor:help}
 .sub{margin:0 0 10px 4px;padding-left:16px;border-left:2px solid var(--line)}.sub .set{border-top:1px dashed var(--line)}
 .sub.off,.sub.hide{display:none}
@@ -345,7 +346,7 @@ if(LG!=='en'){document.documentElement.lang=LG;
   <div class="row" style="margin-bottom:8px;flex-wrap:wrap"><label class="note" style="flex:0 0 auto;align-self:center" for="pg-file">Import a file (.zwo, .gpx, .txt)</label><input type="file" id="pg-file" accept=".zwo,.gpx,.txt,.xml" style="flex:1 1 200px"></div>
   <div class="ped"><textarea id="pg-text" spellcheck="false" translate="no"></textarea>
    <div class="pprev"><div class="note" id="pg-chk"></div><canvas id="pg-chart"></canvas><div class="pleg"><i class="ls"></i>Speed <i class="li"></i>Incline <i class="lh"></i>Heart rate <i class="ld"></i>Done</div></div></div>
-  <div class="row" style="margin-top:8px"><button class="prim" type="button" id="b-psave" style="flex:0 0 auto">Save</button><span class="note" style="align-self:center" id="pg-sum"></span></div>
+  <div class="row" style="margin-top:8px"><button class="prim" type="button" id="b-psave" style="flex:0 0 auto">Save</button><button type="button" id="b-pfit" style="flex:0 0 auto;display:none" title="Copy the file to your watch's GARMIN/NewFiles folder over USB; the watch adds it to its workouts.">For Garmin (.fit)</button><span class="note" style="align-self:center" id="pg-sum"></span></div>
   <div class="banner" id="pgmsg" style="margin-top:8px"></div>
   <details style="margin-top:10px"><summary class="note">Format</summary><pre class="note" translate="no" style="white-space:pre-wrap">name: Easy intervals
 5:00 6            5 minutes at 6 km/h
@@ -462,6 +463,8 @@ repeat 4          ... lines ... end</pre>
    <div class="set"><div class="t"><label for="s-incline_presets">Incline presets</label></div><div class="c"><input id="s-incline_presets" type="text" placeholder="0,2,4,6"></div></div>
    <div class="shd">Programs &amp; power</div>
    <div class="set"><div class="t"><label for="s-threshold_kmh">Threshold speed</label><div class="d">Your speed at “100 %” in Zwift workout files (.zwo).</div></div><div class="c"><div class="in"><input id="s-threshold_kmh" type="number" step="0.1" min="3" max="25"><span>km/h</span></div></div></div>
+   <div class="set"><div class="t"><label for="s-incline_scale">Incline strength</label><div class="d">Scales the incline of every program, like a route's steepness: 50 % makes a 10 % hill 5 %. 100 % = as written.</div></div><div class="c"><div class="in"><input id="s-incline_scale" type="number" step="5" min="0" max="200" placeholder="100"><span>%</span></div></div></div>
+   <div class="set"><div class="t"><label for="s-prog_manual">Your changes hold</label><div class="d">When you change the speed or incline during a program (on the treadmill, here, in Home Assistant or an app), the program leaves it until the next step. Off: ramps and heart-rate steps carry on setting the speed.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-prog_manual"><span></span></label></div></div>
    <div class="set"><div class="t"><label for="s-run_power">Running power</label><div class="d">Estimated from speed, incline and weight. Sent to apps (FTMS) and Home Assistant.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-run_power"><span></span></label></div></div>
    <div class="sub" data-dep="run_power">
    <div class="set"><div class="t"><label for="s-weight_kg">Body weight</label></div><div class="c"><div class="in"><input id="s-weight_kg" type="number" step="1" min="20" max="250"><span>kg</span></div></div></div>
@@ -476,6 +479,10 @@ repeat 4          ... lines ... end</pre>
    </div>
    <div class="set"><div class="t"><label for="s-footpod">Footpod for watches</label><div class="d">Garmin, Polar, Coros and Suunto record the exact speed and distance. <a href="https://github.com/WouterJN/TreadmillBridge#6-sports-watch-optional" target="_blank" rel="noopener">How to pair</a></div></div><div class="c"><label class="sw"><input type="checkbox" id="s-footpod"><span></span></label></div></div>
    <div class="set"><div class="t"><label for="s-dircon">Zwift over Wi-Fi</label><div class="d">Zwift, Rouvy and MyWhoosh find the bridge on the network as a Wahoo device (Direct Connect), without a Bluetooth connection. Needs the app relay.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-dircon"><span></span></label></div></div>
+   <div class="set"><div class="t"><label for="s-zwift_incline">Zwift hills</label><span class="beta">beta</span><div class="d">Zwift sets the incline from the route's gradient while you run (Zwift running, connected over Bluetooth). Your maximum incline applies; downhill stays flat; a program on the bridge has priority.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-zwift_incline"><span></span></label></div></div>
+   <div class="sub" data-dep="zwift_incline">
+   <div class="set"><div class="t"><label for="s-zwift_intensity">Hill strength</label><div class="d">50 % turns a 10 % climb in Zwift into 5 % on the treadmill.</div></div><div class="c"><div class="in"><input id="s-zwift_intensity" type="number" step="5" min="0" max="200" placeholder="100"><span>%</span></div></div></div>
+   </div>
    <div class="info">Bluetooth holds 3 connections: the treadmill, plus two of app, watch and heart-rate strap.</div>
  </div>
  <div class="card scard" id="ss-hr"><h2>Heart-rate strap</h2>
@@ -676,7 +683,7 @@ function render(j){S=j;renderTablet(j);const c=j.control,m=metrics(j);lim=c.limi
  $('t-kcal').innerHTML=m.kcal+'<small>kcal</small>';$('t-hr').innerHTML=(m.hr||'–')+'<small>bpm</small>';$('t-steps').textContent=m.steps;
  $('t-avg').innerHTML=(m.secs>5&&m.dist?(m.dist/m.secs*3.6).toFixed(1):'–')+'<small>km/h</small>';
  const f=j.ftms_data||{},X=[['Elevation',f.elev_m,'m'],[f.power_w!==undefined?'Power':'Power (est.)',f.power_w!==undefined?f.power_w:j.power_w,'W'],['MET',f.met,''],['kcal/h',f.kcal_h,''],
-  ['Remaining',f.remaining_s!==undefined?fmtT(f.remaining_s):undefined,''],['Training',j.ftms_status&&j.ftms_status.training,'']].filter(x=>x[1]!==undefined&&x[1]!=='');
+  ['Remaining',f.remaining_s!==undefined?fmtT(f.remaining_s):undefined,''],['Zwift gradient',j.zwift&&j.zwift.grade!=null&&j.zwift.age_s<30?j.zwift.grade.toFixed(1)+' % → '+j.zwift.incline:undefined,'%'],['Training',j.ftms_status&&j.ftms_status.training,'']].filter(x=>x[1]!==undefined&&x[1]!=='');
  $('xtiles').style.display=X.length?'':'none';
  $('xtiles').innerHTML=X.map(x=>'<div class="tile"><div class="l">'+x[0]+'</div><div class="v'+(/[a-z]{3}/i.test(x[1])?' txt':'')+'">'+String(x[1]).replace(/</g,'&lt;')+'<small>'+x[2]+'</small></div></div>').join('');
  const fs=j.fitshow_status||{},pb=$('prob');
@@ -689,7 +696,7 @@ function render(j){S=j;renderTablet(j);const c=j.control,m=metrics(j);lim=c.limi
  else if(appRun()&&Date.now()-dirty>4000){tSpeed=clampSp(m.speed);tInc=clampIn(m.inc);showTargets()}
  const msg=$('msg');if(j.app_connected&&!running())banner(msg,T(appRun()?'FitShow app workout: speed and incline changes here are sent to the treadmill too.':'The FitShow app is connected: start the workout in the app.')+' '+T('STOP here always works.'),'info');
  else if(msg.classList.contains('info'))banner(msg,'');
- if(!j._cached&&running())fetch('/api/control/heartbeat',{method:'POST'});
+ if(!j._cached&&running()){if(LV.ws&&LV.ws.readyState===1)LV.ws.send('hb');else fetch('/api/control/heartbeat',{method:'POST'})}
  const kv=[['Treadmill',j.treadmill],['FitShow relay',j.relay],['Home Assistant',j.mqtt],['Zwift over Wi-Fi',j.dircon],['IP address',j.ip],['Wi-Fi signal',j.rssi+' dBm'],
   ['Uptime',fmtT(j.uptime_s)],['Free memory',Math.round(j.heap/1024)+' kB'],['Firmware',j.version+' ('+j.build+')'],['Last control event',c.last_event],
   ['Limits',lim.max_kmh+' km/h · '+T('incline')+' '+lim.max_incline+' · '+(lim.max_run_s?lim.max_run_s/60+' min':T('no time limit'))+' · '+T('auto-stop')+' '+(lim.auto_stop===false?T('off'):lim.heartbeat_s+' s')]];
@@ -704,8 +711,19 @@ function render(j){S=j;renderTablet(j);const c=j.control,m=metrics(j);lim=c.limi
  renderMaint(j.maint);renderUpd(j.update);renderProg(j.program);
  const now=Date.now();hist.push([now,m.speed,+m.inc,m.hr]);while(hist.length&&now-hist[0][0]>3600000)hist.shift();
  if(tab==='workout')spark();if(tab==='graph')draw()}
-async function refresh(){try{const r=await fetch('/api/status',{cache:'no-store'}),j=await r.json();render(j);okAt=Date.now();
+async function refresh(){if(LV.on&&Date.now()-okAt<4000)return;try{const r=await fetch('/api/status',{cache:'no-store'}),j=await r.json();render(j);okAt=Date.now();
  refresh.n=(refresh.n||0)+1;if(refresh.n%5===1)try{localStorage.setItem('tb-status',JSON.stringify(j))}catch(e){}}catch(e){}}
+// live push (WebSocket on port 81): status every second and new log lines; polling takes over when it drops
+const LV={ws:null,on:false,fails:0};
+async function liveConnect(){if(!('WebSocket' in window)||location.protocol!=='http:')return;
+ try{const r=await fetch('/api/live/token',{cache:'no-store'});if(!r.ok)throw 0;const k=await r.json();
+  const ws=new WebSocket('ws://'+location.hostname+':'+k.port+'/?t='+k.token+'&s='+logNext);LV.ws=ws;
+  ws.onmessage=e=>{const d=e.data;if(d[0]==='S'){LV.on=true;LV.fails=0;try{const j=JSON.parse(d.slice(1));render(j);okAt=Date.now();
+     refresh.n=(refresh.n||0)+1;if(refresh.n%5===1)localStorage.setItem('tb-status',d.slice(1))}catch(x){}}
+   else if(d[0]==='L'){const nl=d.indexOf('\n'),n=+d.slice(1,nl);if(n)logNext=n;const add=d.slice(nl+1).split('\n').filter(Boolean);
+     if(add.length){logLines=logLines.concat(add).slice(-800);renderLog()}}};
+  ws.onclose=()=>{LV.on=false;LV.ws=null;LV.fails++;setTimeout(liveConnect,Math.min(60000,3000*LV.fails))}}
+ catch(e){LV.fails++;setTimeout(liveConnect,Math.min(60000,5000*LV.fails))}}
 // charts
 function plot(cv,minutes,axes){const d=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;cv.width=w*d;cv.height=h*d;
  const g=cv.getContext('2d');g.scale(d,d);const now=Date.now(),span=minutes*60000,pts=hist.filter(p=>now-p[0]<=span);
@@ -729,7 +747,7 @@ const logCls=l=>/fail|error|lost|refused|NOT /i.test(l)?'e':/CONTROL|STOP|START/
 function renderLog(){if(tab!=='log')return;const f=$('flt').value.toLowerCase(),el=$('log');
  el.innerHTML=logLines.filter(l=>!f||l.toLowerCase().includes(f)).map(l=>{const c=logCls(l),t=l.replace(/&/g,'&amp;').replace(/</g,'&lt;');
   return c?'<span class="'+c+'">'+t+'</span>':t}).join('\n');if($('follow').checked)el.scrollTop=el.scrollHeight}
-async function pollLog(){try{const r=await fetch('/api/log?since='+logNext,{cache:'no-store'});const t=await r.text();const n=+r.headers.get('X-Log-Next');
+async function pollLog(){if(LV.on)return;try{const r=await fetch('/api/log?since='+logNext,{cache:'no-store'});const t=await r.text();const n=+r.headers.get('X-Log-Next');
  if(n)logNext=n;const add=t.split('\n').filter(Boolean);if(add.length){logLines=logLines.concat(add).slice(-800);renderLog()}}catch(e){}}
 $('flt').oninput=renderLog;
 // bridge
@@ -768,7 +786,7 @@ async function restart(){if(!confirm(T('Restart the bridge? The page reconnects 
  toast(r.ok?'Restarting…':r.error)}
 $('b-restart').onclick=restart;$('b-restart2').onclick=restart;
 // settings
-const SK=['weight_kg','run_power','threshold_kmh','dircon','require_arm','auto_stop','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','footpod','maint_km','maint_days','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid','web_login','strava_client_id','strava_auto','icu_auto','runalyze_auto','sporttracks_client_id','sporttracks_auto','smashrun_client_id','smashrun_auto','webhook_url','notify_type','notify_url','notify_user'];
+const SK=['weight_kg','run_power','threshold_kmh','incline_scale','prog_manual','zwift_incline','zwift_intensity','dircon','require_arm','auto_stop','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','footpod','maint_km','maint_days','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid','web_login','strava_client_id','strava_auto','icu_auto','runalyze_auto','sporttracks_client_id','sporttracks_auto','smashrun_client_id','smashrun_auto','webhook_url','notify_type','notify_url','notify_user'];
 const PW=['mqtt_password','wifi_password','admin_password','admin_password2','strava_client_secret','icu_api_key','runalyze_token','sporttracks_client_secret','smashrun_client_secret','notify_token'];
 const gv=k=>{const e=$('s-'+k);return e.type==='checkbox'?(e.checked?'1':'0'):e.value};
 const sv=(k,v)=>{const e=$('s-'+k);if(e.type==='checkbox')e.checked=!!v;else e.value=v};
@@ -985,8 +1003,8 @@ const fmtLen=p=>[p.total_s?fmtT(p.total_s):'',p.total_m?(p.total_m>=1000?(p.tota
 const escH=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
 let PROGS=[];
 // Program profile: the plan as segments on one axis (time; distance when every step is a distance), for the charts.
-function planOf(J,sp0){const S=J.steps||[],m=S.length>0&&S.every(t=>t[1]>0),seg=[];let sp=sp0||5,inc=0,x=0;
- for(const t of S){const hr=t[6],s0=hr?null:(t[2]??sp),s1=hr?null:(t[3]??s0),i0=t[4]??inc,i1=t[5]??i0,v=Math.max(1,hr?(t[7]||sp):(s0+s1)/2);
+function planOf(J,sp0,isc=1){const S=J.steps||[],m=S.length>0&&S.every(t=>t[1]>0),seg=[];let sp=sp0||5,inc=0,x=0;
+ for(const t of S){const hr=t[6],s0=hr?null:(t[2]??sp),s1=hr?null:(t[3]??s0),i0=t[4]!=null?t[4]*isc:inc,i1=t[5]!=null?t[5]*isc:i0,v=Math.max(1,hr?(t[7]||sp):(s0+s1)/2);
   const len=m?(t[1]||t[0]*v/3.6):(t[0]||t[1]/v*3.6);seg.push({x,len,s0,s1,i0,i1,hr,hm:t[7],dur:t[0],dist:t[1]});x+=len;if(s1!=null)sp=s1;inc=i1}
  return{seg,total:x,unit:m?'m':'s',name:J.name}}
 const fmtU=(v,u)=>u==='m'?(v>=1000?(v/1000).toFixed(v>=10000?0:1)+' km':Math.round(v)+' m'):fmtT(Math.round(v));
@@ -1012,14 +1030,15 @@ function drawPlan(cv,P,pos,act,mini){if(!cv||!P)return;const dpr=window.devicePi
   c.textAlign='left';c.fillText('0',L,h-3);c.textAlign='right';c.fillText(fmtU(tot,P.unit),L+W,h-3);
   if(pos!=null&&pos>tot*.08&&pos<tot*.9){c.textAlign='center';c.fillStyle='#e7ebf0';c.fillText(fmtU(pos,P.unit),X(pos),h-3)}c.textAlign='left'}}
 let PLAN=null,PACT=[],PPOS=null;
-async function planLoad(P){const k=P.id+'|'+P.name+'|'+P.steps;if(planLoad.k===k)return;planLoad.k=k;PLAN=null;PACT=[];
- try{const r=await fetch('/api/program/steps',{cache:'no-store'});if(r.ok)PLAN=planOf(await r.json(),P.target_kmh)}catch(e){}}
+async function planLoad(P){const k=P.id+'|'+P.name+'|'+P.steps+'|'+P.incline_scale;if(planLoad.k===k)return;planLoad.k=k;PLAN=null;PACT=[];
+ try{const r=await fetch('/api/program/steps',{cache:'no-store'});if(r.ok)PLAN=planOf(await r.json(),P.target_kmh,(P.incline_scale??100)/100)}catch(e){}}
 function renderProg(P){const b=$('prg'),on=!!(P&&P.active);$('pchart').style.display=on?'':'none';$('spark').style.display=on?'none':'';$('tm-prg').classList.toggle('on',on);
  if(!on){b.style.display='none';planLoad.k='';$('pline').classList.remove('on');
   if(P&&P.last!==renderProg.last){if(renderProg.last!==undefined&&P.last)toast(T('Program')+': '+P.last);renderProg.last=P.last}return}
  renderProg.last=P.last;b.style.display='';$('prg-name').textContent=P.name;$('prg-step').textContent=T('step {a} of {b}',{a:P.step,b:P.steps});
  const now=(P.hr_target?'♥ '+P.hr_target+' · ':'')+P.target_kmh.toFixed(1)+' km/h · '+P.target_incline+' %'+
-  (P.left_s?' · '+T('{t} left',{t:fmtT(P.left_s)}):P.left_m?' · '+T('{t} left',{t:P.left_m+' m'}):'');$('prg-now').textContent=now;
+  (P.left_s?' · '+T('{t} left',{t:fmtT(P.left_s)}):P.left_m?' · '+T('{t} left',{t:P.left_m+' m'}):'');
+ $('prg-now').textContent=now+(P.hold?' · '+T({speed:'your speed holds',incline:'your incline holds',both:'your speed and incline hold'}[P.hold]):'');
  planLoad(P);let nx=[];
  if(PLAN&&PLAN.seg[P.step-1]){const g=PLAN.seg[P.step-1],f=g.dur?P.left_s/g.dur:g.dist?P.left_m/g.dist:0;PPOS=g.x+g.len*(1-Math.min(1,Math.max(0,f)));
   const sp=S?metrics(S).speed:null;if(sp!=null&&(!PACT.length||PPOS>PACT[PACT.length-1][0])){PACT.push([PPOS,sp]);if(PACT.length>3000)PACT=PACT.filter((_,i)=>i%2)}
@@ -1052,13 +1071,18 @@ async function loadProgs(){try{const j=await (await fetch('/api/programs',{cache
  $('plist').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>progDel(b.dataset.del));progMinis()}catch(e){banner($('pmsg'),'Could not load the programs')}}
 async function progStart(q){const r=await api('/api/program/start?'+q);if(!r.ok)return banner($('pmsg'),r.error);banner($('pmsg'),'');show('workout');refresh()}
 async function progEdit(id){try{const r=await fetch('/api/program?id='+encodeURIComponent(id),{cache:'no-store'});if(!r.ok)throw 0;
- $('pg-text').value=await r.text();pgCheck();$('pg-id').textContent=id;progEdit.id=id;banner($('pgmsg'),'');$('pg-sum').textContent='';
+ $('pg-text').value=await r.text();pgCheck();$('pg-id').textContent=id;pgFitBtn();progEdit.id=id;banner($('pgmsg'),'');$('pg-sum').textContent='';
  $('pg-text').scrollIntoView({behavior:'smooth',block:'center'})}catch(e){banner($('pgmsg'),'Could not load the program')}}
 async function progDel(id){const p=PROGS.find(x=>x.id===id);if(!confirm(T('Delete “{n}”?',{n:p?p.name:id})))return;
- const r=await api('/api/program/delete?id='+encodeURIComponent(id));banner($('pmsg'),r.ok?'':r.error);if(progEdit.id===id){progEdit.id='';$('pg-id').textContent=''}loadProgs()}
-$('b-pnew').onclick=()=>{progEdit.id='';$('pg-id').textContent='';$('pg-text').value='name: '+T('My program')+'\n5:00 5\n10:00 7 1\n5:00 4.5 0\n';pgCheck();$('pg-sum').textContent='';banner($('pgmsg'),'');$('pg-text').focus()};
+ const r=await api('/api/program/delete?id='+encodeURIComponent(id));banner($('pmsg'),r.ok?'':r.error);if(progEdit.id===id){progEdit.id='';$('pg-id').textContent='';pgFitBtn()}loadProgs()}
+function pgFitBtn(){$('b-pfit').style.display=$('pg-id').textContent?'':'none'}
+$('b-pfit').onclick=async()=>{const id=progEdit.id;if(!id)return;try{const r=await fetch('/api/program.fit?id='+encodeURIComponent(id));
+ if(!r.ok){const j=await r.json().catch(()=>({}));return banner($('pgmsg'),j.error||T('Could not export'))}
+ const u=URL.createObjectURL(await r.blob()),a=document.createElement('a');a.href=u;a.download=id+'.fit';document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(u),5000);banner($('pgmsg'),T('Copy the file to your watch\'s GARMIN/NewFiles folder over USB; the watch adds it to its workouts. Incline is in the step names.'),'info')}catch(e){}};
+$('b-pnew').onclick=()=>{progEdit.id='';$('pg-id').textContent='';pgFitBtn();$('pg-text').value='name: '+T('My program')+'\n5:00 5\n10:00 7 1\n5:00 4.5 0\n';pgCheck();$('pg-sum').textContent='';banner($('pgmsg'),'');$('pg-text').focus()};
 $('b-psave').onclick=async()=>{const body=new URLSearchParams({text:$('pg-text').value});if(progEdit.id)body.set('id',progEdit.id);
- const r=await api('/api/program',body);if(!r.ok)return banner($('pgmsg'),r.error);const p=r.program;progEdit.id=p.id;$('pg-id').textContent=p.id;
+ const r=await api('/api/program',body);if(!r.ok)return banner($('pgmsg'),r.error);const p=r.program;progEdit.id=p.id;$('pg-id').textContent=p.id;pgFitBtn();
  banner($('pgmsg'),'Saved.','okb');$('pg-sum').textContent=T('{n} steps',{n:p.steps})+(fmtLen(p)?' · '+fmtLen(p):'');loadProgs()};
 $('b-hrgo').onclick=()=>progStart('hr='+(+$('hr-t').value)+($('hr-m').value?'&max='+(+$('hr-m').value):''));
 $('b-pskip').onclick=()=>api('/api/program/skip').then(refresh);
@@ -1077,7 +1101,7 @@ function gpxToText(xml){const d=new DOMParser().parseFromString(xml,'application
   if(out.length&&out[out.length-1][1]===g)out[out.length-1][0]+=l;else out.push([l,g])}
  return 'name: '+((nm&&nm.textContent.trim())||'GPX route').slice(0,60).replace(/\n/g,' ')+'\n# '+(tot/1000).toFixed(2)+' km, from a GPX route: only the incline changes\n'+out.map(([l,g])=>Math.round(l)+'m - '+g).join('\n')+'\n'}
 $('pg-file').onchange=async e=>{const f=e.target.files[0];if(!f)return;const t=await f.text();e.target.value='';
- try{$('pg-text').value=/\.gpx$/i.test(f.name)||/<gpx[\s>]/i.test(t.slice(0,2000))?gpxToText(t):t;pgCheck();progEdit.id='';$('pg-id').textContent='';
+ try{$('pg-text').value=/\.gpx$/i.test(f.name)||/<gpx[\s>]/i.test(t.slice(0,2000))?gpxToText(t):t;pgCheck();progEdit.id='';$('pg-id').textContent='';pgFitBtn();
   banner($('pgmsg'),'Imported: check it and press Save.','info')}catch(x){banner($('pgmsg'),String(x))}};
 function renderUpd(U){if(!U)return;
  $('upd').innerHTML=kvh([['Installed',E(U.current)],['Latest release',U.latest?E(U.latest)+(U.release_url?' · <a href="'+E(U.release_url)+'" target="_blank" rel="noopener">release notes</a>':''):'–'],
@@ -1129,6 +1153,6 @@ function renderTablet(j){if(!$('tm').classList.contains('open'))return;const m=m
 if(location.hash==='#tablet')setTimeout(tmOpen,300);
 show(location.hash==='#tablet'?'workout':(location.hash||'#workout').slice(1).replace(/[^a-z]/g,'')||'workout');
 try{const c=JSON.parse(localStorage.getItem('tb-status')||'null');if(c){c._cached=1;render(c)}}catch(e){}  // no empty page while the first answer is on its way
-refresh();pollLog();setTimeout(fillTrack,1500);setInterval(refresh,1000);setInterval(pollLog,2000);
+refresh();pollLog();setTimeout(fillTrack,1500);setInterval(refresh,1000);setInterval(pollLog,2000);liveConnect();
 setInterval(()=>{if(Date.now()-okAt>4000){pill('p-tm','off');$('state').textContent='bridge not reachable'}},1000);
 </script></body></html>

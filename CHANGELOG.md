@@ -3,6 +3,21 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [Unreleased]
+
+### New
+- **Zwift hills** (beta, off by default): Zwift sends the route's gradient and the bridge sets the treadmill's
+  incline, with a hill strength setting, never above your maximum incline; downhill stays flat; a program on the
+  bridge has priority. Settings → Apps & watches.
+- **Live push**: the dashboard gets its data over a WebSocket (port 81) instead of asking every second; it falls
+  back to polling by itself.
+- **Incline strength** for programs: scales every program's incline (e.g. 50 % for steep GPX routes); the program
+  chart shows the scaled incline.
+- **Your changes hold** (optional, off by default): a speed or incline change of your own during a program (on the
+  treadmill, the page, Home Assistant or an app) stays until the next step; the program box shows it.
+- **For Garmin**: download a program as a Garmin workout (`.fit`): repeats stay repeats, speed or heart-rate
+  targets, incline in the step names. Copy it to the watch's `GARMIN/NewFiles` folder.
+
 ## [0.18.0] - 2026-12-14
 
 ### New
