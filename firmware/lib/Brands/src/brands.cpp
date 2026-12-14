@@ -137,7 +137,7 @@ size_t frame(uint8_t cmd, const uint8_t* data, size_t n, uint8_t* out, size_t ca
   body[1] = (uint8_t)(n + 7);  // unstuffed length: F5 len 00 cmd data crc crc FA
   body[2] = 0x00;
   body[3] = cmd;
-  memcpy(body + 4, data, n);
+  if (n) memcpy(body + 4, data, n);
   uint16_t crc = crc16(body, n + 4);
   uint8_t inner[64];
   size_t in = 0;
@@ -873,7 +873,7 @@ size_t frame(const uint8_t* data, size_t n, uint8_t* out, size_t cap) {
   if (n + 3 > cap || n > 250) return 0;
   out[0] = 0x5B;
   out[1] = (uint8_t)n;
-  memcpy(out + 2, data, n);
+  if (n) memcpy(out + 2, data, n);
   out[n + 2] = 0x5D;
   return n + 3;
 }
