@@ -15,6 +15,7 @@
 #include "settings.h"
 #include "stats.h"
 #include "hr.h"
+#include "pod.h"
 #include "treadmill.h"
 #include "update.h"
 
@@ -43,7 +44,7 @@ uint32_t gConnects = 0;
 // Optional values: announced to HA only once a treadmill has actually sent them (other models may have them).
 enum Extra : uint16_t {
   X_AVG_SPEED = 1 << 0, X_ELEVATION = 1 << 1, X_KCAL_H = 1 << 2, X_MET = 1 << 3, X_REMAINING = 1 << 4,
-  X_POWER = 1 << 5, X_MACHINE = 1 << 6, X_TRAINING = 1 << 7, X_FORCE = 1 << 8, X_KCAL_MIN = 1 << 9,
+  X_POWER = 1 << 5, X_MACHINE = 1 << 6, X_TRAINING = 1 << 7, X_FORCE = 1 << 8, X_KCAL_MIN = 1 << 9, X_CADENCE = 1 << 10,
 };
 uint16_t gExtras = 0;     // seen since boot
 uint16_t gAnnounced = 0;  // announced in discovery
@@ -51,6 +52,7 @@ struct ExtraVals {
   float avgSpeed = 0, elevUp = 0, met = 0;
   int kcalH = 0, kcalMin = 0, remaining = 0, power = 0, force = 0;
   String machine, training;
+  int cadence = 0;
 } gX;
 uint8_t gLastCode = 0;
 bool gHaveCode = false;
@@ -160,6 +162,7 @@ void sendDiscovery() {
   if (gExtras & X_MET) announce("sensor", "met", "MET", sensor("met", nullptr, nullptr, "measurement", "mdi:run-fast"));
   if (gExtras & X_REMAINING) announce("sensor", "remaining_time", "Remaining time", sensor("remaining", "s", "duration", nullptr, "mdi:timer-sand-complete"));
   if (gExtras & X_POWER) announce("sensor", "power", "Power", sensor("power", "W", "power", "measurement", nullptr));
+  if (gExtras & X_CADENCE) announce("sensor", "cadence", "Cadence", sensor("cadence", "spm", nullptr, "measurement", "mdi:shoe-print"));
   if (gExtras & X_FORCE) announce("sensor", "force", "Force on belt", sensor("force", "N", nullptr, "measurement", "mdi:weight"));
   if (gExtras & X_MACHINE) announce("sensor", "machine_status", "Machine status", sensor("machine", nullptr, nullptr, nullptr, "mdi:information-outline") + diag);
   if (gExtras & X_TRAINING) announce("sensor", "training_status", "Training status", sensor("training", nullptr, nullptr, nullptr, "mdi:clipboard-pulse-outline"));
@@ -305,6 +308,7 @@ void publishState() {
     if (t.hasRemaining) { gX.remaining = t.remainingS; gExtras |= X_REMAINING; }
     if (t.hasForcePower) { gX.power = t.powerW; gX.force = t.forceN; gExtras |= X_POWER | X_FORCE; }
   }
+  { uint8_t c; gX.cadence = podCadence(c) ? c : 0; if (podConnected()) gExtras |= X_CADENCE; }  // foot sensor
   { int pw = estimatedPowerW(); if (pw >= 0) { gX.power = pw; gExtras |= X_POWER; } }  // estimate (setting)
   String mach, train;
   treadmillFtmsStatus(mach, train);
@@ -318,6 +322,7 @@ void publishState() {
   if (gExtras & X_REMAINING) j += ",\"remaining\":" + String(gX.remaining);
   if (gExtras & X_POWER) j += ",\"power\":" + String(gX.power);
   if (gExtras & X_FORCE) j += ",\"force\":" + String(gX.force);
+  if (gExtras & X_CADENCE) j += ",\"cadence\":" + String(gX.cadence);
   if (gExtras & X_MACHINE) j += ",\"machine\":\"" + esc(gX.machine) + "\"";
   if (gExtras & X_TRAINING) j += ",\"training\":\"" + esc(gX.training) + "\"";
   if (gExtras != gAnnounced) gDiscoverySent = false;  // a new value appeared: announce its sensor

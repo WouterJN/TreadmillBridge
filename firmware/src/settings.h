@@ -29,6 +29,8 @@ struct Settings {
   String wifiPass;
   bool hrEnabled;         // heart-rate strap on/off (default off)
   String hrAddr;          // heart-rate strap address ("" = off)
+  bool podEnabled;        // foot sensor (Stryd, RunPod, …) on/off (default off)
+  String podAddr;         // its address
   bool footpod;           // also act as a Bluetooth running footpod (RSC) for sports watches, default off [restart]
   bool hrToApps;          // send the strap's heart rate to apps (FitShow / FTMS / heart-rate service), default off [restart]
   int weightKg;           // body weight, for the running power estimate (default 75)
@@ -49,6 +51,8 @@ struct Settings {
   String timezone;        // POSIX TZ, default Europe/Amsterdam
   // Web / OTA
   String adminPass;       // web login "admin" + Wi-Fi firmware upload           [restart for OTA]
+  String wifiTreadmill;   // iFit Wi-Fi console address ("" = off: the treadmill is found over Bluetooth) [restart]
+  bool debug;             // debug tools on the web page (raw FitShow command, raw links, every brand frame in the log); default off
   bool webLogin;          // ask for the password on the web pages (default on); OTA always needs it
   // Strava: the user's own API app (strava.com/settings/api)
   String stravaId;        // Client ID

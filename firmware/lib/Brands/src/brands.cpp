@@ -452,6 +452,43 @@ bool parse(const uint8_t* d, size_t n, Reading& out) {
 
 }  // namespace nautilus
 
+namespace bowflex {
+
+bool isName(const char* name) { return startsWithNoCase(name, "BOWFLEX T"); }
+
+bool parse(Kind k, bool fromStatusChr, const uint8_t* d, size_t n, Reading& out) {
+  if (n != (k == T8J ? 12u : 20u)) return false;
+  bool anyChr = k == BTX116 || k == T8J;
+  if (k == T128 && !fromStatusChr) {  // incline only
+    out.incline = (int8_t)d[7];
+    return true;
+  }
+  if (!anyChr && !fromStatusChr) return false;
+  size_t sp = k == T8J ? 3 : (k == T128 || k == T6) ? 9 : 6;
+  uint32_t mph100 = le16(d + sp);
+  out.speed100 = (uint16_t)((mph100 * 160934 + 50000) / 100000);
+  if (k == T8J) out.incline = (int8_t)d[6];
+  else if (k == T216 || k == BTX116) out.incline = (int8_t)d[4];
+  else if (k == T6) out.incline = 0;
+  out.state = out.speed100 ? 3 : 0;
+  return true;
+}
+
+size_t initSequence(Write* out, size_t max) {
+  static const uint8_t m[5][7] = {{0x05, 0x01, 0xE3, 0x00, 0x17}, {0x05, 0x02, 0xE4, 0x00, 0x15},
+                                  {0x05, 0x03, 0xE1, 0x00, 0x17}, {0x07, 0x04, 0xD1, 0x00, 0x1F, 0x05, 0x00},
+                                  {0x05, 0x05, 0xDF, 0x00, 0x17}};
+  size_t n = 0;
+  for (int i = 0; i < 5 && n < max; i++, n++) {
+    out[n].len = m[i][0] == 0x07 ? 7 : 5;
+    memcpy(out[n].data, m[i], out[n].len);
+    out[n].gapMs = 300;
+  }
+  return n;
+}
+
+}  // namespace bowflex
+
 // ---------- Echelon ----------
 
 namespace {
@@ -1390,6 +1427,102 @@ bool Assembler::feed(const uint8_t* d, size_t n, Reading& r) {
 }
 
 }  // namespace octane
+
+// ---------- iFit Wi-Fi consoles ----------
+
+namespace ifit {
+
+namespace {
+// The value of "key" (as a string "1.5" or a number 1.5); a key must be followed by ':'.
+bool num(const char* j, size_t n, const char* key, float& out) {
+  size_t kl = strlen(key);
+  for (size_t i = 0; i + kl + 2 < n; i++) {
+    if (j[i] != '"' || memcmp(j + i + 1, key, kl) != 0 || j[i + 1 + kl] != '"') continue;
+    size_t p = i + kl + 2;
+    while (p < n && (j[p] == ' ' || j[p] == ':')) p++;
+    if (p < n && j[p] == '"') p++;
+    char buf[16];
+    size_t b = 0;
+    while (p < n && b < sizeof(buf) - 1 && ((j[p] >= '0' && j[p] <= '9') || j[p] == '.' || j[p] == '-' || j[p] == ','))
+      buf[b++] = j[p] == ',' && p + 1 < n && j[p + 1] >= '0' && j[p + 1] <= '9' ? '.' : j[p], p++;
+    if (b && buf[b - 1] == ',') b--;
+    buf[b] = 0;
+    if (!b) return false;
+    char* end = nullptr;
+    float v = strtof(buf, &end);
+    if (end == buf || v != v || v < -1000 || v > 100000) return false;
+    out = v;
+    return true;
+  }
+  return false;
+}
+}  // namespace
+
+bool parse(const char* j, size_t n, Values& o) {
+  Values v;
+  float x;
+  if (num(j, n, "Current KPH", x) || num(j, n, "KPH", x)) v.hasSpeed = true, v.kph = x < 0.1f ? 0 : x;
+  else if (num(j, n, "MPH", x)) v.hasSpeed = true, v.kph = x < 0.06f ? 0 : x * 1.609344f;
+  if (num(j, n, "Actual Incline", x) || num(j, n, "Incline", x)) v.hasIncline = true, v.incline = x;
+  if (num(j, n, "Kilometers", x) || num(j, n, "Chilometri", x)) v.hasKm = true, v.km = x;
+  if (num(j, n, "Chest Pulse", x) && x > 0 && x < 250) v.hasHr = true, v.hr = (uint8_t)x;
+  if (num(j, n, "Maximum KPH", x) && x > 1 && x < 30) v.hasMaxKph = true, v.maxKph = x;
+  if (num(j, n, "Maximum Incline", x) && x >= 0 && x <= 40) v.hasMaxIncline = true, v.maxIncline = x;
+  if (!(v.hasSpeed || v.hasIncline || v.hasKm || v.hasHr || v.hasMaxKph || v.hasMaxIncline)) return false;
+  o = v;
+  return true;
+}
+
+size_t setSpeed(float kph, char* out, size_t cap) {
+  int t = (int)(kph * 10 + 0.5f);
+  int r = snprintf(out, cap, "{\"type\":\"set\",\"values\":{\"KPH\":\"%d.%d\"}}", t / 10, t % 10);
+  return r > 0 && (size_t)r < cap ? (size_t)r : 0;
+}
+
+size_t setIncline(float pct, char* out, size_t cap) {
+  int h = (int)(pct * 2 + (pct < 0 ? -0.5f : 0.5f));  // half percent steps
+  int a = h < 0 ? -h : h;
+  int r = snprintf(out, cap, "{\"type\":\"set\",\"values\":{\"Incline\":\"%s%d.%d\"}}", h < 0 ? "-" : "", a / 2,
+                   a % 2 ? 5 : 0);
+  return r > 0 && (size_t)r < cap ? (size_t)r : 0;
+}
+
+}  // namespace ifit
+
+// ---------- foot sensors (RSC) ----------
+
+namespace rsc {
+
+bool parse(const uint8_t* d, size_t n, Data& out) {
+  if (n < 4) return false;
+  Data r;
+  uint8_t fl = d[0];
+  r.speed100 = (uint16_t)(((uint32_t)le16(d + 1) * 360u + 128u) / 256u);  // 1/256 m/s -> km/h x100
+  r.cadence = d[3];
+  r.running = (fl & 0x04) != 0;
+  size_t i = 4;
+  if (fl & 0x01) {
+    if (n < i + 2) return false;
+    r.hasStride = true;
+    r.strideCm = (uint16_t)le16(d + i);
+    i += 2;
+  }
+  if (fl & 0x02) {
+    if (n < i + 4) return false;
+    r.hasDistance = true;
+    r.distDm = (uint32_t)d[i] | (uint32_t)d[i + 1] << 8 | (uint32_t)d[i + 2] << 16 | (uint32_t)d[i + 3] << 24;
+  }
+  out = r;
+  return true;
+}
+
+bool parsePower(const uint8_t* d, size_t n, int16_t& watts) {
+  if (n < 4) return false;
+  watts = (int16_t)le16(d + 2);
+  return watts >= 0 && watts < 3000;
+}
+
+}  // namespace rsc
 
 const char* unsupportedBrand(const char* name) {
   static const struct {

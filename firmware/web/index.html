@@ -436,18 +436,20 @@ repeat 4          ... lines ... end</pre>
   <pre class="sv" id="reptxt" translate="no" style="display:none;margin-top:10px"></pre>
   <div class="row" id="repact" style="display:none;margin-top:10px"><button id="b-repcopy" style="flex:0 0 auto">Copy</button><a id="b-repgh" class="btnl" href="#" target="_blank" rel="noopener">Open a GitHub issue</a></div>
   <div class="banner" id="repmsg" style="margin-top:8px"></div></div>
- <div class="card"><h2>Read-only FitShow command</h2>
+ <div class="card" id="dbgcard" style="display:none"><h2>Debug</h2>
+  <p class="note" style="margin-top:0">Raw data: <a href="/api/status" target="_blank">status JSON</a> · <a href="/log" target="_blank">full log</a> · <a href="/services" target="_blank">Bluetooth services of the treadmill</a></p>
+  <label for="hex">Read-only FitShow command</label>
   <div class="row"><input type="text" id="hex" placeholder="e.g. 50 02" style="flex:2"><button id="b-send">Send</button></div>
-  <p class="note">Only 50/51/52 (info/status/data) are allowed. The reply appears in the Log tab.
-  Raw data: <a href="/api/status" target="_blank">status JSON</a> · <a href="/log" target="_blank">full log</a></p></div>
+  <p class="note">Only 50/51/52 (info/status/data) are allowed. The reply appears in the Log tab.</p></div>
 </section>
 
 <section class="page" id="p-settings">
- <nav class="snav" id="snav"><div class="sg">Treadmill</div><a href="#" data-s="ss-tm">Treadmill &amp; safety</a><a href="#" data-s="ss-wo">Workout</a><div class="sg">Connections</div><a href="#" data-s="ss-app">Apps &amp; watches</a><a href="#" data-s="ss-hr">Heart-rate strap</a><a href="#" data-s="ss-ha">Home Assistant</a><div class="sg">Uploads &amp; sharing</div><a href="#" data-s="ss-strava">Strava</a><a href="#" data-s="ss-icu" translate="no">intervals.icu</a><a href="#" data-s="ss-runalyze" translate="no">Runalyze</a><a href="#" data-s="ss-sporttracks" translate="no">SportTracks</a><a href="#" data-s="ss-smashrun" translate="no">Smashrun</a><a href="#" data-s="ss-webhook">Webhook</a><a href="#" data-s="ss-notify">Notification</a><div class="sg">System</div><a href="#" data-s="ss-wifi">Wi-Fi</a><a href="#" data-s="ss-login">Web login</a><a href="#" data-s="ss-lang">Language &amp; time</a></nav>
+ <nav class="snav" id="snav"><div class="sg">Treadmill</div><a href="#" data-s="ss-tm">Treadmill &amp; safety</a><a href="#" data-s="ss-wo">Workout</a><div class="sg">Connections</div><a href="#" data-s="ss-app">Apps &amp; watches</a><a href="#" data-s="ss-hr">Sensors</a><a href="#" data-s="ss-ha">Home Assistant</a><div class="sg">Uploads &amp; sharing</div><a href="#" data-s="ss-strava">Strava</a><a href="#" data-s="ss-icu" translate="no">intervals.icu</a><a href="#" data-s="ss-runalyze" translate="no">Runalyze</a><a href="#" data-s="ss-sporttracks" translate="no">SportTracks</a><a href="#" data-s="ss-smashrun" translate="no">Smashrun</a><a href="#" data-s="ss-webhook">Webhook</a><a href="#" data-s="ss-notify">Notification</a><div class="sg">System</div><a href="#" data-s="ss-wifi">Wi-Fi</a><a href="#" data-s="ss-login">Web login</a><a href="#" data-s="ss-lang">Language &amp; time</a><a href="#" data-s="ss-debug">Debug</a></nav>
  <div class="scol">
  <div class="card scard" id="ss-tm"><h2>Treadmill &amp; safety</h2>
    <div class="set wide"><div class="t"><label for="s-treadmill_address">Treadmill</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span><div class="d">Empty = the first treadmill the bridge finds.</div></div><div class="c"><input id="s-treadmill_address" type="text" placeholder="first one found"><button id="b-findtm" type="button" class="sm" style="min-width:9.5em">Find</button></div></div>
    <div id="tmlist" class="chips pick"></div>
+   <div class="set wide"><div class="t"><label for="s-wifi_treadmill">ProForm / NordicTrack over Wi-Fi</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span><div class="d">Older iFit consoles with Wi-Fi: the console's IP address. Reads it and sets speed and incline; start and stop stay on the console. Empty = the treadmill is found over Bluetooth.</div></div><div class="c"><input id="s-wifi_treadmill" type="text" placeholder="e.g. 192.168.1.50"></div></div>
    <div class="set"><div class="t"><label for="s-max_speed">Max speed</label><div class="d">The belt never goes faster, whoever asks.</div></div><div class="c"><div class="in"><input id="s-max_speed" type="number" step="0.1" min="1" max="18"><span>km/h</span></div></div></div>
    <div class="set"><div class="t"><label for="s-max_incline">Max incline</label></div><div class="c"><div class="in"><input id="s-max_incline" type="number" step="1" min="0" max="15"><span>%</span></div></div></div>
    <div class="set"><div class="t"><label for="s-max_run_min">Max run time</label><div class="d">The belt stops after this long. 0 = no limit.</div></div><div class="c"><div class="in"><input id="s-max_run_min" type="number" step="1" min="0" max="600"><span>min</span></div></div></div>
@@ -485,12 +487,17 @@ repeat 4          ... lines ... end</pre>
    </div>
    <div class="info">Bluetooth holds 3 connections: the treadmill, plus two of app, watch and heart-rate strap.</div>
  </div>
- <div class="card scard" id="ss-hr"><h2>Heart-rate strap</h2>
+ <div class="card scard" id="ss-hr"><h2>Sensors</h2>
    <div class="set"><div class="t"><label for="s-hr_enabled">Heart-rate strap</label><div class="d">Any strap or watch that broadcasts standard Bluetooth heart rate.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-hr_enabled"><span></span></label></div></div>
    <div class="sub" data-dep="hr_enabled">
    <div class="set wide"><div class="t"><label for="s-hr_address">Strap</label><div class="d">Turn on and save first, then search while wearing it.</div></div><div class="c"><input id="s-hr_address" type="text" placeholder="aa:bb:cc:dd:ee:ff"><button id="b-findhr" type="button" class="sm">Search</button></div></div>
    <div id="hrlist" class="chips pick"></div>
    <div class="set"><div class="t"><label for="s-hr_to_apps">Heart rate to apps</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span><div class="d">Also send it to your apps, and act as a heart-rate sensor (e.g. for Zwift).</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-hr_to_apps"><span></span></label></div></div>
+   </div>
+   <div class="set"><div class="t"><label for="s-pod_enabled">Foot sensor</label><div class="d">Stryd, Zwift RunPod, Polar Stride or another Bluetooth running sensor: adds cadence, and Stryd's measured power instead of the estimate. Uses one of the 3 Bluetooth connections.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-pod_enabled"><span></span></label></div></div>
+   <div class="sub" data-dep="pod_enabled">
+   <div class="set wide"><div class="t"><label for="s-pod_address">Sensor</label><div class="d">Turn on and save first, then search while moving it (most sensors wake up when moved).</div></div><div class="c"><input id="s-pod_address" type="text" placeholder="aa:bb:cc:dd:ee:ff"><button id="b-findpod" type="button" class="sm">Search</button></div></div>
+   <div id="podlist" class="chips pick"></div>
    </div>
  </div>
  <div class="card scard" id="ss-ha"><h2>Home Assistant <span class="rsb" title="Changes here take effect after a restart; the page offers it after saving">restart</span></h2>
@@ -585,6 +592,9 @@ repeat 4          ... lines ... end</pre>
    <div class="sub hide" id="tz-cr">
    <div class="set"><div class="t"><label for="s-timezone">POSIX rule</label><div class="d">e.g. CET-1CEST,M3.5.0,M10.5.0/3</div></div><div class="c"><input id="s-timezone" type="text" placeholder=""></div></div>
    </div>
+ </div>
+ <div class="card scard" id="ss-debug"><h2>Debug</h2>
+   <div class="set"><div class="t"><label for="s-debug">Debug tools</label><div class="d">For finding problems: a Debug card on the Bridge tab (raw FitShow command, raw data and Bluetooth services) and every raw message of brand treadmills in the log.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-debug"><span></span></label></div></div>
  </div>
  <div class="actions" id="sbar"><span class="note" id="dirty"></span><div class="banner" id="smsg"></div>
   <button id="b-restart2" style="display:none">Restart now</button><button id="b-reload">Undo</button><button class="prim" id="b-save">Save</button></div>
@@ -682,7 +692,8 @@ function render(j){S=j;renderTablet(j);const c=j.control,m=metrics(j);lim=c.limi
  $('t-time').textContent=fmtT(m.secs);$('t-pace').innerHTML=fmtPace(m.speed)+'<small>/km</small>';
  $('t-kcal').innerHTML=m.kcal+'<small>kcal</small>';$('t-hr').innerHTML=(m.hr||'–')+'<small>bpm</small>';$('t-steps').textContent=m.steps;
  $('t-avg').innerHTML=(m.secs>5&&m.dist?(m.dist/m.secs*3.6).toFixed(1):'–')+'<small>km/h</small>';
- const f=j.ftms_data||{},X=[['Elevation',f.elev_m,'m'],[f.power_w!==undefined?'Power':'Power (est.)',f.power_w!==undefined?f.power_w:j.power_w,'W'],['MET',f.met,''],['kcal/h',f.kcal_h,''],
+ $('dbgcard').style.display=j.debug?'':'none';
+ const f=j.ftms_data||{},X=[['Elevation',f.elev_m,'m'],[f.power_w!==undefined||(j.pod&&j.pod.power_w!=null)?'Power':'Power (est.)',f.power_w!==undefined?f.power_w:j.power_w,'W'],['Cadence',j.pod&&j.pod.cadence!=null?j.pod.cadence:undefined,'spm'],['MET',f.met,''],['kcal/h',f.kcal_h,''],
   ['Remaining',f.remaining_s!==undefined?fmtT(f.remaining_s):undefined,''],['Zwift gradient',j.zwift&&j.zwift.grade!=null&&j.zwift.age_s<30?j.zwift.grade.toFixed(1)+' %'+(j.zwift.incline!=null?' → '+j.zwift.incline+' %':''):undefined,''],['Training',j.ftms_status&&j.ftms_status.training,'']].filter(x=>x[1]!==undefined&&x[1]!=='');
  $('xtiles').style.display=X.length?'':'none';
  $('xtiles').innerHTML=X.map(x=>'<div class="tile"><div class="l">'+x[0]+'</div><div class="v'+(/[a-z]{3}/i.test(x[1])?' txt':'')+'">'+String(x[1]).replace(/</g,'&lt;')+'<small>'+x[2]+'</small></div></div>').join('');
@@ -788,7 +799,7 @@ async function restart(){if(!confirm(T('Restart the bridge? The page reconnects 
  toast(r.ok?'Restarting…':r.error)}
 $('b-restart').onclick=restart;$('b-restart2').onclick=restart;
 // settings
-const SK=['weight_kg','run_power','threshold_kmh','incline_scale','prog_manual','zwift_incline','zwift_intensity','dircon','require_arm','auto_stop','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','footpod','maint_km','maint_days','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid','web_login','strava_client_id','strava_auto','icu_auto','runalyze_auto','sporttracks_client_id','sporttracks_auto','smashrun_client_id','smashrun_auto','webhook_url','notify_type','notify_url','notify_user'];
+const SK=['weight_kg','run_power','threshold_kmh','incline_scale','prog_manual','zwift_incline','zwift_intensity','dircon','require_arm','auto_stop','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','pod_enabled','pod_address','footpod','maint_km','maint_days','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid','web_login','debug','wifi_treadmill','strava_client_id','strava_auto','icu_auto','runalyze_auto','sporttracks_client_id','sporttracks_auto','smashrun_client_id','smashrun_auto','webhook_url','notify_type','notify_url','notify_user'];
 const PW=['mqtt_password','wifi_password','admin_password','admin_password2','strava_client_secret','icu_api_key','runalyze_token','sporttracks_client_secret','smashrun_client_secret','notify_token'];
 const gv=k=>{const e=$('s-'+k);return e.type==='checkbox'?(e.checked?'1':'0'):e.value};
 const sv=(k,v)=>{const e=$('s-'+k);if(e.type==='checkbox')e.checked=!!v;else e.value=v};
@@ -911,6 +922,12 @@ $('b-findhr').onclick=async()=>{const L=$('hrlist'),B=$('b-findhr');if(B.disable
  L.innerHTML=l.length?'':'<span class="note">No strap found. Is the strap on "on" and saved, and is it worn / broadcasting?</span>';
  l.forEach(t=>{const b=document.createElement('button');b.type='button';b.textContent=(t.name||'?')+' · '+t.address+' · '+t.rssi+' dBm';
   b.onclick=()=>{$('s-hr_address').value=t.address};L.appendChild(b)})}catch(e){L.innerHTML=''}};
+$('b-findpod').onclick=async()=>{const L=$('podlist'),B=$('b-findpod');if(B.disabled)return;busyBtn(B,true,T('Searching…'));setTimeout(()=>busyBtn(B,false,T('Search')),10600);L.innerHTML='<span class="note">'+T('Searching…')+'</span>';
+ try{await fetch('/api/pod/devices?scan=1',{cache:'no-store'});await new Promise(r=>setTimeout(r,10500));
+ const l=await (await fetch('/api/pod/devices',{cache:'no-store'})).json();
+ L.innerHTML=l.length?'':'<span class="note">No foot sensor found. Is "Foot sensor" on and saved, and was the sensor moved?</span>';
+ l.forEach(t=>{const b=document.createElement('button');b.type='button';b.textContent=(t.name||'?')+' · '+t.address+' · '+t.rssi+' dBm';
+  b.onclick=()=>{$('s-pod_address').value=t.address};L.appendChild(b)})}catch(e){L.innerHTML=''}};
 // Find: searches for 12 s and shows treadmills as they turn up (spinner + countdown on the button)
 function busyBtn(b,on,txt){b.disabled=on;b.classList.toggle('busy',on);b.textContent=txt}
 $('b-findtm').onclick=async()=>{const B=$('b-findtm'),L=$('tmlist');if(B.disabled)return;let n=0;

@@ -154,6 +154,22 @@ bool isName(const char* name);  // "NAUTILUS T…", "SCHWINN T…", "SCHWINN 570
 bool parse(const uint8_t* d, size_t n, Reading& out);
 }  // namespace nautilus
 
+// Bowflex T-series (same module family as Nautilus, other layouts): the service found tells the model. Status 20 bytes
+// (T8J: 12): speed mph x100 LE, incline in whole steps. Start/stop commands, no speed command. Write 1717B3C0.
+namespace bowflex {
+enum Kind : uint8_t { T216, T128, T6, BTX116, T8J };
+constexpr const char* kServices[] = {"edff9e80-cad7-11e5-ab63-0002a5d5c51b", "b1216c2e-464e-4c46-b2b4-0b5c8eb23dae",
+                                     "15b7bf49-1693-481e-b877-69d33ce6bafa", "b5c78780-cad7-11e5-b9f8-0002a5d5c51b",
+                                     "ebbe6870-d00a-4bf4-bb79-63b35bf4c6b5"};
+constexpr const char* kStatusChr = "a46a4a80-9803-11e3-8f3c-0002a5d5c51b";  // T216/T128/T6: speed only here
+bool isName(const char* name);  // "BOWFLEX T…"
+// fromStatusChr: the notification came from kStatusChr. T128: incline comes on the others.
+bool parse(Kind k, bool fromStatusChr, const uint8_t* d, size_t n, Reading& out);
+size_t initSequence(Write* out, size_t max);
+constexpr uint8_t kStart[] = {0x07, 0x06, 0xCF, 0x00, 0x1F, 0x05, 0x00};
+constexpr uint8_t kStop[] = {0x0A, 0x08, 0x7A, 0x00, 0x19, 0x28, 0x01, 0x32, 0x00, 0x00};
+}  // namespace bowflex
+
 // Ypoo: FTMS, but its control point only listens after an unlock written to this characteristic of the FTMS service.
 namespace ypoo {
 constexpr const char* kUnlockChr = "d18d2c10-c44c-11e8-a355-529269fb1459";
@@ -463,6 +479,37 @@ class Assembler {
 };
 bool parseFrame(const uint8_t* f, size_t n, Reading& r);
 }  // namespace octane
+
+// iFit Wi-Fi consoles (older ProForm / NordicTrack): a WebSocket at ws://<console>/control with JSON text messages
+//   {"values":{"KPH":"8.0","Incline":"2.5","Kilometers":"1.23","Chest Pulse":"120",...}}, values as strings (or
+//   numbers); "Current KPH" / "Actual Incline" where the console has both. Speed and incline are set with
+//   {"type":"set","values":{"KPH":"8.0"}} / {"Incline":"2.5"} (incline in 0.5 steps). No start/stop command.
+namespace ifit {
+struct Values {
+  bool hasSpeed = false, hasIncline = false, hasKm = false, hasHr = false, hasMaxKph = false, hasMaxIncline = false;
+  float kph = 0, incline = 0, km = 0, maxKph = 0, maxIncline = 0;
+  uint8_t hr = 0;
+};
+bool parse(const char* json, size_t n, Values& out);  // false: no known value in it
+size_t setSpeed(float kph, char* out, size_t cap);     // the JSON text to send
+size_t setIncline(float pct, char* out, size_t cap);   // rounded to 0.5
+}  // namespace ifit
+
+// Foot sensors (Stryd, Zwift RunPod, Polar Stride, …): the standard Running Speed and Cadence service (0x1814),
+//   measurement 2A53: flags (bit 0 stride length, bit 1 total distance, bit 2 running), speed (1/256 m/s),
+//   cadence (/min), [stride (cm)], [total distance (1/10 m), 4 bytes]. Stryd adds Cycling Power (0x1818): 2A63
+//   flags (2 bytes), power (W, signed 16-bit).
+namespace rsc {
+struct Data {
+  uint16_t speed100 = 0;  // km/h x 100
+  uint8_t cadence = 0;
+  bool hasStride = false, hasDistance = false, running = false;
+  uint16_t strideCm = 0;
+  uint32_t distDm = 0;    // total distance, 1/10 m
+};
+bool parse(const uint8_t* d, size_t n, Data& out);
+bool parsePower(const uint8_t* d, size_t n, int16_t& watts);
+}  // namespace rsc
 
 // Brands with their own protocol that the bridge recognises but does not read (yet). nullptr if none.
 const char* unsupportedBrand(const char* name);

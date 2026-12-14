@@ -14,6 +14,8 @@
 #include "log.h"
 #include "config.h"
 #include "hr.h"
+#include "pod.h"
+#include "wifitm.h"
 #include "relay.h"
 #include "settings.h"
 #include "walkingpad.h"
@@ -80,7 +82,10 @@ const NimBLEUUID kFtms((uint16_t)0x1826);
 const NimBLEUUID kWalkingPad((uint16_t)walkingpad::kService);
 
 // Where a notification came from.
-enum Source : uint8_t { SRC_FITSHOW, SRC_FTMS_DATA, SRC_FTMS_MACHINE, SRC_FTMS_TRAINING, SRC_FTMS_CONTROL, SRC_WALKINGPAD, SRC_BRAND };
+enum Source : uint8_t {
+  SRC_FITSHOW, SRC_FTMS_DATA, SRC_FTMS_MACHINE, SRC_FTMS_TRAINING, SRC_FTMS_CONTROL, SRC_WALKINGPAD, SRC_BRAND,
+  SRC_BRAND_MAIN  // a brand's main status characteristic (Bowflex)
+};
 
 struct Packet {
   uint8_t src;
@@ -143,12 +148,15 @@ bool gWpLogged = false;
 // FitShow control from control.cpp (with all its limits, STOP always) is translated into their commands (brControl).
 enum Brand : uint8_t {
   BR_NONE, BR_PITPAT, BR_SPERAX, BR_DOMYOS, BR_SPIRIT, BR_NAUTILUS, BR_ECHELON, BR_ESLINKER,
-  BR_MERACH, BR_RZ, BR_GFIT, BR_HNK, BR_SOLE, BR_KS1234, BR_TRUE, BR_LIFESPAN, BR_FOCUS, BR_PAFERS, BR_KICKRUN, BR_OCTANE
+  BR_MERACH, BR_RZ, BR_GFIT, BR_HNK, BR_SOLE, BR_KS1234, BR_TRUE, BR_LIFESPAN, BR_FOCUS, BR_PAFERS, BR_KICKRUN, BR_OCTANE,
+  BR_FOOTPOD, BR_BOWFLEX, BR_IFIT
 };
 const char* const kBrandNames[] = {"", "PitPat", "Sperax", "Domyos", "Spirit", "Nautilus", "Echelon", "Eslinker",
                                    "Merach", "RZ_TreadMil", "GFit", "LJJ (HNK)", "Sole", "KingSmith",
-                                   "True", "LifeSpan", "Focus", "Pafers", "KICKR RUN", "Octane"};
+                                   "True", "LifeSpan", "Focus", "Pafers", "KICKR RUN", "Octane", "Foot sensor", "Bowflex", "iFit Wi-Fi"};
+bool gWifiMode = false;  // the treadmill is an iFit Wi-Fi console (setting wifi_treadmill)
 brands::octane::Assembler gOctAsm;
+brands::bowflex::Kind gBfKind = brands::bowflex::T216;
 bool gKrFirst = true;      // KICKR RUN: the first speed command has its own flag
 bool gKrRemote = false;    // ... and remote control is switched on once
 bool gKrFtmsCtl = false;   // ... its FTMS control point (incline) taken once
@@ -193,6 +201,7 @@ int gBrIncline = 0;  // Domyos sends no time: counted here while the belt moves
 Brand brandForName(const std::string& n) {
   brands::spirit::Model m;
   if (brands::spirit::isName(n.c_str(), m)) return BR_SPIRIT;
+  if (brands::bowflex::isName(n.c_str())) return BR_BOWFLEX;
   if (brands::nautilus::isName(n.c_str())) return BR_NAUTILUS;
   if (brands::pitpat::isName(n.c_str())) return BR_PITPAT;
   if (brands::sperax::isName(n.c_str()) || brands::sperax::isP3Name(n.c_str())) return BR_SPERAX;
@@ -276,7 +285,9 @@ class ScanCallbacks : public NimBLEScanCallbacks {
 
   void onResult(const NimBLEAdvertisedDevice* dev) override {
     hrNoteAdvert(dev);  // heart-rate straps (also while connected to the treadmill)
+    podNoteAdvert(dev);  // foot sensors
     noteNearby(dev);
+    if (gWifiMode) return;  // the treadmill is reached over Wi-Fi
     if (gFound || gInsp == INSP_WAITING || gInsp == INSP_LISTENING) return;
     std::string addr = dev->getAddress().toString();
     std::string name = dev->haveName() ? dev->getName() : "";
@@ -289,6 +300,9 @@ class ScanCallbacks : public NimBLEScanCallbacks {
       if (dev->isAdvertisingService(NimBLEUUID((uint16_t)brands::ks1234::kService))) br = BR_KS1234;
       else if (dev->isAdvertisingService(NimBLEUUID((uint16_t)0xffb0))) br = BR_HNK;
       else if (dev->isAdvertisingService(NimBLEUUID(brands::merach::kService))) br = BR_MERACH;
+      else if (!ftms && !fitshowSvc && !wp && dev->isAdvertisingService(NimBLEUUID((uint16_t)0x1814)) &&
+               !cfg.podAddr.equalsIgnoreCase(addr.c_str()))
+        br = BR_FOOTPOD;  // a foot sensor as the treadmill (one without Bluetooth): only when picked
     }
     const char* brandName = br != BR_NONE ? kBrandNames[br] : brands::unsupportedBrand(name.c_str());
 
@@ -324,7 +338,7 @@ class ScanCallbacks : public NimBLEScanCallbacks {
     bool match;
     match = cfg.treadmillAddr.length() > 0 ? (addr == std::string(cfg.treadmillAddr.c_str()))
                                            : (name.rfind(TREADMILL_NAME_PREFIX, 0) == 0 || fitshowSvc || ftms || wp ||
-                                              (br != BR_NONE && br != BR_PAFERS));  // Pafers: bikes share the name
+                                              (br != BR_NONE && br != BR_PAFERS && br != BR_FOOTPOD));  // Pafers: bikes share the name
     if (match) {
       // Log the complete advertisement: needed to impersonate the treadmill for the FitShow app (stage 2).
       std::vector<uint8_t> payload = dev->getPayload();
@@ -383,6 +397,7 @@ void onFtmsCp(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { queuePa
 void onIgnore(NimBLERemoteCharacteristic*, uint8_t*, size_t, bool) {}  // indications that must be enabled only
 void onWalkingPad(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { queuePacket(SRC_WALKINGPAD, d, n); }
 void onBrand(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { queuePacket(SRC_BRAND, d, n); }
+void onBrandMain(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { queuePacket(SRC_BRAND_MAIN, d, n); }
 
 void dumpServices() {
   gServices = "";
@@ -743,6 +758,30 @@ void setupBrand(Brand byName) {
       return;
     }
   }
+  if (byName == BR_BOWFLEX) {  // the service found tells the model
+    const char* notes[] = {"6be8f580-9803-11e3-ab03-0002a5d5c51b", "35ddd0a0-9803-11e3-9a8b-0002a5d5c51b",
+                           "b8066ec0-9803-11e3-8346-0002a5d5c51b", "d57cda20-9803-11e3-8426-0002a5d5c51b"};
+    for (int k = 0; k < 5; k++) {
+      NimBLERemoteService* svc = gClient->getService(NimBLEUUID(brands::bowflex::kServices[k]));
+      if (!svc) continue;
+      NimBLERemoteCharacteristic* w = svc->getCharacteristic(NimBLEUUID("1717b3c0-9803-11e3-90e1-0002a5d5c51b"));
+      int subs = subscribe(svc->getCharacteristic(NimBLEUUID(brands::bowflex::kStatusChr)), onBrandMain) ? 1 : 0;
+      for (const char* nid : notes) subs += subscribe(svc->getCharacteristic(NimBLEUUID(nid)), onBrand) ? 1 : 0;
+      if (!w || !subs) continue;
+      gBrand = BR_BOWFLEX;
+      gBfKind = (brands::bowflex::Kind)k;
+      if (gBfKind == brands::bowflex::T216 && strncasecmp(gTargetName.c_str(), "BOWFLEX T128", 12) == 0) gBfKind = brands::bowflex::T128;
+      gBrWrite = w;
+      gBrWithResponse = true;
+      brands::Write iw[5];
+      size_t m = brands::bowflex::initSequence(iw, 5);
+      for (size_t i = 0; i < m; i++) brQueue(iw[i].data, iw[i].len, iw[i].gapMs);
+      const char* kinds[] = {"T216", "T128", "T6", "BTX116", "T8J"};
+      logf("Bowflex (%s layout): start and stop from the bridge; speed and incline on the console", kinds[gBfKind]);
+      return;
+    }
+    byName = BR_NAUTILUS;  // an older module: as Nautilus
+  }
   if (byName == BR_NAUTILUS) {
     // Several module versions: the status comes on one of these characteristics, depending on the model.
     const char* svcs[] = {"89e14b5e-a841-48ad-b580-935f4545fffc", "f12f71ab-c228-45f2-98a2-6654f9adbe78",
@@ -835,6 +874,13 @@ void connect() {
     setupBrand(BR_MERACH);  // its FTMS control point does not drive the belt
   else if (gHasFtms && !gWriteChr && !gWpWrite && brands::kickrun::isName(gTargetName.c_str()))
     setupBrand(BR_KICKRUN);  // the speed goes to Wahoo's own characteristic
+  if (!gWriteChr && !gHasFtms && !gWpWrite && !gBrWrite && gBrand == BR_NONE) {  // a foot sensor picked as the treadmill
+    NimBLERemoteService* rs = gClient->getService(NimBLEUUID((uint16_t)0x1814));
+    if (rs && subscribe(rs->getCharacteristic(NimBLEUUID((uint16_t)0x2a53)), onBrand)) {
+      gBrand = BR_FOOTPOD;
+      logf("Foot sensor as the treadmill: speed, distance and time from the sensor; the belt is run from its console");
+    }
+  }
   if (!gWriteChr && !gHasFtms && !gWpWrite && !gBrWrite && gBrand == BR_NONE) {
     const char* other = brands::unsupportedBrand(gTargetName.c_str());
     if (other) logf("%s treadmill: its own protocol is not supported yet. A treadmill report (Bridge tab) helps to add it.", other);
@@ -1065,7 +1111,9 @@ void brReading(const brands::Reading& r) {
   brands::Reading x = r;
   // Counted values start again with each run (after the last run's values stayed visible while stopped).
   bool counted = gBrand == BR_NAUTILUS || gBrand == BR_ECHELON || gBrand == BR_ESLINKER || gBrand == BR_TRUE ||
-                 gBrand == BR_FOCUS || gBrand == BR_PAFERS || gBrand == BR_OCTANE;  // no time/distance sent
+                 gBrand == BR_FOCUS || gBrand == BR_PAFERS || gBrand == BR_OCTANE ||
+                 gBrand == BR_FOOTPOD || gBrand == BR_BOWFLEX ||
+                 gBrand == BR_IFIT;  // no time/distance sent
   if (counted && x.state == 3 && gBrLast.state != 3) gBrMs = 0, gBrDistM = 0;
   if (gBrand == BR_SPIRIT && x.state == 3 && gBrLast.state != 3 && x.seconds < 5) gBrDistM = 0;
   if (gBrand == BR_SPIRIT || counted) {  // no distance in their status: from the speed
@@ -1115,7 +1163,7 @@ void brReading(const brands::Reading& r) {
 }
 
 void brHandle(const Packet& p) {
-  if (!gBrLogged || gFramesRx < 3) logf("%s raw %s", kBrandNames[gBrand], hex(p.data, p.len).c_str());
+  if (!gBrLogged || gFramesRx < 3 || cfg.debug) logf("%s raw %s", kBrandNames[gBrand], hex(p.data, p.len).c_str());
   brands::Reading r;
   switch (gBrand) {
     case BR_PITPAT:
@@ -1155,6 +1203,17 @@ void brHandle(const Packet& p) {
     case BR_OCTANE:
       if (gOctAsm.feed(p.data, p.len, gBrCur)) brReading(gBrCur);
       break;
+    case BR_BOWFLEX:
+      if (brands::bowflex::parse(gBfKind, p.src == SRC_BRAND_MAIN, p.data, p.len, gBrCur)) brReading(gBrCur);
+      break;
+    case BR_FOOTPOD: {
+      brands::rsc::Data d;
+      if (!brands::rsc::parse(p.data, p.len, d)) break;
+      gBrCur.speed100 = d.speed100 < 50 ? 0 : d.speed100;  // below 0.5 km/h: standing still
+      gBrCur.state = gBrCur.speed100 ? 3 : 0;
+      brReading(gBrCur);
+      break;
+    }
     case BR_PAFERS:
       if (brands::pafers::parse(p.data, p.len, gBrCur)) brReading(gBrCur);
       break;
@@ -1374,6 +1433,9 @@ bool brControl(const uint8_t* p, size_t len) {
           gSpStep = 2;  // then stepped to the wanted speed once it runs
           break;
         }
+        case BR_BOWFLEX:
+          brQueue(brands::bowflex::kStart, sizeof(brands::bowflex::kStart), 300);
+          break;
         case BR_KS1234:
           gKsStartTries = 1;
           gKsSpeedTries = 0;
@@ -1529,6 +1591,9 @@ bool brControl(const uint8_t* p, size_t len) {
               return false;
             }
             brQueue(brands::eslinker::kStop, sizeof(brands::eslinker::kStop), 500);
+            break;
+          case BR_BOWFLEX:
+            brQueue(brands::bowflex::kStop, sizeof(brands::bowflex::kStop), 500);
             break;
           default:
             return false;
@@ -1703,7 +1768,7 @@ void drainRx() {
       wpHandle(p);
       continue;
     }
-    if (p.src == SRC_BRAND) {
+    if (p.src == SRC_BRAND || p.src == SRC_BRAND_MAIN) {
       brHandle(p);
       continue;
     }
@@ -1808,6 +1873,83 @@ void inspectLoop() {
 
 // ---------- public API ----------
 
+// ---------- treadmill over Wi-Fi (iFit Wi-Fi console, setting wifi_treadmill) ----------
+
+bool gWifiUp = false;
+uint32_t gWifiRefresh = 0;
+
+void wifiMessage(const char* text, size_t len) {
+  brands::ifit::Values v;
+  if (!brands::ifit::parse(text, len, v)) {
+    if (cfg.debug) logf("iFit Wi-Fi RX %.*s", (int)(len > 200 ? 200 : len), text);
+    return;
+  }
+  if (v.hasSpeed) gBrCur.speed100 = (uint16_t)(v.kph * 100 + 0.5f), gBrCur.state = gBrCur.speed100 ? 3 : 0;
+  if (v.hasIncline) gBrCur.incline = (int8_t)(v.incline + (v.incline < 0 ? -0.5f : 0.5f));
+  if (v.hasHr) gBrCur.hr = v.hr;
+  if (v.hasMaxKph) gBrCur.maxSpeed100 = (uint16_t)(v.maxKph * 100);
+  if (v.hasMaxIncline) gBrCur.maxIncline = (uint8_t)v.maxIncline;
+  brReading(gBrCur);
+  gWifiRefresh = millis();
+}
+
+void wifiModeLoop(uint32_t now) {
+  wifiTmLoop();
+  bool up = wifiTmConnected();
+  if (up != gWifiUp) {
+    gWifiUp = up;
+    if (up) {
+      gBrand = BR_IFIT;
+      gBrCur = brands::Reading();
+      gBrLast = brands::Reading();
+      gBrLogged = false;
+      gBrMs = 0;
+      gBrSecsAt = 0;
+      gRangeMaxSpeed = 0;
+      gRangeMaxIncline = -1;
+      gTargetName = "iFit Wi-Fi console";
+      gConnectedAt = now;
+      gFramesRx = 0;
+      const uint8_t own[] = {0x02, 0x01, 0x06, 0x03, 0x03, 0x26, 0x18, 0x06, 0x16, 0x26, 0x18, 0x01, 0x01, 0x00};
+      relaySetTreadmillAdvertisement(own, sizeof(own));  // plain FTMS for apps
+      setState(State::Connected);
+      relayTreadmillReady(true);
+      logf("iFit Wi-Fi: speed and incline from the bridge; start and stop on the console");
+    } else {
+      gBrand = BR_NONE;
+      setState(State::Backoff);
+      relayTreadmillReady(false);
+    }
+  }
+  if (up && now - gWifiRefresh > 1000) {  // the console only sends changes: keep the status fresh
+    gWifiRefresh = now;
+    brReading(gBrCur);
+  }
+}
+
+bool wifiControl(const uint8_t* p, size_t len) {
+  if (len < 2 || p[0] != CMD_CONTROL) return false;
+  char t[96];
+  switch (p[1]) {
+    case 0x00:
+      return true;
+    case 0x02: {
+      if (len < 3) return false;
+      if (gBrCur.state != 3) return true;  // the console starts the belt
+      size_t n = brands::ifit::setSpeed(p[2] / 10.0f, t, sizeof(t));
+      bool ok = n && wifiTmSendText(t, n);
+      if (len >= 4 && (int8_t)p[3] != gBrCur.incline) {
+        n = brands::ifit::setIncline((float)(int8_t)p[3], t, sizeof(t));
+        ok = n && wifiTmSendText(t, n) && ok;
+      }
+      return ok;
+    }
+    default:  // start, stop and pause: on the console
+      logf("iFit Wi-Fi: start, stop and pause are done on the console");
+      return false;
+  }
+}
+
 void treadmillSetup() {
   gRxQueue = xQueueCreate(32, sizeof(Packet));
   NimBLEDevice::init(cfg.bridgeName.c_str());  // GAP device name the FitShow app sees for the relay
@@ -1819,6 +1961,13 @@ void treadmillSetup() {
   gClient = NimBLEDevice::createClient();
   gClient->setClientCallbacks(&gClientCallbacks, false);
   gClient->setConnectTimeout(10000);
+  if (cfg.wifiTreadmill.length()) {
+    gWifiMode = true;
+    wifiTmBegin(cfg.wifiTreadmill, wifiMessage);
+    logf("Treadmill over Wi-Fi: %s (Bluetooth only for apps and sensors)", cfg.wifiTreadmill.c_str());
+    setState(State::Backoff);
+    return;
+  }
   logf("BLE ready, scanning for '%s*' or a FitShow/FTMS service", TREADMILL_NAME_PREFIX);
   setState(State::Scanning);
 }
@@ -1827,6 +1976,10 @@ void treadmillLoop() {
   uint32_t now = millis();
   inspectLoop();
   if (gInsp == INSP_LISTENING) return;  // the radio is busy with the inspected device
+  if (gWifiMode) {
+    wifiModeLoop(now);
+    return;
+  }
 
   if (gDisconnected) {
     gDisconnected = false;
@@ -1912,6 +2065,7 @@ bool treadmillSendPayload(const uint8_t* payload, size_t len, String& error) {
 }
 
 String treadmillStateText() {
+  if (gWifiMode) return "iFit Wi-Fi console: " + wifiTmStateText();
   switch (gState) {
     case State::Scanning: return "scanning";
     case State::Connecting: return "connecting";
@@ -1943,7 +2097,10 @@ bool treadmillLastFtms(ftms::TreadmillData& out, uint32_t& ageMs) {
 
 // ---------- control (used only by control.cpp, which enforces the safety limits) ----------
 
-bool treadmillConnected() { return gState == State::Connected && gClient && gClient->isConnected(); }
+bool treadmillConnected() {
+  if (gWifiMode) return gWifiUp;
+  return gState == State::Connected && gClient && gClient->isConnected();
+}
 // A WalkingPad or another own-protocol treadmill counts as FitShow here: its status and control are translated
 // (see wpControl, brControl).
 bool treadmillHasFitshow() { return treadmillConnected() && (gWriteChr || gWpWrite || gBrWrite || gBrand != BR_NONE); }
@@ -1954,6 +2111,7 @@ bool treadmillHasFtms() { return treadmillConnected() && gHasFtms; }
 
 bool treadmillFitshowControl(const uint8_t* payload, size_t len) {
   if (!treadmillHasFitshow()) return false;
+  if (gWifiMode) return wifiControl(payload, len);
   if (!gWriteChr) return gBrWrite ? brControl(payload, len) : wpControl(payload, len);
   return sendFrame(payload, len);
 }

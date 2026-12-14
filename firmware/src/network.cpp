@@ -23,6 +23,7 @@
 #include "stats.h"
 #include "strava.h"
 #include "hr.h"
+#include "pod.h"
 #include "treadmill.h"
 #include "update.h"
 #include "webui.h"
@@ -153,6 +154,7 @@ static String statusJson() {
   j += ",\"program\":" + programJson();
   j += ",\"dircon\":\"" + jsonEsc(dirconStateText()) + "\"";
   { int pw = estimatedPowerW(); if (pw >= 0) j += ",\"power_w\":" + String(pw); }
+  if (cfg.debug) j += ",\"debug\":true";
   fitshow::Status s;
   uint32_t age;
   if (treadmillLastStatus(s, age)) {
@@ -191,6 +193,10 @@ static String statusJson() {
   {
     uint8_t b = 0;
     j += ",\"hr_strap\":{\"state\":\"" + hrStateText() + "\",\"bpm\":" + (hrBpm(b) ? String(b) : String("null")) + "}";
+    uint8_t cad;
+    int16_t pw;
+    j += ",\"pod\":{\"state\":\"" + jsonEsc(podStateText()) + "\",\"cadence\":" + (podCadence(cad) ? String(cad) : String("null")) +
+         ",\"power_w\":" + (podPower(pw) ? String(pw) : String("null")) + "}";
     j += ",\"clock\":\"" + (statsClockValid() ? statsIsoTime((uint32_t)::time(nullptr)) : String("not set")) + "\"";
   }
   j += ",\"maint\":" + statsMaintJson();
@@ -311,6 +317,10 @@ static void handleControlPage() {  // old test-control page: now part of the das
 
 static void handleSend() {
   if (!requireAuth()) return;
+  if (!cfg.debug) {
+    server.send(403, "text/plain", "turn on Settings - Debug first");
+    return;
+  }
   uint8_t payload[fitshow::kMaxPayload];
   size_t n = fitshow::parseHex(server.arg("hex").c_str(), payload, sizeof(payload));
   if (!n) {
@@ -463,6 +473,11 @@ static void startServices() {
   server.on("/api/setup", HTTP_POST, handleSetupSave);
   server.on("/api/wifi", HTTP_GET, handleWifiStatus);
   server.on("/api/wifi/scan", HTTP_GET, handleWifiScan);
+  server.on("/api/pod/devices", HTTP_GET, []() {
+    if (!requireAuth()) return;
+    if (server.hasArg("scan")) podScanNow();
+    sendJson(200, podCandidatesJson());
+  });
   server.on("/api/hr/devices", HTTP_GET, []() {
     if (!requireAuth()) return;
     if (server.hasArg("scan")) hrScanNow();

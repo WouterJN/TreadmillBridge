@@ -16,6 +16,7 @@
 #include "workout.h"
 #include "ftms.h"
 #include "hr.h"
+#include "pod.h"
 #include "rsc.h"
 #include "treadmill.h"
 
@@ -56,7 +57,9 @@ bridge::CadenceMeter gCadence;
 
 // The ESP32's Bluetooth controller holds at most 3 connections: the treadmill, a strap, apps and watches share them.
 constexpr int kMaxBleConnections = 3;
-int bleSlotsUsed() { return gAppConnections + (treadmillConnected() ? 1 : 0) + (hrConnected() ? 1 : 0); }
+int bleSlotsUsed() {
+  return gAppConnections + (treadmillConnected() ? 1 : 0) + (hrConnected() ? 1 : 0) + (podConnected() ? 1 : 0);
+}
 
 // Footpod data once a second: speed and distance from the treadmill, cadence from its step counter.
 void footpodLoop() {
@@ -87,7 +90,8 @@ size_t bleMax() { return (size_t)gAppMtu - 3; }
 // Estimated power from what the treadmill reports (speed, incline), the weight setting.
 bool powerNow(float kmh, float inclinePct, int16_t& forceN, int16_t& powerW) {
   if (!cfg.runPower) return false;
-  float p = workout::runningPowerW(kmh, inclinePct, (float)cfg.weightKg);
+  int16_t measured;
+  float p = podPower(measured) ? (float)measured : workout::runningPowerW(kmh, inclinePct, (float)cfg.weightKg);
   float v = kmh / 3.6f;
   powerW = (int16_t)(p + 0.5f);
   forceN = v > 0.1f ? (int16_t)(p / v + 0.5f) : 0;
@@ -753,6 +757,8 @@ void relayLoop() {
 bool relayAppConnected() { return gAppConnections > 0; }
 
 int estimatedPowerW() {
+  int16_t measured;
+  if (podPower(measured)) return measured;  // a foot sensor's measured power (also with the estimate off)
   if (!cfg.runPower) return -1;
   ftms::TreadmillData t;
   uint32_t age;

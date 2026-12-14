@@ -94,9 +94,17 @@ applies to treadmills that have one. Whatever your treadmill speaks, your apps s
 | **Wahoo KICKR RUN** | ✅ | ✅ | ✅ | ✅ | Every change waits for a push on the treadmill's paddle, a stop too: keep a hand on its own stop |
 | **Technogym MyRun** | ✅ | ✅ | ✅ | ✅ | Unlocked by the bridge |
 | **Ypoo** | ✅ | ✅ | ✅ | ✅ | Unlocked by the bridge |
-| **Nautilus / Schwinn / Bowflex** | ✅ | — | — | — | Their speed cannot be set over Bluetooth |
+| **Bowflex** — T-series (T216, T128, T6, T8J, BTX116) | ✅ | ✅ | — | — | Speed and incline on the console |
+| **Nautilus / Schwinn** | ✅ | — | — | — | Their speed cannot be set over Bluetooth |
 | **True / Assault / WdWay** (older True modules) | ✅ | — | — | — |  |
 | **Octane Zero Runner** — ZR7, ZR8 | ✅ | — | — | — | Speed from its pace |
+
+**Over Wi-Fi and without Bluetooth**
+
+| Treadmill | Read | Start / stop | Speed | Incline | Notes |
+|---|:-:|:-:|:-:|:-:|---|
+| **ProForm / NordicTrack** with an older iFit Wi-Fi console | ✅ | — | ✅ | ✅ | Enter the console's IP address in Settings → Treadmill & safety |
+| **Any treadmill** with a foot sensor (Stryd, Zwift RunPod, Polar Stride, …) | ✅ | — | — | — | Pick the sensor as the treadmill: speed, distance and time come from your foot |
 
 Most treadmills that work with Zwift, Kinomap or the FitShow app speak one of these. Does yours not show up? See
 [Treadmill not found?](#3-open-the-dashboard): one report is all that is needed to add it.
@@ -117,6 +125,8 @@ Most treadmills that work with Zwift, Kinomap or the FitShow app speak one of th
   firmware update entity. Nothing to configure in YAML.
 - **Heart-rate strap** (optional) — any strap or watch with standard Bluetooth heart rate. Shown everywhere, used
   by heart-rate programs and, if you like, passed on to your apps.
+- **Foot sensor** (optional) — Stryd, Zwift RunPod, Polar Stride or another Bluetooth running sensor next to the
+  treadmill: cadence in the dashboard and Home Assistant, and Stryd's measured power instead of the estimate.
 
 **Train**
 - **Programs** — the bridge runs them itself, so they keep going when the phone locks. Steps by time or distance,
@@ -311,7 +321,8 @@ Turn on **Settings → Apps & watches → Footpod for watches**, save and restar
 source to the foot pod. Then start an *indoor run* or *treadmill* activity. Watches that only support ANT+
 footpods, and the Apple Watch, cannot use it.
 
-The ESP32 holds at most 3 Bluetooth connections at once: the treadmill, plus two of app, watch and heart-rate strap.
+The ESP32 holds at most 3 Bluetooth connections at once: the treadmill, plus two of app, watch, heart-rate strap
+and foot sensor.
 
 ### 7. Programs
 
@@ -392,14 +403,16 @@ or upload the `-ota.bin` for your chip from the release (or your own `.pio/build
 All settings live in the browser and are stored on the ESP32. Settings marked ↻ take effect after a restart; the
 page offers the restart after saving.
 
-- **Treadmill** — *Treadmill & safety*: which treadmill, maximum speed, incline and run time, auto-stop, arming.
+- **Treadmill** — *Treadmill & safety*: which treadmill (or a ProForm / NordicTrack Wi-Fi console), maximum speed, incline and run time, auto-stop, arming.
   *Workout*: start speed, speed and incline presets, maintenance interval, programs (threshold speed for Zwift
   workouts, incline strength, your changes hold) and running power (body weight).
 - **Connections** — *Apps & watches*: app relay, name in apps, FTMS for apps, footpod, Zwift over Wi-Fi, Zwift hills (beta) and hill strength.
-  *Heart-rate strap*: on/off, strap picker, heart rate to apps. *Home Assistant*: MQTT broker and login.
+  *Sensors*: heart-rate strap (picker, heart rate to apps) and foot sensor (picker). *Home Assistant*: MQTT broker and login.
 - **Uploads & sharing** — Strava, intervals.icu, Runalyze, SportTracks, Smashrun, webhook and notification, each
   with its status.
-- **System** — Wi-Fi, web login and password, language and time zone.
+- **System** — Wi-Fi, web login and password, language and time zone, and *Debug*: debug tools for finding problems
+  (a Debug card on the Bridge tab with raw data and a read-only FitShow command, and every raw treadmill message in
+  the log).
 
 Update check, release channel, treadmill report, backup and restore are on the **Bridge** tab.
 

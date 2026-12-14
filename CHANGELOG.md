@@ -11,7 +11,12 @@ update when its version is higher than the installed one.
   **Sole** and other Dyaco consoles (F63, F65, F80, F85, F89, S77, TT8, ST90, Xterra, Fuel), **LifeSpan**,
   **Focus**, **Pafers**, **Wahoo KICKR RUN**, **Technogym MyRun**, **Merach MRK-T**, more **KingSmith** models
   (R2, X21, X23, K12 Pro; their firmware variant is found by itself), and **True** / **Assault** / **WdWay** and
-  **Octane Zero Runner** (reading).
+  **Octane Zero Runner** (reading), **Bowflex** T-series start and stop.
+- **ProForm / NordicTrack over Wi-Fi**: older iFit Wi-Fi consoles are read and get speed and incline from the
+  bridge (Settings → Treadmill & safety: the console's IP address).
+- **Foot sensors** (Stryd, Zwift RunPod, Polar Stride, …): cadence, and Stryd's measured power instead of the
+  estimate (Settings → Sensors). A foot sensor can also be picked as the treadmill, for treadmills without Bluetooth.
+- **Debug** setting (System, off by default): shows the debug tools; the read-only FitShow command moved there.
 - The bridge refuses commands that another website sends through your browser (with your saved login).
 - Safety logic (auto-stop, "your changes hold" detection, Zwift incline) in its own library with unit tests; fuzz
   tests, sanitizers, static analysis and test coverage run on every push.

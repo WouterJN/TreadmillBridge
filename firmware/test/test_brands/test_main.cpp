@@ -783,6 +783,64 @@ void test_more_brands1() {
   o[9] ^= 1;
   TEST_ASSERT_FALSE(octane::parseFrame(o, 10, q));
   TEST_ASSERT_TRUE(octane::isName("ZR8 1234"));
+  // iFit Wi-Fi console
+  {
+    const char* m = "{\"type\":\"stats\",\"values\":{\"Current KPH\":\"8.5\",\"KPH\":\"9.0\",\"Incline\":\"2.5\","
+                    "\"Kilometers\":\"1.25\",\"Chest Pulse\":\"131\",\"Maximum KPH\":\"19.3\"}}";
+    ifit::Values v;
+    TEST_ASSERT_TRUE(ifit::parse(m, strlen(m), v));
+    TEST_ASSERT_FLOAT_WITHIN(0.01, 8.5, v.kph);
+    TEST_ASSERT_FLOAT_WITHIN(0.01, 2.5, v.incline);
+    TEST_ASSERT_FLOAT_WITHIN(0.01, 1.25, v.km);
+    TEST_ASSERT_EQUAL(131, v.hr);
+    TEST_ASSERT_FLOAT_WITHIN(0.01, 19.3, v.maxKph);
+    const char* mph = "{\"values\":{\"MPH\":5}}";
+    TEST_ASSERT_TRUE(ifit::parse(mph, strlen(mph), v));
+    TEST_ASSERT_FLOAT_WITHIN(0.01, 8.05, v.kph);
+    TEST_ASSERT_FALSE(v.hasIncline);
+    const char* none = "{\"values\":{\"Fan\":\"1\"}}";
+    TEST_ASSERT_FALSE(ifit::parse(none, strlen(none), v));
+    char o[80];
+    ifit::setSpeed(8.04f, o, sizeof(o));
+    TEST_ASSERT_EQUAL_STRING("{\"type\":\"set\",\"values\":{\"KPH\":\"8.0\"}}", o);
+    ifit::setIncline(2.3f, o, sizeof(o));
+    TEST_ASSERT_EQUAL_STRING("{\"type\":\"set\",\"values\":{\"Incline\":\"2.5\"}}", o);
+    ifit::setIncline(-1.0f, o, sizeof(o));
+    TEST_ASSERT_EQUAL_STRING("{\"type\":\"set\",\"values\":{\"Incline\":\"-1.0\"}}", o);
+  }
+  // Bowflex: T216 20-byte status, 6.0 mph at [6..7], incline 3 at [4]
+  uint8_t bf[20] = {0};
+  bf[4] = 3;
+  bf[6] = 0x58;
+  bf[7] = 0x02;
+  brands::Reading br;
+  TEST_ASSERT_TRUE(bowflex::isName("BOWFLEX T216"));
+  TEST_ASSERT_FALSE(bowflex::parse(bowflex::T216, false, bf, 20, br));  // other characteristic
+  TEST_ASSERT_TRUE(bowflex::parse(bowflex::T216, true, bf, 20, br));
+  TEST_ASSERT_EQUAL(966, br.speed100);
+  TEST_ASSERT_EQUAL(3, br.incline);
+  TEST_ASSERT_EQUAL(3, br.state);
+  TEST_ASSERT_FALSE(bowflex::parse(bowflex::T8J, true, bf, 20, br));
+  brands::Write bw[6];
+  TEST_ASSERT_EQUAL(5, bowflex::initSequence(bw, 6));
+  TEST_ASSERT_EQUAL(7, bw[3].len);
+  // foot sensor: 3.0 m/s (10.8 km/h), cadence 172, stride 105 cm, 1234.5 m, running
+  uint8_t pd[12] = {0x07, 0x00, 0x03, 172, 105, 0, 0x39, 0x30, 0, 0};
+  rsc::Data rd;
+  TEST_ASSERT_TRUE(rsc::parse(pd, 10, rd));
+  TEST_ASSERT_EQUAL(1080, rd.speed100);
+  TEST_ASSERT_EQUAL(172, rd.cadence);
+  TEST_ASSERT_EQUAL(105, rd.strideCm);
+  TEST_ASSERT_EQUAL(12345, rd.distDm);
+  TEST_ASSERT_TRUE(rd.running);
+  TEST_ASSERT_FALSE(rsc::parse(pd, 7, rd));  // says stride + distance, too short
+  pd[0] = 0;
+  TEST_ASSERT_TRUE(rsc::parse(pd, 4, rd));
+  TEST_ASSERT_FALSE(rd.hasDistance);
+  const uint8_t pw[4] = {0x00, 0x00, 0x2C, 0x01};
+  int16_t watts = 0;
+  TEST_ASSERT_TRUE(rsc::parsePower(pw, 4, watts));
+  TEST_ASSERT_EQUAL(300, watts);
 }
 
 int main() {

@@ -21,7 +21,10 @@ int main(int argc,char** argv){long N=argc>1?atol(argv[1]):400000;
   focus::control(b[0],(uint16_t)R(),(int)(R()%60)-20,q);pafers::speed((uint16_t)R(),q);lifespan::speed((uint16_t)R(),q);}
   {static octane::Assembler oa;oa.feed(b,n,r);octane::parseFrame(b,n,r);uint8_t kr[8];size_t kl=0;kickrun::handle(b,n,kr,kl);
    uint8_t ko[8];kickrun::speed((uint16_t)R(),R()%2,ko);int kt;ks1234::isName(nm0(b,n).c_str(),kt);}
-    static sole::Info si;size_t sl=0;sole::handle(b,n,r,si,rep,sl);
+    {brands::Reading br;for(int k=0;k<5;k++){bowflex::parse((bowflex::Kind)k,true,b,n,br);bowflex::parse((bowflex::Kind)k,false,b,n,br);}}
+  {ifit::Values iv;ifit::parse((const char*)b,n,iv);}
+  {rsc::Data rd;rsc::parse(b,n,rd);int16_t pw;rsc::parsePower(b,n,pw);}
+  static sole::Info si;size_t sl=0;sole::handle(b,n,r,si,rep,sl);
   uint8_t o[200];merach::frame(b,n,o,(size_t)(R()%120));rz::command(b[0],b[1%96],b,n,o,(size_t)(R()%120));
   merach::speedIncline((uint16_t)R(),(int)(R()%200)-50,o);rz::speedIncline((uint16_t)R(),(int)(R()%200)-50,o,sizeof(o));
   fitime::hnkSpeed((uint16_t)R(),(int)(R()%200)-50,o);sperax::runFrame(b[0],(uint16_t)R(),(int)(R()%200)-50,o,sizeof(o));

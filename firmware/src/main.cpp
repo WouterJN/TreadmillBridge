@@ -8,6 +8,7 @@
 #include "control.h"
 #include "health.h"
 #include "hr.h"
+#include "pod.h"
 #include "improv_serial.h"
 #include "log.h"
 #include "mqtt.h"
@@ -54,6 +55,7 @@ void loop() {
   statsLoop();
   healthLoop();
   hrLoop();
+  podLoop();
   updateLoop();
   stravaLoop();
   programLoop();

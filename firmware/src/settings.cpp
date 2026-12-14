@@ -73,6 +73,8 @@ void settingsLoad() {
   cfg.wifiPass = prefs.getString("wpass", WIFI_PASSWORD);
   cfg.hrEnabled = prefs.getBool("hren", false);
   cfg.hrAddr = prefs.getString("hraddr", "");
+  cfg.podEnabled = prefs.getBool("poden", false);
+  cfg.podAddr = prefs.getString("podaddr", "");
   cfg.hrToApps = prefs.getBool("hrapps", false);
   cfg.footpod = prefs.getBool("footpod", false);
   cfg.maintKm = prefs.getInt("maintkm", 300);
@@ -90,6 +92,8 @@ void settingsLoad() {
   cfg.timezone = prefs.getString("tz", "CET-1CEST,M3.5.0,M10.5.0/3");
   cfg.adminPass = prefs.getString("apass", OTA_PASSWORD);
   cfg.webLogin = prefs.getBool("weblogin", true);
+  cfg.debug = prefs.getBool("debug", false);
+  cfg.wifiTreadmill = prefs.getString("wifitm", "");
   cfg.stravaId = prefs.getString("stvid", "");
   cfg.stravaSecret = prefs.getString("stvsec", "");
   cfg.stravaAuto = prefs.getBool("stvauto", true);
@@ -144,6 +148,7 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   float f;
   if (!str("bridge_name", n.bridgeName, 29, true, false)) return false;
   if (get("hr_enabled", v)) n.hrEnabled = v == "1" || v == "true" || v == "on";
+  if (get("pod_enabled", v)) n.podEnabled = v == "1" || v == "true" || v == "on";
   if (get("footpod", v)) { bool b = v == "1" || v == "true" || v == "on"; restart |= b != n.footpod; n.footpod = b; }
   if (get("run_power", v)) n.runPower = v == "1" || v == "true" || v == "on";
   if (get("zwift_incline", v)) { bool b = v == "1" || v == "true" || v == "on"; restart |= b != n.zwiftIncline; n.zwiftIncline = b; }
@@ -174,6 +179,8 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   if (!str("timezone", n.timezone, 48, false, false)) return false;
   if (!str("hr_address", n.hrAddr, 17, false, true)) return false;
   n.hrAddr.toLowerCase();
+  if (!str("pod_address", n.podAddr, 17, false, true)) return false;
+  n.podAddr.toLowerCase();
   if (get("wifi_password", v) && v.length()) {
     if (v.length() < 8 || v.length() > 63) { error = "Wi-Fi password: 8–63 characters"; return false; }
     if (v != n.wifiPass) { n.wifiPass = v; restart = true; }
@@ -183,6 +190,13 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
     if (v != n.adminPass) { n.adminPass = v; restart = true; }
   }
   if (get("web_login", v)) n.webLogin = v == "1" || v == "true" || v == "on";
+  if (get("debug", v)) n.debug = v == "1" || v == "true" || v == "on";
+  if (!str("wifi_treadmill", n.wifiTreadmill, 64, true, true)) return false;
+  for (char ch : n.wifiTreadmill)
+    if (!isalnum((unsigned char)ch) && ch != '.' && ch != ':' && ch != '-') {
+      error = "Wi-Fi treadmill: an address such as 192.168.1.50 or console.local";
+      return false;
+    }
   if (get("strava_auto", v)) n.stravaAuto = v == "1" || v == "true" || v == "on";
   if (!str("strava_client_id", n.stravaId, 12, false, true)) return false;
   for (char c : n.stravaId)
@@ -284,6 +298,8 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   prefs.putString("tz", n.timezone);
   prefs.putBool("hren", n.hrEnabled);
   prefs.putString("hraddr", n.hrAddr);
+  prefs.putBool("poden", n.podEnabled);
+  prefs.putString("podaddr", n.podAddr);
   prefs.putBool("hrapps", n.hrToApps);
   prefs.putBool("footpod", n.footpod);
   prefs.putInt("maintkm", n.maintKm);
@@ -300,6 +316,8 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   prefs.putBool("updbeta", n.updateBeta);
   prefs.putString("apass", n.adminPass);
   prefs.putBool("weblogin", n.webLogin);
+  prefs.putBool("debug", n.debug);
+  prefs.putString("wifitm", n.wifiTreadmill);
   prefs.putString("stvid", n.stravaId);
   prefs.putString("stvsec", n.stravaSecret);
   prefs.putBool("stvauto", n.stravaAuto);
@@ -376,6 +394,8 @@ String settingsJson() {
   j += ",\"timezone\":" + jsonStr(cfg.timezone);
   j += ",\"hr_enabled\":" + String(cfg.hrEnabled ? "true" : "false");
   j += ",\"hr_address\":" + jsonStr(cfg.hrAddr);
+  j += ",\"pod_enabled\":" + String(cfg.podEnabled ? "true" : "false");
+  j += ",\"pod_address\":" + jsonStr(cfg.podAddr);
   j += ",\"hr_to_apps\":" + String(cfg.hrToApps ? "true" : "false");
   j += ",\"footpod\":" + String(cfg.footpod ? "true" : "false");
   j += ",\"maint_km\":" + String(cfg.maintKm);
@@ -391,6 +411,8 @@ String settingsJson() {
   j += ",\"update_check\":" + String(cfg.updateCheck ? "true" : "false");
   j += ",\"update_beta\":" + String(cfg.updateBeta ? "true" : "false");
   j += ",\"web_login\":" + String(cfg.webLogin ? "true" : "false");
+  j += ",\"debug\":" + String(cfg.debug ? "true" : "false");
+  j += ",\"wifi_treadmill\":" + jsonStr(cfg.wifiTreadmill);
   j += ",\"strava_client_id\":" + jsonStr(cfg.stravaId);
   j += ",\"strava_auto\":" + String(cfg.stravaAuto ? "true" : "false");
   j += ",\"icu_auto\":" + String(cfg.icuAuto ? "true" : "false");
