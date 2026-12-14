@@ -35,3 +35,37 @@ jobs:
         with:
           name: firmware
           path: ${{ runner.temp }}/out/
+
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.platformio
+          key: pio-checks-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+      - name: Unit tests with AddressSanitizer + UBSan
+        working-directory: firmware
+        env:
+          PLATFORMIO_BUILD_FLAGS: -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g
+        run: pio test -e native
+      - name: Fuzz tests
+        working-directory: firmware
+        run: scripts/fuzz.sh 200000
+      - name: Static analysis (cppcheck)
+        working-directory: firmware
+        run: pio check -e esp32dev --skip-packages --severity=medium --severity=high --fail-on-defect=medium
+      - name: Test coverage
+        working-directory: firmware
+        run: |
+          {
+            echo '### Unit test coverage (lib/)'
+            echo '```'
+            scripts/coverage.sh
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"

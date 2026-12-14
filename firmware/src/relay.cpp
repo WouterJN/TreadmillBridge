@@ -9,6 +9,7 @@
 #include "fitshow.h"
 #include "log.h"
 #include "program.h"
+#include "safety.h"
 #include "settings.h"
 #include "control.h"
 #include "dircon.h"
@@ -372,10 +373,7 @@ void zwiftGrade(int16_t g, const char* via) {
   gZwGrade = g;
   gZwHave = true;
   gZwAt = millis();
-  float inc = g / 100.0f * cfg.zwiftIntensity / 100.0f;
-  int want = (int)lroundf(inc < 0 ? 0 : inc);
-  if (want > controlMaxIncline()) want = controlMaxIncline();
-  gZwWant = want;
+  gZwWant = safety::zwiftIncline(g, cfg.zwiftIntensity, controlMaxIncline());
   if (first) logf("ZWIFT: gradient %.1f %% received (%s)", g / 100.0f, via);
 }
 

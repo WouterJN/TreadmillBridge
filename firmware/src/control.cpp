@@ -1,4 +1,5 @@
 #include "control.h"
+#include "safety.h"
 
 #include <initializer_list>
 
@@ -442,12 +443,19 @@ void controlLoop() {
   }
 
   // ---- safety checks while Starting / Running ----
-  if (cfg.autoStop && now - gLastHeartbeat > cfg.heartbeatS * 1000UL) return controlStop(false, "heartbeat lost");
-  if (cfg.maxRunMin > 0 && gPhase == Phase::Running && now - gRunSince > cfg.maxRunMin * 60000UL)
-    return controlStop(false, "max run time");
-  if (fresh && speed > maxSpeed() + TEST_OVERSPEED_MARGIN_KMH)
-    return controlStop(false, "overspeed reported by treadmill");
-  if (gPhase == Phase::Starting && now - gPhaseSince > 20000) return controlStop(false, "did not reach RUNNING within 20 s");
+  safety::RunState rs;
+  rs.starting = gPhase == Phase::Starting;
+  rs.msInPhase = now - gPhaseSince;
+  rs.msRunning = now - gRunSince;
+  rs.msSinceHeartbeat = now - gLastHeartbeat;
+  rs.autoStop = cfg.autoStop;
+  rs.heartbeatS = cfg.heartbeatS;
+  rs.maxRunMin = cfg.maxRunMin > 0 ? (uint32_t)cfg.maxRunMin : 0;
+  rs.fresh = fresh;
+  rs.speedKmh = speed;
+  rs.maxSpeedKmh = maxSpeed();
+  rs.overspeedMarginKmh = TEST_OVERSPEED_MARGIN_KMH;
+  if (const char* why = safety::stopReason(rs)) return controlStop(false, why);
 
   if (gPhase == Phase::Starting) stepStart(now, speed, running);
 

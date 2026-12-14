@@ -6,6 +6,9 @@ update when its version is higher than the installed one.
 ## [Unreleased]
 
 ### New
+- The bridge refuses commands that another website sends through your browser (with your saved login).
+- Safety logic (auto-stop, "your changes hold" detection, Zwift incline) in its own library with unit tests; fuzz
+  tests, sanitizers, static analysis and test coverage run on every push.
 - **Zwift hills** (beta, off by default): Zwift sends the route's gradient and the bridge sets the treadmill's
   incline, with a hill strength setting, never above your maximum incline; downhill stays flat; a program on the
   bridge has priority. Settings → Apps & watches.

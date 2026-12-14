@@ -9,6 +9,7 @@
 #include "fitshow.h"
 #include "hr.h"
 #include "log.h"
+#include "safety.h"
 #include "stats.h"
 #include "settings.h"
 #include "treadmill.h"
@@ -35,12 +36,7 @@ bool gInclProg = false;   // a step has set the incline (before that the incline
 bool gHoldS = false, gHoldI = false;
 float gHoldSpeed = 0;
 int gHoldIncline = 0;
-float gSeenSpd = -1;
-int gSeenInc = -1000;
-uint32_t gSpdSince = 0, gIncSince = 0;
-// The belt reached the value last sent (only then can a later difference be a change of yours, not a slow motor
-// or a treadmill that cannot go there).
-bool gSpdReached = false, gIncReached = false;
+safety::ConsoleWatch gWatch;  // a change at the console (lib/Safety, unit-tested)
 
 float sentSpeedClamped() { return gSentSpeed > controlMaxSpeed() ? controlMaxSpeed() : gSentSpeed; }
 int sentInclineClamped() {
@@ -52,7 +48,7 @@ void holdSpeed(float v, const char* how) {
   gHoldS = true;
   gHoldSpeed = v;
   gSentSpeed = v;
-  gSpdReached = false;
+  gWatch.sentSpeed();
   logf("PROGRAM: your speed %.1f km/h holds until the next step (%s)", v, how);
 }
 // What the program asks now: its own target, scaled incline, or your held value.
@@ -68,7 +64,7 @@ void holdIncline(int v, const char* how) {
   gHoldI = true;
   gHoldIncline = v;
   gSentIncline = v;
-  gIncReached = false;
+  gWatch.sentIncline();
   logf("PROGRAM: your incline %d %% holds until the next step (%s)", v, how);
 }
 
@@ -207,9 +203,7 @@ bool start(String& err) {
   gLast = "";
   gInclProg = false;
   gHoldS = gHoldI = false;
-  gSpdReached = gIncReached = false;
-  gSeenSpd = -1;
-  gSeenInc = -1000;
+  gWatch.reset();
   logf("PROGRAM: '%s' started (%u steps)", gProg.name.c_str(), (unsigned)gProg.steps.size());
   return true;
 }
@@ -289,16 +283,9 @@ void programLoop() {
     int ti = gHoldI ? gHoldIncline : effIncline();
     // A change at the console (or by an app): the belt settles at another speed / incline than the program set.
     if (cfg.progManual && reported && !stepChanged && gSentIdx != SIZE_MAX) {
-      if (fabsf(spd - gSeenSpd) > 0.05f) gSpdSince = now;
-      if (inc != gSeenInc) gIncSince = now;
-      gSeenSpd = spd;
-      gSeenInc = inc;
-      if (fabsf(spd - sentSpeedClamped()) < 0.15f) gSpdReached = true;
-      if (inc == sentInclineClamped()) gIncReached = true;
-      if (!gHoldS && gSpdReached && spd > 0 && now - gLastSend > 4000 && now - gSpdSince > 3000 && fabsf(spd - sentSpeedClamped()) >= 0.25f)
-        holdSpeed(spd, "changed on the treadmill");
-      if (!gHoldI && gIncReached && now - gLastSend > 4000 && now - gIncSince > 4000 && inc != sentInclineClamped())
-        holdIncline(inc, "changed on the treadmill");
+      uint8_t mine = gWatch.tick(now, spd, inc, sentSpeedClamped(), sentInclineClamped(), gLastSend, gHoldS, gHoldI);
+      if (mine & safety::ConsoleWatch::SPEED) holdSpeed(spd, "changed on the treadmill");
+      if (mine & safety::ConsoleWatch::INCLINE) holdIncline(inc, "changed on the treadmill");
     }
     if (gHoldS) ts = gHoldSpeed;
     if (gHoldI) ti = gHoldIncline;
@@ -307,8 +294,8 @@ void programLoop() {
     if (ts > 0 && differs && (stepChanged || now - gLastSend > 2000)) {
       String err;
       if (controlSetTarget(ts, ti, err, true)) {
-        if (fabsf(ts - gSentSpeed) > 0.04f) gSpdReached = false;
-        if (ti != gSentIncline) gIncReached = false;
+        if (fabsf(ts - gSentSpeed) > 0.04f) gWatch.sentSpeed();
+        if (ti != gSentIncline) gWatch.sentIncline();
         gSentSpeed = ts;
         gSentIncline = ti;
         gLastSend = now;

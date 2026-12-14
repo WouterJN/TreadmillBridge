@@ -13,6 +13,7 @@
 #include "config.h"
 #include "control.h"
 #include "live.h"
+#include "safety.h"
 #include "log.h"
 #include "mqtt.h"
 #include "program.h"
@@ -92,7 +93,21 @@ static bool authOk() {
   return !cfg.webLogin || server.authenticate(kWebUser, cfg.adminPass.c_str());
 }
 
+// A browser also sends a saved login when ANOTHER website makes the request (cross-site request forgery): a page
+// on the internet could then start the belt. Commands (anything but GET) are refused when the browser says they come
+// from another site (Origin, else Referer). Scripts and Home Assistant send neither and are not affected.
+static bool sameSite(bool reply = true) {
+  if (server.method() == HTTP_GET || server.method() == HTTP_HEAD) return true;
+  String from = server.header("Origin");
+  if (!from.length()) from = server.header("Referer");
+  if (safety::sameSite(from.c_str(), server.hostHeader().c_str())) return true;
+  logf("web: %s refused: sent from another website (%s)", server.uri().c_str(), from.c_str());
+  if (reply) server.send(403, "application/json", "{\"ok\":false,\"error\":\"refused: the request came from another website\"}");
+  return false;
+}
+
 static bool requireAuth() {
+  if (!sameSite()) return false;
   if (cfg.adminPass.length() == 0) {
     if (server.uri().startsWith("/api/")) {
       server.send(403, "application/json", "{\"ok\":false,\"error\":\"set an admin password first at /setup\"}");
@@ -335,7 +350,7 @@ static void handleUpdateDone() {
 static void handleUpdateUpload() {
   HTTPUpload& up = server.upload();
   if (up.status == UPLOAD_FILE_START) {
-    gUploadAuthorized = authOk();
+    gUploadAuthorized = authOk() && sameSite(false);
     if (!gUploadAuthorized) return;
     logf("web update: receiving %s", up.filename.c_str());
     if (!Update.begin(UPDATE_SIZE_UNKNOWN)) logf("web update: begin failed: %s", Update.errorString());
@@ -391,6 +406,7 @@ static void handleWifiScan() {
 
 static void handleSetupSave() {
   bool first = cfg.adminPass.length() == 0;
+  if (first && !sameSite()) return;
   if (!first && !requireAuth()) return;
   String admin = server.arg("admin_password");
   if (first && admin.length() < 8) return sendJson(400, jsonErr("choose an admin password of at least 8 characters"));
@@ -702,6 +718,8 @@ static void startServices() {
   server.on("/update", HTTP_GET, handleUpdatePage);
   server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
   server.begin();
+  static const char* kHeaders[] = {"Origin", "Referer"};
+  server.collectHeaders(kHeaders, 2);  // for sameSite(); after begin(), which clears the list
   liveBegin(statusJson);
   gStarted = true;
   logf("web: http://%s/ or http://%s.local/", WiFi.localIP().toString().c_str(), kHostname);

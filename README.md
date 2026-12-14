@@ -170,8 +170,8 @@ report is all that is needed to add it.
 
 ## What you need
 
-- An ESP32 board with Bluetooth LE and at least 4 MB flash, powered by USB: a classic **ESP32** (DevKit,
-  ESP32-PICO, …), an **ESP32-S3** or an **ESP32-C3**. These cost a few euros. See
+- An ESP32 board with Bluetooth LE and at least 4 MB flash, powered by USB: an **ESP32-S3 with PSRAM**
+  (recommended), a classic **ESP32** (DevKit, ESP32-PICO, …) or an **ESP32-C3**. These cost a few euros. See
   [Which ESP32 should I buy?](#which-esp32-should-i-buy)
 - A Bluetooth treadmill from the list above.
 - Chrome or Edge on a computer for the web installer (or [PlatformIO](https://platformio.org/) to build it yourself).
@@ -180,13 +180,20 @@ report is all that is needed to add it.
 
 ### Which ESP32 should I buy?
 
-Any of these works; search for the name in your favourite shop:
+**Recommended: an ESP32-S3 board with PSRAM** — search for "ESP32-S3 DevKitC-1 N16R8" (or "N8R2"). The classic
+ESP32 and the ESP32-C3 work too; search for the name in your favourite shop:
 
-| Board | Search for | Good to know |
-|---|---|---|
-| **ESP32 DevKit** (classic ESP32) | "ESP32 DevKitC", "ESP32-WROOM-32 development board" | The safe choice: cheap, everywhere, dual core, good antenna. |
-| **ESP32-S3 DevKit** | "ESP32-S3 DevKitC-1", "ESP32-S3-WROOM-1 N8R2" or "N16R8" | Newer and roomier, usually with USB-C. |
-| **ESP32-C3 mini board** | "ESP32-C3 SuperMini" | Tiny and very cheap. Its small antenna has less range: keep it within a few metres of the treadmill. |
+| Board | Search for | Memory | Good to know |
+|---|---|---|---|
+| **ESP32-S3 DevKit** (recommended) | "ESP32-S3 DevKitC-1 N16R8" or "ESP32-S3-WROOM-1 N8R2" | 512 kB RAM in the chip, plus 8 MB (R8) or 2 MB (R2) PSRAM and 16 or 8 MB flash on the module | The most memory, the most free space in the firmware (about 16 % of the app slot free, against 10 % on the classic ESP32), Bluetooth 5, usually USB-C. |
+| **ESP32 DevKit** (classic ESP32) | "ESP32 DevKitC", "ESP32-WROOM-32 development board" | 520 kB RAM in the chip, usually 4 MB flash, no PSRAM | Cheap and everywhere, dual core, good antenna. Fine for everything the bridge does today. |
+| **ESP32-C3 mini board** | "ESP32-C3 SuperMini" | 400 kB RAM in the chip, 4 MB flash | Tiny and very cheap, single core. Its small antenna has less range: keep it within a few metres of the treadmill. |
+
+Why the S3 with PSRAM: the RAM *inside* the chip is about the same on the S3 and the classic ESP32; the extra memory
+is the PSRAM and flash on the module ("N16R8" = 16 MB flash, 8 MB PSRAM). The current firmware runs within the
+chip's own RAM and a 4 MB flash layout on every board, so all features work on all three; the extra memory is
+headroom for what memory limits today, such as HTTPS uploads (e.g. to Strava), which now briefly restart the bridge
+without Bluetooth to free enough RAM.
 
 Not suitable: **ESP8266** and **ESP32-S2** (no Bluetooth), **ESP32-C6 / H2** (no firmware for them yet) and
 boards with less than 4 MB flash.
