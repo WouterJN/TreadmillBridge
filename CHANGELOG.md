@@ -6,6 +6,9 @@ update when its version is higher than the installed one.
 ## [Unreleased]
 
 ### New
+- More treadmills: **Sperax P3 Max** (with incline), **KingSmith** C2 / G1 / G1 Pro / MX16 / X21 / K12 Pro / K9,
+  **Merach** walking pads, **RZ_TreadMil**, **LJJ / Abonow** and **GFit** (Cultsport, Fitkit, Voit, RunnerT), and
+  **Sole** and other Dyaco consoles (F63, F65, F80, F85, F89, S77, TT8, ST90, Xterra, Fuel).
 - The bridge refuses commands that another website sends through your browser (with your saved login).
 - Safety logic (auto-stop, "your changes hold" detection, Zwift incline) in its own library with unit tests; fuzz
   tests, sanitizers, static analysis and test coverage run on every push.
@@ -20,6 +23,10 @@ update when its version is higher than the installed one.
   treadmill, the page, Home Assistant or an app) stays until the next step; the program box shows it.
 - **For Garmin**: download a program as a Garmin workout (`.fit`): repeats stay repeats, speed or heart-rate
   targets, incline in the step names. Copy it to the watch's `GARMIN/NewFiles` folder.
+
+### Changed
+- Strava: the setup text now says that Strava requires a paid Strava subscription to create your own API
+  application (since June 2026); intervals.icu and Runalyze work with a free account.
 
 ## [0.18.0] - 2026-12-14
 

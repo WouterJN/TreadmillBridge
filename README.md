@@ -62,7 +62,12 @@ exported or uploaded wherever you like). No app, no cloud, no account.
 | **Both FTMS and FitShow** | Uses both; you choose whether apps get the treadmill's own FTMS or the translated version |
 | **WalkingPad** (KingSmith, older models such as A1, R1, P1, C1) | Reads and controls the pad, translated to FTMS. Newer WalkingPads speak FTMS themselves |
 | **PitPat** (PitPat app: DeerRun, Superun and other walking pads) | Reads and controls, translated to FTMS |
-| **Sperax** RM-01 / RM-02 | Reads and controls, translated to FTMS |
+| **Sperax** RM-01 / RM-02 / P3 Max | Reads and controls (P3 Max: also the incline), translated to FTMS |
+| **KingSmith** C2, G1, G1 Pro, MX16, X21, K12 Pro, K9 | Reads and controls, translated to FTMS |
+| **Merach** walking pads (e.g. T-25B) | Reads over FTMS, controls over Merach's own commands (its FTMS cannot drive the belt) |
+| **RZ_TreadMil** | Reads and controls speed and incline, translated to FTMS |
+| **LJJ / Abonow** and **GFit** treadmills (Cultsport, Fitkit, Voit, RunnerT) | Reads and controls speed and incline, translated to FTMS |
+| **Sole** F63 / F65 / F80 / F85 / F89 / S77 / TT8 / ST90 and other Dyaco consoles (Xterra, Fuel) | Reads speed and incline, starts, stops and sets the speed; the incline is set on the console |
 | **Domyos** (Decathlon) | Reads and controls speed and incline, translated to FTMS |
 | **Spirit** XT385 / XT485 / XT800 / XT900 | Reads and controls speed and incline, translated to FTMS |
 | **Echelon** Stride | Reads and controls speed and incline (answers the Stride's unlock challenge), translated to FTMS |
@@ -312,7 +317,9 @@ in Home Assistant; Start, STOP, pause and the limits work as always, and at the 
 
 Under **Settings → Uploads & sharing**, open a service and follow its steps:
 
-- **Strava** — create your own (free) Strava API application, enter its client ID and secret and press *Connect*.
+- **Strava** — create your own Strava API application, enter its client ID and secret and press *Connect*. Since
+  June 2026 Strava only lets people with a paid Strava subscription create an API application; intervals.icu and
+  Runalyze work with a free account.
 - **intervals.icu** and **Runalyze** — paste your personal API key or token.
 - **SportTracks** and **Smashrun** — ask the service for API credentials, then *Connect*.
 - **Webhook** — any URL that accepts a JSON summary (for example a Home Assistant webhook or n8n).

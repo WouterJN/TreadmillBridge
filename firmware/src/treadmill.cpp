@@ -140,8 +140,23 @@ bool gWpLogged = false;
 
 // Treadmills with their own protocol (lib/Brands). Like the WalkingPad, their status becomes a FitShow status and the
 // FitShow control from control.cpp (with all its limits, STOP always) is translated into their commands (brControl).
-enum Brand : uint8_t { BR_NONE, BR_PITPAT, BR_SPERAX, BR_DOMYOS, BR_SPIRIT, BR_NAUTILUS, BR_ECHELON, BR_ESLINKER };
-const char* const kBrandNames[] = {"", "PitPat", "Sperax", "Domyos", "Spirit", "Nautilus", "Echelon", "Eslinker"};
+enum Brand : uint8_t {
+  BR_NONE, BR_PITPAT, BR_SPERAX, BR_DOMYOS, BR_SPIRIT, BR_NAUTILUS, BR_ECHELON, BR_ESLINKER,
+  BR_MERACH, BR_RZ, BR_GFIT, BR_HNK, BR_SOLE, BR_KS1234
+};
+const char* const kBrandNames[] = {"", "PitPat", "Sperax", "Domyos", "Spirit", "Nautilus", "Echelon", "Eslinker",
+                                   "Merach", "RZ_TreadMil", "GFit", "LJJ (HNK)", "Sole", "KingSmith"};
+bool gSpxP3 = false;                 // Sperax P3 Max (incline, its own status layout)
+bool gBrWithResponse = false;        // Merach: its control needs write-with-response
+NimBLERemoteCharacteristic* gGfitKeep = nullptr;  // GFit: 88 written here keeps the link
+brands::sole::Info gSoleInfo;
+brands::ks1234::Lines gKsLines;
+brands::ks1234::State gKsState;
+uint8_t gKsStartTries = 0;           // KingSmith: a refused start is sent again (max 3)
+uint8_t gKsSpeedTries = 0;           // ... and a speed that did not take
+uint32_t gKsSpeedAt = 0;
+uint32_t gBrRxAt = 0;                // last status from the treadmill itself (the reading is refreshed for 30 s)
+uint32_t gHnkReadyAt = 0;
 bool gEchS4 = false;   // Echelon Stride 4 (a different connect/start sequence)
 bool gEsang = false;   // Eslinker "ESANGLINKER" (pairing + control); other Eslinker pads: status only
 brands::Reading gBrCur;  // Echelon / Eslinker: the reading built up from their separate notifications
@@ -171,7 +186,10 @@ Brand brandForName(const std::string& n) {
   if (brands::spirit::isName(n.c_str(), m)) return BR_SPIRIT;
   if (brands::nautilus::isName(n.c_str())) return BR_NAUTILUS;
   if (brands::pitpat::isName(n.c_str())) return BR_PITPAT;
-  if (brands::sperax::isName(n.c_str())) return BR_SPERAX;
+  if (brands::sperax::isName(n.c_str()) || brands::sperax::isP3Name(n.c_str())) return BR_SPERAX;
+  if (brands::rz::isName(n.c_str())) return BR_RZ;
+  if (brands::fitime::isHnkName(n.c_str())) return BR_HNK;
+  if (brands::sole::isName(n.c_str())) return BR_SOLE;
   if (brands::domyos::isName(n.c_str())) return BR_DOMYOS;
   bool b;
   if (brands::echelon::isName(n.c_str(), b)) return BR_ECHELON;
@@ -250,6 +268,11 @@ class ScanCallbacks : public NimBLEScanCallbacks {
     bool ftms = dev->isAdvertisingService(kFtms);
     bool wp = walkingpad::isWalkingPadName(name.c_str()) || dev->isAdvertisingService(kWalkingPad);
     Brand br = brandForName(name);
+    if (br == BR_NONE) {  // a few are known by the service they advertise
+      if (dev->isAdvertisingService(NimBLEUUID((uint16_t)brands::ks1234::kService))) br = BR_KS1234;
+      else if (dev->isAdvertisingService(NimBLEUUID((uint16_t)0xffb0))) br = BR_HNK;
+      else if (dev->isAdvertisingService(NimBLEUUID(brands::merach::kService))) br = BR_MERACH;
+    }
     const char* brandName = br != BR_NONE ? kBrandNames[br] : brands::unsupportedBrand(name.c_str());
 
     if (fitshowSvc || ftms || wp || brandName) {
@@ -448,6 +471,7 @@ bool setupFtms() {
 }
 
 void brQueue(const uint8_t* d, size_t n, uint16_t gapMs);
+void brReading(const brands::Reading& r);
 bool brWrite(const uint8_t* b, size_t n);
 
 // Own-protocol treadmills. byName: the brand its name gave, if any; otherwise known services are tried.
@@ -462,6 +486,28 @@ bool brandTry(Brand b, const NimBLEUUID& svcId, const NimBLEUUID& wId, const Nim
   logf("%s: using service %s (write %s, notify %s); control translated from FitShow",
        kBrandNames[b], svcId.toString().c_str(), wId.toString().c_str(), nId.toString().c_str());
   return true;
+}
+
+// KingSmith: one text line, base64 + \\r, in 20-byte writes.
+void ksSend(const char* line, uint16_t gapMs = 300) {
+  uint8_t w[160];
+  size_t n = brands::ks1234::encode(line, w, sizeof(w));
+  for (size_t i = 0; i < n; i += 20) brQueue(w + i, n - i < 20 ? n - i : 20, i + 20 >= n ? gapMs : 20);
+  logf("KingSmith TX '%s'", line);
+}
+
+void ksConnect() {
+  char b[80];
+  ksSend("shake");
+  snprintf(b, sizeof(b), "time_posix %lu", (unsigned long)time(nullptr));
+  ksSend(b);
+  ksSend("version");
+  ksSend("servers getProp 1 3 7 8 9 16 17 18 19 21 22 23 24 13 15");
+  snprintf(b, sizeof(b), "props user_id %lu", (unsigned long)(ESP.getEfuseMac() & 0x7FFFFFFF));  // any stable number
+  ksSend(b);
+  ksSend("get_pk");
+  ksSend("props ControlMode 1");
+  ksSend("servers getProp 1 9 15 2 10 11 12 13 14");  // live data from now on
 }
 
 void setupBrand(Brand byName) {
@@ -485,6 +531,64 @@ void setupBrand(Brand byName) {
   gBrDistM = 0;
   gBrCur = brands::Reading();
   gEchPollAt = 0;
+  gSpxP3 = false;
+  gBrWithResponse = false;
+  gGfitKeep = nullptr;
+  gSoleInfo = brands::sole::Info();
+  gKsLines = brands::ks1234::Lines();
+  gKsState = brands::ks1234::State();
+  gKsStartTries = gKsSpeedTries = 0;
+  gKsSpeedAt = 0;
+  gBrRxAt = 0;
+  gHnkReadyAt = 0;
+  if (byName == BR_MERACH) {  // next to FTMS: data from FTMS, control on its own service
+    NimBLERemoteService* svc = gClient->getService(NimBLEUUID(brands::merach::kService));
+    NimBLERemoteCharacteristic* w = svc ? svc->getCharacteristic(NimBLEUUID(brands::merach::kWrite)) : nullptr;
+    if (w) {
+      gBrand = BR_MERACH;
+      gBrWrite = w;
+      gBrWithResponse = true;
+      gRangeMaxSpeed = 6.4f;  // 4.0 mph
+      gRangeMaxIncline = 12;
+      logf("Merach: data from FTMS, control on service %s (FFF2)", brands::merach::kService);
+    }
+    return;
+  }
+  if (byName == BR_RZ && brandTry(BR_RZ, u16[0], u16[2], u16[1])) {
+    logf("RZ_TreadMil: note: its belt keeps running when Bluetooth drops - keep the safety key at hand");
+    return;
+  }
+  if (byName == BR_SOLE && brandTry(BR_SOLE, NimBLEUUID("49535343-fe7d-4ae5-8fa9-9fafd205e455"),
+                                    NimBLEUUID("49535343-8841-43f4-a8d4-ecbe34729bb3"),
+                                    NimBLEUUID("49535343-1e4d-4bd9-ba61-23c647249616"))) {
+    brQueue(brands::sole::kDeviceInfo, sizeof(brands::sole::kDeviceInfo), 500);
+    return;
+  }
+  if ((byName == BR_HNK || byName == BR_NONE) &&
+      brandTry(BR_HNK, NimBLEUUID((uint16_t)0xffb0), NimBLEUUID((uint16_t)0xffb2), NimBLEUUID((uint16_t)0xffb1))) {
+    brQueue(&brands::fitime::kWake, 1, 500);
+    uint8_t b[7];
+    brQueue(b, brands::fitime::controller(7, 0, 0, b), 300);  // ready
+    gHnkReadyAt = millis();
+    return;
+  }
+  if (byName == BR_NONE &&
+      brandTry(BR_KS1234, NimBLEUUID((uint16_t)brands::ks1234::kService), NimBLEUUID((uint16_t)brands::ks1234::kWrite),
+               NimBLEUUID((uint16_t)brands::ks1234::kNotify))) {
+    ksConnect();
+    return;
+  }
+  if (byName == BR_NONE) {  // GFit: known by its characteristics, in a service that differs per model
+    for (auto* svc : gClient->getServices(false)) {
+      NimBLERemoteCharacteristic* w = svc->getCharacteristic(NimBLEUUID(brands::fitime::kGfitWrite));
+      if (!w) continue;
+      if (!brandTry(BR_GFIT, svc->getUUID(), NimBLEUUID(brands::fitime::kGfitWrite), NimBLEUUID(brands::fitime::kGfitNotify)))
+        break;
+      gGfitKeep = svc->getCharacteristic(NimBLEUUID(brands::fitime::kGfitKeep));
+      if (gGfitKeep) gGfitKeep->writeValue(&brands::fitime::kWake, 1, !gGfitKeep->canWriteNoResponse());
+      return;
+    }
+  }
   if (byName == BR_ECHELON) {
     brands::echelon::isName(gTargetName.c_str(), gEchS4);
     if (brandTry(BR_ECHELON, NimBLEUUID(brands::echelon::kService), NimBLEUUID(brands::echelon::kWrite),
@@ -507,7 +611,14 @@ void setupBrand(Brand byName) {
       return;
     }
   }
-  if (byName == BR_SPERAX && brandTry(BR_SPERAX, u16[0], u16[2], u16[1])) return;
+  if (byName == BR_SPERAX && brandTry(BR_SPERAX, u16[0], u16[2], u16[1])) {
+    gSpxP3 = brands::sperax::isP3Name(gTargetName.c_str());
+    if (gSpxP3) {
+      uint8_t b[16];
+      brQueue(b, brands::sperax::frame(0x01, nullptr, 0, b, sizeof(b)), 300);  // hello
+    }
+    return;
+  }
   if (byName == BR_SPIRIT) {
     brands::spirit::isName(gTargetName.c_str(), gSpiritModel);
     if (brandTry(BR_SPIRIT, NimBLEUUID("49535343-fe7d-4ae5-8fa9-9fafd205e455"),
@@ -606,6 +717,8 @@ void connect() {
 
   gHasFtms = setupFtms();
   if (!gWriteChr && !gWpWrite && !gHasFtms) setupBrand(byName);
+  else if (gHasFtms && !gWriteChr && !gWpWrite && gClient->getService(NimBLEUUID(brands::merach::kService)))
+    setupBrand(BR_MERACH);  // its FTMS control point does not drive the belt
   if (!gWriteChr && !gHasFtms && !gWpWrite && !gBrWrite) {
     const char* other = brands::unsupportedBrand(gTargetName.c_str());
     if (other) logf("%s treadmill: its own protocol is not supported yet. A treadmill report (Bridge tab) helps to add it.", other);
@@ -733,6 +846,15 @@ void handleFtms(const Packet& p) {
   // keep speed/incline from the packet that has them.
   if (t.hasSpeed || t.hasIncline || !gLastFtmsMs) gLastFtms = t;
   gLastFtmsMs = now;
+  if (gBrand == BR_MERACH) {  // its status for control.cpp, made from FTMS
+    if (t.hasSpeed) gBrCur.speed100 = (uint16_t)lroundf(t.speedKmh * 100), gBrCur.state = gBrCur.speed100 ? 3 : 0;
+    if (t.hasIncline) gBrCur.incline = (int8_t)lroundf(t.inclinePct);
+    if (t.hasDistance) gBrCur.distM = t.distanceM;
+    if (t.hasEnergy) gBrCur.kcal = t.kcalTotal;
+    if (t.hasElapsed) gBrCur.seconds = t.elapsedS;
+    if (t.hasHeartRate) gBrCur.hr = t.heartRate;
+    brReading(gBrCur);
+  }
   // Log the first packets, changes in speed/incline, and otherwise every 10 s.
   bool changed = (t.hasSpeed && t.speedKmh != gLoggedSpeed) || (t.hasIncline && t.inclinePct != gLoggedIncline);
   if (gFtmsRx <= 3 || changed || now - gLastFtmsLog > 10000) {
@@ -856,11 +978,11 @@ void brReading(const brands::Reading& r) {
   gFramesRx++;
   // The top speed for the limits: PitPat tells its own; the Sperax RM-01 runs 0.2-4.0 km/h.
   if (gRangeMaxSpeed <= 0) {
-    if (gBrand == BR_PITPAT && x.maxSpeed100 >= 100 && x.maxSpeed100 <= 2500) {
+    if (x.maxSpeed100 >= 100 && x.maxSpeed100 <= 2500) {
       gRangeMaxSpeed = x.maxSpeed100 / 100.0f;
       gRangeMaxIncline = x.maxIncline <= 40 ? x.maxIncline : 0;
-      logf("PitPat range: max %.1f km/h, incline %d", gRangeMaxSpeed, gRangeMaxIncline);
-    } else if (gBrand == BR_SPERAX && (brands::sperax::isName(gTargetName.c_str()) &&
+      logf("%s range: max %.1f km/h, incline %d", kBrandNames[gBrand], gRangeMaxSpeed, gRangeMaxIncline);
+    } else if (gBrand == BR_SPERAX && !gSpxP3 && (brands::sperax::isName(gTargetName.c_str()) &&
                                        gTargetName.find("02") == std::string::npos)) {
       gRangeMaxSpeed = 4.0f;
       gRangeMaxIncline = 0;
@@ -885,7 +1007,48 @@ void brHandle(const Packet& p) {
     case BR_SPERAX:
       gSpxAsm.feed(p.data, p.len, [&](uint8_t cmd, const uint8_t* d, size_t n) {
         brands::Reading t;
-        if (brands::sperax::parseTelemetry(cmd, d, n, t)) brReading(t);
+        if (gSpxP3 ? brands::sperax::parseP3(cmd, d, n, t) : brands::sperax::parseTelemetry(cmd, d, n, t)) brReading(t);
+      });
+      break;
+    case BR_RZ:
+      if (brands::rz::parse(p.data, p.len, r)) brReading(r);
+      break;
+    case BR_GFIT:
+      if (brands::fitime::parseGfit(p.data, p.len, r)) brReading(r);
+      break;
+    case BR_HNK:
+      if (p.len >= 3 && p.data[0] == 0xFA) gBrRxAt = millis();
+      if (brands::fitime::parseHnk(p.data, p.len, gBrCur) || (p.len >= 3 && p.data[2] == 0x95)) {
+        gBrCur.maxSpeed100 = 0;
+        brReading(gBrCur);
+      }
+      break;
+    case BR_SOLE: {
+      uint8_t rep[64];
+      size_t rn = 0;
+      int k = brands::sole::handle(p.data, p.len, gBrCur, gSoleInfo, rep, rn);
+      if (rn) brWrite(rep, rn);  // every message is acknowledged at once, or it repeats it
+      if (k == 2)
+        logf("Sole: model 0x%02X, %s, max speed %.1f, max incline %u", gSoleInfo.model,
+             gSoleInfo.imperial ? "miles" : "km", gSoleInfo.maxSpeed10 / 10.0, gSoleInfo.maxIncline);
+      if (k == 1) brReading(gBrCur);
+      break;
+    }
+    case BR_KS1234:
+      gKsLines.feed(p.data, p.len, [&](const char* line) {
+        if (!gBrLogged || strncmp(line, "props", 5) != 0) logf("KingSmith RX '%s'", line);
+        int err = gKsState.error;
+        if (!brands::ks1234::parseProps(line, gBrCur, gKsState)) return;
+        gBrRxAt = millis();
+        if (gKsState.error != err && gKsState.error <= -5000 && gKsState.error >= -9999 && gKsStartTries &&
+            gKsStartTries < 3) {  // the pad refused the start: again
+          gKsStartTries++;
+          logf("KingSmith: start refused (error %d), trying again", gKsState.error);
+          ksSend("props ControlMode 1");
+          ksSend("props runState 1");
+        }
+        if (gKsState.controlMode == 2) logf("KingSmith: the pad is in its own (manual/auto) mode");
+        brReading(gBrCur);
       });
       break;
     case BR_DOMYOS:
@@ -932,7 +1095,7 @@ void brHandle(const Packet& p) {
 bool brWrite(const uint8_t* b, size_t n) {
   if (!gBrWrite || !gClient->isConnected()) return false;
   gBrLastTx = millis();
-  return gBrWrite->writeValue(b, n, !gBrWrite->canWriteNoResponse());
+  return gBrWrite->writeValue(b, n, gBrWithResponse || !gBrWrite->canWriteNoResponse());
 }
 
 void brQueue(const uint8_t* d, size_t n, uint16_t gapMs) {
@@ -962,6 +1125,10 @@ bool brControl(const uint8_t* p, size_t len) {
           brQueue(b, n, 300);
           break;
         case BR_SPERAX:
+          if (gSpxP3) {
+            brQueue(b, brands::sperax::runFrame(1, gBrTarget100, gBrIncline, b, sizeof(b)), 300);
+            break;
+          }
           n = brands::sperax::frame(0x00, nullptr, 0, b, sizeof(b));
           brQueue(b, n, 300);
           n = brands::sperax::speedFrame(gBrTarget100, b, sizeof(b));
@@ -1001,6 +1168,37 @@ bool brControl(const uint8_t* p, size_t len) {
           brQueue(brands::eslinker::kStart, sizeof(brands::eslinker::kStart), 1500);
           brQueue(b, brands::eslinker::speed(gBrTarget100, b), 300);
           break;
+        case BR_MERACH:
+          brQueue(brands::merach::kStart, sizeof(brands::merach::kStart), 1500);
+          brQueue(b, brands::merach::speedIncline(gBrTarget100, gBrIncline, b), 300);
+          break;
+        case BR_RZ:
+          brQueue(b, brands::rz::start(b, sizeof(b)), 1500);
+          brQueue(b, brands::rz::speedIncline(gBrTarget100, gBrIncline, b, sizeof(b)), 300);
+          break;
+        case BR_GFIT:
+          brQueue(b, brands::fitime::controller(1, 0, 0, b), 1500);
+          brQueue(b, brands::fitime::controller(3, (uint8_t)((gBrTarget100 + 5) / 10), 0, b), 300);
+          if (gBrIncline) brQueue(b, brands::fitime::controller(4, 0, (uint8_t)gBrIncline, b), 300);
+          break;
+        case BR_HNK:
+          brQueue(brands::fitime::kHnkStart, sizeof(brands::fitime::kHnkStart), 1500);
+          brQueue(b, brands::fitime::hnkSpeed(gBrTarget100, gBrIncline, b), 300);
+          break;
+        case BR_SOLE: {
+          brands::Write w[4];
+          size_t k = brands::sole::startSequence(w, 4);
+          for (size_t i = 0; i < k; i++) brQueue(w[i].data, w[i].len, w[i].gapMs);
+          gSpStep = 2;  // then stepped to the wanted speed once it runs
+          break;
+        }
+        case BR_KS1234:
+          gKsStartTries = 1;
+          gKsSpeedTries = 0;
+          gKsSpeedAt = 0;
+          ksSend("props ControlMode 1");
+          ksSend("props runState 1");  // runs at its own start speed; the wanted one follows in brLoop
+          break;
         default:
           return false;
       }
@@ -1018,8 +1216,29 @@ bool brControl(const uint8_t* p, size_t len) {
           brQueue(b, n, 300);
           break;
         case BR_SPERAX:
-          n = brands::sperax::speedFrame(gBrTarget100, b, sizeof(b));
+          n = gSpxP3 ? brands::sperax::runFrame(1, gBrTarget100, gBrIncline, b, sizeof(b))
+                     : brands::sperax::speedFrame(gBrTarget100, b, sizeof(b));
           brQueue(b, n, 300);
+          break;
+        case BR_MERACH:
+          brQueue(b, brands::merach::speedIncline(gBrTarget100, gBrIncline, b), 300);
+          break;
+        case BR_RZ:
+          brQueue(b, brands::rz::speedIncline(gBrTarget100, gBrIncline, b, sizeof(b)), 300);
+          break;
+        case BR_GFIT:
+          brQueue(b, brands::fitime::controller(3, (uint8_t)((gBrTarget100 + 5) / 10), 0, b), 300);
+          if (gBrIncline != gLastStatus.incline) brQueue(b, brands::fitime::controller(4, 0, (uint8_t)gBrIncline, b), 300);
+          break;
+        case BR_HNK:
+          brQueue(b, brands::fitime::hnkSpeed(gBrTarget100, gBrIncline, b), 300);
+          break;
+        case BR_SOLE:  // stepped towards in brLoop; its incline only from the console
+          gSpStep = 2;
+          break;
+        case BR_KS1234:
+          gKsSpeedTries = 0;
+          gKsSpeedAt = 0;  // sent from brLoop
           break;
         case BR_DOMYOS: {
           uint8_t si[23];
@@ -1055,8 +1274,28 @@ bool brControl(const uint8_t* p, size_t len) {
             brQueue(b, n, 500);
             break;
           case BR_SPERAX:
-            n = brands::sperax::speedFrame(0, b, sizeof(b));
+            n = gSpxP3 ? brands::sperax::runFrame(2, 0, 0, b, sizeof(b)) : brands::sperax::speedFrame(0, b, sizeof(b));
             brQueue(b, n, 500);
+            break;
+          case BR_MERACH:
+            brQueue(brands::merach::kStop, sizeof(brands::merach::kStop), 500);
+            break;
+          case BR_RZ:
+            brQueue(b, brands::rz::stop(b, sizeof(b)), 500);
+            break;
+          case BR_GFIT:
+            brQueue(b, brands::fitime::controller(2, 0, 0, b), 500);
+            break;
+          case BR_HNK:
+            brQueue(brands::fitime::kHnkStop, sizeof(brands::fitime::kHnkStop), 500);
+            break;
+          case BR_SOLE:
+            gSpStep = 0;
+            brQueue(brands::sole::kStop, sizeof(brands::sole::kStop), 500);
+            break;
+          case BR_KS1234:
+            gKsStartTries = 0;
+            if (!i) ksSend("props runState 0", 500);
             break;
           case BR_DOMYOS:
             brQueue(brands::domyos::kStop, sizeof(brands::domyos::kStop), 500);
@@ -1106,6 +1345,32 @@ void brLoop(uint32_t now) {
   }
   if ((int32_t)(now - gBrNextTx) < 0) return;
   // Spirit: one "button" step at a time towards the target, with a fresh status in between.
+  if (gBrand == BR_SOLE && gSpStep && gLastStatus.state == 3 && now - gLastStatusMs < 1500 && gLastStatusMs > gBrLastTx) {
+    int diff = (int)gBrTarget100 - (int)gLastStatus.speedRaw * 10;
+    int step = gSoleInfo.imperial ? 16 : 10;  // one button step: 0.1 mph or 0.1 km/h
+    int dir = diff >= step / 2 + 1 ? 1 : diff <= -(step / 2 + 1) ? -1 : 0;
+    if (!dir || (gSpStep != 2 && dir != gSpStep)) {
+      gSpStep = 0;
+    } else {
+      uint8_t b[5];
+      brQueue(b, brands::sole::step(dir > 0, b), 400);
+      gSpStep = dir;
+      return;
+    }
+  }
+  if (gBrand == BR_KS1234 && gLastStatus.state == 3 && now - gLastStatusMs < 3000 && gKsSpeedTries < 3 &&
+      now - gKsSpeedAt > 3000) {  // its speed only once the belt moves; again if it did not take
+    int diff = (int)gBrTarget100 - (int)gBrCur.speed100;
+    if (diff > 5 || diff < -5) {
+      char line[40];
+      snprintf(line, sizeof(line), "props CurrentSpeed %.1f", gBrTarget100 / 100.0);
+      ksSend(line);
+      gKsSpeedTries++;
+      gKsSpeedAt = now;
+      gKsStartTries = 0;
+      return;
+    }
+  }
   if (gBrand == BR_SPIRIT && (gSpStep || gSpIncStep) && gLastStatus.state == 3 && now - gLastStatusMs < 1500 &&
       gLastStatusMs > gBrLastTx) {
     brands::Write w[2];
@@ -1131,12 +1396,40 @@ void brLoop(uint32_t now) {
       brWrite(b, brands::pitpat::statusRequest(gBrFramed, gBrCounter++, b));
       break;
     case BR_SPERAX: {
-      size_t n = brands::sperax::frame(0x00, nullptr, 0, b, sizeof(b));  // keep-alive: the pad drops idle links
-      brWrite(b, n);
-      n = brands::sperax::frame(0x19, nullptr, 0, b, sizeof(b));  // telemetry request
+      size_t n;
+      if (!gSpxP3) {
+        n = brands::sperax::frame(0x00, nullptr, 0, b, sizeof(b));  // keep-alive: the pad drops idle links
+        brWrite(b, n);
+      }
+      n = brands::sperax::frame(0x19, nullptr, 0, b, sizeof(b));  // telemetry request (the P3's keep-alive too)
       brWrite(b, n);
       break;
     }
+    case BR_MERACH:
+      brWrite(brands::merach::kPoll, sizeof(brands::merach::kPoll));
+      if (now - gLastFtmsMs > 3000 && now - gLastFtmsMs < 30000 && gBrLogged) brReading(gBrCur);  // keeps the status fresh between FTMS packets
+      break;
+    case BR_GFIT:
+      gBrLastTx = now;
+      if (gGfitKeep && now / 1000 % 2 == 0) gGfitKeep->writeValue(&brands::fitime::kWake, 1, !gGfitKeep->canWriteNoResponse());
+      break;
+    case BR_HNK:
+      if (now - gHnkReadyAt > 45000) {  // keep-alive: "ready" again
+        gHnkReadyAt = now;
+        brWrite(b, brands::fitime::controller(7, 0, 0, b));
+      } else {
+        gBrLastTx = now;
+      }
+      if (gBrLogged && now - gBrRxAt < 30000) brReading(gBrCur);  // it sends only changes
+      break;
+    case BR_KS1234:
+      gBrLastTx = now;
+      if (gBrRxAt && now - gBrRxAt > 6000) {  // quiet: ask for the live data again
+        gBrRxAt = now;
+        ksSend("servers getProp 1 9 15 2 10 11 12 13 14");
+      }
+      if (gBrLogged && now - gBrRxAt < 30000) brReading(gBrCur);  // partial updates: only what changed
+      break;
     case BR_DOMYOS:
       brWrite(brands::domyos::kPoll, sizeof(brands::domyos::kPoll));
       break;

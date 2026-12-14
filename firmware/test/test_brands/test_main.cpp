@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include <initializer_list>
+#include <string>
 #include <unity.h>
 
 #include "brands.h"
@@ -441,6 +442,223 @@ void test_eslinker() {
   TEST_ASSERT_EQUAL(2, r.incline);
 }
 
+// ---------- new families (example frames from the protocol write-ups) ----------
+
+// "F5 0A 00 …" -> bytes; returns the count
+static size_t hexs(const char* h, uint8_t* o) {
+  size_t n = 0;
+  unsigned v;
+  int used;
+  while (sscanf(h, " %2x%n", &v, &used) == 1) o[n++] = (uint8_t)v, h += used;
+  return n;
+}
+
+static void expectBytes(const char* want, const uint8_t* got, size_t n) {
+  uint8_t w[64];
+  size_t wn = hexs(want, w);
+  TEST_ASSERT_EQUAL_UINT32(wn, n);
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(w, got, wn);
+}
+
+void test_sperax_p3() {
+  uint8_t b[32];
+  expectBytes("F5 0A 00 15 01 1E 00 6A D9 FA", b, sperax::runFrame(1, 300, 0, b, sizeof(b)));
+  expectBytes("F5 0A 00 15 01 1E 01 9E B7 FA", b, sperax::runFrame(1, 300, 1, b, sizeof(b)));
+  expectBytes("F5 0A 00 15 01 1E 02 82 04 FA", b, sperax::runFrame(1, 300, 2, b, sizeof(b)));
+  expectBytes("F5 0B 00 15 01 2D 00 38 F0 0F FA", b, sperax::runFrame(1, 450, 0, b, sizeof(b)));  // stuffed CRC
+  expectBytes("F5 0B 00 15 01 3C 00 F0 06 E2 FA", b, sperax::runFrame(1, 600, 0, b, sizeof(b)));
+  expectBytes("F5 0A 00 15 01 02 00 BE 98 FA", b, sperax::runFrame(1, 20, 0, b, sizeof(b)));
+  expectBytes("F5 0A 00 15 02 00 00 C3 19 FA", b, sperax::runFrame(2, 0, 0, b, sizeof(b)));  // stop
+  expectBytes("F5 07 00 01 26 D8 FA", b, sperax::frame(0x01, nullptr, 0, b, sizeof(b)));    // hello
+  expectBytes("F5 08 00 19 F0 0A 59 FA", b, sperax::frame(0x19, nullptr, 0, b, sizeof(b)));  // poll
+  // status "running 3.0 km/h, incline 2" through the assembler
+  uint8_t d[17];
+  hexs("00 00 10 00 00 00 22 00 02 00 02 00 2D 1E 02 00 00", d);
+  size_t n = sperax::frame(0x19, d, 17, b, sizeof(b));
+  Reading r;
+  bool got = false;
+  sperax::Assembler a;
+  a.feed(b, n, [&](uint8_t cmd, const uint8_t* x, size_t xn) { got = sperax::parseP3(cmd, x, xn, r); });
+  TEST_ASSERT_TRUE(got);
+  TEST_ASSERT_EQUAL(3, r.state);
+  TEST_ASSERT_EQUAL(300, r.speed100);
+  TEST_ASSERT_EQUAL(2, r.incline);
+  TEST_ASSERT_EQUAL(34, r.seconds);
+  TEST_ASSERT_EQUAL(20, r.distM);
+  TEST_ASSERT_EQUAL(45, r.steps);
+  TEST_ASSERT_EQUAL(1200, r.maxSpeed100);
+  hexs("00 00 0F 00 00 00 2B 00 03 00 02 00 3D 1C 00 00 00", d);  // slowing down
+  TEST_ASSERT_TRUE(sperax::parseP3(0x19, d, 17, r));
+  TEST_ASSERT_EQUAL(4, r.state);
+  TEST_ASSERT_EQUAL(280, r.speed100);
+  TEST_ASSERT_TRUE(sperax::isP3Name("SPERAX_P3MAX"));
+  TEST_ASSERT_FALSE(sperax::isP3Name("SPERAX_RM-01"));
+}
+
+void test_merach() {
+  uint8_t b[8];
+  expectBytes("02 53 02 28 03 7A 03", b, merach::speedIncline(644, 3, b));  // 4.0 mph, 3 %
+  expectBytes("02 53 02 06 00 57 03", b, merach::speedIncline(50, 0, b));   // below its minimum: 0.6 mph
+  TEST_ASSERT_EQUAL(0x28, (merach::speedIncline(1800, 0, b), b[3]));     // above: 4.0 mph
+  TEST_ASSERT_EQUAL(12, (merach::speedIncline(300, 20, b), b[4]));       // incline max 12
+  expectBytes("02 51 51 03", b, merach::frame((const uint8_t[]){0x51}, 1, b, sizeof(b)));
+  expectBytes("02 53 01 52 03", merach::kStart, sizeof(merach::kStart));
+  expectBytes("02 53 03 50 03", merach::kStop, sizeof(merach::kStop));
+}
+
+void test_rz() {
+  uint8_t b[16];
+  expectBytes("FB 03 A2 01 01 A7 FC", b, rz::start(b, sizeof(b)));
+  expectBytes("FB 03 A2 04 01 AA FC", b, rz::stop(b, sizeof(b)));
+  expectBytes("FB 07 A1 02 01 1E 02 00 00 CB FC", b, rz::speedIncline(300, 2, b, sizeof(b)));
+  TEST_ASSERT_EQUAL(10, (rz::speedIncline(50, 0, b, sizeof(b)), b[5]));    // never below 1.0 km/h
+  TEST_ASSERT_EQUAL(22, (rz::speedIncline(500, 40, b, sizeof(b)), b[6]));  // incline max 22
+  uint8_t f[18];
+  Reading r;
+  size_t n = hexs("FD 10 A1 02 1E 1E 02 02 00 01 00 00 03 00 17 00 0E FE", f);
+  TEST_ASSERT_TRUE(rz::parse(f, n, r));
+  TEST_ASSERT_EQUAL(3, r.state);
+  TEST_ASSERT_EQUAL(300, r.speed100);
+  TEST_ASSERT_EQUAL(2, r.incline);
+  TEST_ASSERT_EQUAL(60, r.seconds);
+  TEST_ASSERT_EQUAL(30, r.distM);
+  TEST_ASSERT_EQUAL(2, r.kcal);
+  f[16] ^= 1;  // bad checksum
+  TEST_ASSERT_FALSE(rz::parse(f, n, r));
+  n = hexs("FD 05 A1 00 00 A6 FE", f);
+  TEST_ASSERT_TRUE(rz::parse(f, n, r));
+  TEST_ASSERT_EQUAL(0, r.state);
+  n = hexs("FD 05 A1 01 03 AA FE", f);
+  TEST_ASSERT_TRUE(rz::parse(f, n, r));
+  TEST_ASSERT_EQUAL(2, r.state);
+  TEST_ASSERT_TRUE(rz::isName("RZ_TreadMil"));
+}
+
+void test_fitime() {
+  uint8_t b[9];
+  expectBytes("01 00 00 00 00 26 03", b, fitime::controller(1, 0, 0, b));  // GFit start
+  expectBytes("02 00 00 00 00 27 04", b, fitime::controller(2, 0, 0, b));  // stop
+  expectBytes("05 00 00 00 00 2A 07", b, fitime::controller(5, 0, 0, b));  // pause
+  expectBytes("03 5A 00 00 00 82 5B", b, fitime::controller(3, 90, 0, b));  // 9.0 km/h
+  expectBytes("03 34 00 00 00 5C 39", b, fitime::controller(3, 52, 0, b));  // 5.2 km/h
+  expectBytes("07 00 00 00 00 2C 09", b, fitime::controller(7, 0, 0, b));  // HNK ready
+  expectBytes("FA EF 11 00 00 00 1E 11 40", b, fitime::hnkSpeed(300, 0, b));
+  uint8_t g[12];
+  hexs("4D 6B 49 D6 49 F9 49 55 94 4F 6B 49", g);
+  Reading r;
+  TEST_ASSERT_TRUE(fitime::parseGfit(g, 12, r));
+  TEST_ASSERT_EQUAL(300, r.speed100);
+  TEST_ASSERT_EQUAL(141, r.seconds);
+  TEST_ASSERT_EQUAL(1760, r.distM);
+  TEST_ASSERT_EQUAL(12, r.kcal);
+  TEST_ASSERT_EQUAL(71, r.hr);
+  TEST_ASSERT_EQUAL(2, r.incline);
+  TEST_ASSERT_EQUAL(3, r.state);
+  Reading h;
+  uint8_t f[10];
+  size_t n = hexs("FA EF 92 00 03 00 23 00", f);
+  TEST_ASSERT_TRUE(fitime::parseHnk(f, n, h));
+  TEST_ASSERT_EQUAL(350, h.speed100);
+  TEST_ASSERT_EQUAL(3, h.incline);
+  TEST_ASSERT_FALSE(fitime::parseHnk(f, n, h));  // nothing new
+  n = hexs("FA EF 91 00 00 00 F3", f);
+  TEST_ASSERT_TRUE(fitime::parseHnk(f, n, h));
+  TEST_ASSERT_EQUAL(3, h.state);
+  n = hexs("FA EF 95 00 3C 00 05 00 07", f);
+  TEST_ASSERT_TRUE(fitime::parseHnk(f, n, h));
+  TEST_ASSERT_EQUAL(60, h.seconds);
+  TEST_ASSERT_EQUAL(50, h.distM);
+  TEST_ASSERT_EQUAL(7, h.kcal);
+  TEST_ASSERT_TRUE(fitime::isHnkName("LJJ-sports"));
+}
+
+void test_sole() {
+  uint8_t f[24], rep[24];
+  size_t rn = 0;
+  Reading r;
+  sole::Info info;
+  size_t n = hexs("5B 08 F0 92 00 01 78 05 0F 12 5D", f);  // device info: F80, imperial, 12.0 mph, incline 15
+  TEST_ASSERT_EQUAL(2, sole::handle(f, n, r, info, rep, rn));
+  TEST_ASSERT_EQUAL(0, rn);
+  TEST_ASSERT_TRUE(info.imperial);
+  TEST_ASSERT_EQUAL(0x92, info.model);
+  n = hexs("5B 02 03 04 5D", f);  // workout mode: running -> echoed
+  TEST_ASSERT_EQUAL(1, sole::handle(f, n, r, info, rep, rn));
+  TEST_ASSERT_EQUAL(3, r.state);
+  expectBytes("5B 02 03 04 5D", rep, rn);
+  // workout data: 2:05, 1.50 miles, 120 kcal, hr 95, 3.0 mph, incline 4
+  n = hexs("5B 0F 06 02 05 00 96 00 78 5F 1E 04 00 00 00 00 00 5D", f);
+  TEST_ASSERT_EQUAL(1, sole::handle(f, n, r, info, rep, rn));
+  expectBytes("5B 04 00 06 4F 4B 5D", rep, rn);
+  TEST_ASSERT_EQUAL(125, r.seconds);
+  TEST_ASSERT_EQUAL(2414, r.distM);
+  TEST_ASSERT_EQUAL(120, r.kcal);
+  TEST_ASSERT_EQUAL(95, r.hr);
+  TEST_ASSERT_EQUAL(483, r.speed100);  // 3.0 mph
+  TEST_ASSERT_EQUAL(4, r.incline);
+  TEST_ASSERT_EQUAL(1931, r.maxSpeed100);  // 12.0 mph
+  n = hexs("5B 04 00 09 4F 4B 5D", f);  // an ack: never acknowledged back
+  sole::handle(f, n, r, info, rep, rn);
+  TEST_ASSERT_EQUAL(0, rn);
+  n = hexs("5B 02 03 06 5D", f);  // paused
+  sole::handle(f, n, r, info, rep, rn);
+  TEST_ASSERT_EQUAL(10, r.state);
+  TEST_ASSERT_EQUAL(0, r.speed100);
+  n = hexs("5B 05 03 04 5D", f);  // length byte wrong: ignored
+  TEST_ASSERT_EQUAL(0, sole::handle(f, n, r, info, rep, rn));
+  Write w[6];
+  TEST_ASSERT_EQUAL(4, sole::startSequence(w, 6));
+  expectBytes("5B 06 07 01 23 00 9B 43 5D", w[0].data, w[0].len);
+  expectBytes("5B 02 02 02 5D", w[3].data, w[3].len);
+  expectBytes("5B 02 F1 02 5D", f, sole::step(true, f));
+  TEST_ASSERT_TRUE(sole::isName("F80"));
+  TEST_ASSERT_TRUE(sole::isName("SOLE BT"));
+  TEST_ASSERT_TRUE(sole::isName("t3"));
+  TEST_ASSERT_FALSE(sole::isName("T30"));
+  TEST_ASSERT_FALSE(sole::isName("SOLE BTX"));
+}
+
+void test_ks1234() {
+  uint8_t w[128];
+  const char* lines[] = {"shake", "props CurrentSpeed 3.2", "servers getProp 1 3 7 8 9 16 17 18 19 21 22 23 24 13 15",
+                         "props runState 1 CurrentSpeed 3.2 RunningTotalTime 41 RunningDistance 20 BurnCalories 1250"};
+  for (const char* l : lines) {  // round trip, fed in 20-byte notifications with a binary frame in between
+    size_t n = ks1234::encode(l, w, sizeof(w));
+    TEST_ASSERT_TRUE(n > 0);
+    TEST_ASSERT_EQUAL('\r', w[n - 1]);
+    ks1234::Lines lr;
+    std::string got;
+    const uint8_t bin[] = {0x13, 0x05, 0xFA, 0x5F, 0x65, 0x0A, 0x00};
+    for (size_t i = 0; i < n; i += 20) {
+      lr.feed(w + i, n - i < 20 ? n - i : 20, [&](const char* t) { got = t; });
+      if (!i) lr.feed(bin, sizeof(bin), [&](const char* t) { got = t; });
+    }
+    TEST_ASSERT_EQUAL_STRING(l, got.c_str());
+  }
+  // the alphabet: "shake" in KingSmith's base64 differs from the standard "c2hha2U="
+  size_t n = ks1234::encode("shake", w, sizeof(w));
+  TEST_ASSERT_FALSE(memcmp(w, "c2hha2U=", 8) == 0);
+  Reading r;
+  ks1234::State st;
+  TEST_ASSERT_TRUE(ks1234::parseProps(lines[3], r, st));
+  TEST_ASSERT_EQUAL(3, r.state);
+  TEST_ASSERT_EQUAL(320, r.speed100);
+  TEST_ASSERT_EQUAL(41, r.seconds);
+  TEST_ASSERT_EQUAL(20, r.distM);
+  TEST_ASSERT_EQUAL(1, r.kcal);
+  TEST_ASSERT_TRUE(ks1234::parseProps("props RunningSteps 3", r, st));  // partial: the rest stays
+  TEST_ASSERT_EQUAL(3, r.steps);
+  TEST_ASSERT_EQUAL(320, r.speed100);
+  TEST_ASSERT_TRUE(ks1234::parseProps("props Error ErrorCode -5000", r, st));
+  TEST_ASSERT_EQUAL(-5000, st.error);
+  TEST_ASSERT_TRUE(ks1234::parseProps("props ControlMode 2 ChildLockSwitch 0 runState 0 Max 6.0", r, st));
+  TEST_ASSERT_EQUAL(2, st.controlMode);
+  TEST_ASSERT_EQUAL(0, r.state);
+  TEST_ASSERT_EQUAL(600, r.maxSpeed100);
+  TEST_ASSERT_FALSE(ks1234::parseProps("servers 0", r, st));
+  (void)n;
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_pitpat_request);
@@ -455,5 +673,11 @@ int main() {
   RUN_TEST(test_echelon_unlock);
   RUN_TEST(test_echelon);
   RUN_TEST(test_eslinker);
+  RUN_TEST(test_sperax_p3);
+  RUN_TEST(test_merach);
+  RUN_TEST(test_rz);
+  RUN_TEST(test_fitime);
+  RUN_TEST(test_sole);
+  RUN_TEST(test_ks1234);
   return UNITY_END();
 }

@@ -209,6 +209,141 @@ size_t pairAnswer(uint8_t x, uint8_t r1, uint8_t r2, uint8_t* out8);
 int handle(const uint8_t* d, size_t n, bool esang, Reading& r, uint8_t& x);
 }  // namespace eslinker
 
+// Sperax P3 Max (the same WiLink frames as the RM-01, with incline): 01 = hello once after connecting, 19 = status
+//   request (also the keep-alive), 15 <state> <km/h x10> <incline 0..10> = belt (state 01 run, 02 stop as its app
+//   sends it). Status 19: d[2] state (10 running, 0F slowing down, 01 stopped, 00 idle), d[6..7] s, d[8..9] distance
+//   10 m, d[12] steps, d[13] speed 0.1 km/h, d[14] incline (little-endian). Top speed 12 km/h, incline 0-10.
+namespace sperax {
+bool isP3Name(const char* name);  // "SPERAX_P3…"
+bool parseP3(uint8_t cmd, const uint8_t* d, size_t n, Reading& out);
+size_t runFrame(uint8_t state, uint16_t speed100, int incline, uint8_t* out, size_t cap);
+}  // namespace sperax
+
+// Merach (T-25B and other walking pads): FTMS for the data, but its FTMS control point does not drive the belt.
+//   Control goes to FFF2 in service 7905f431-b5ce-4e99-a40f-4b1e122d00d0 as FitShow frames 02 <payload> <xor> 03:
+//   53 02 <speed 0.1 mph> <incline %> (write with response), 53 01 start, 53 03 stop, 51 = keep-alive every second.
+namespace merach {
+constexpr const char* kService = "7905f431-b5ce-4e99-a40f-4b1e122d00d0";
+constexpr uint16_t kWrite = 0xFFF2;
+size_t frame(const uint8_t* payload, size_t n, uint8_t* out, size_t cap);
+size_t speedIncline(uint16_t speed100, int incline, uint8_t* out7);  // speed sent in 0.1 mph (0.6-4.0 mph)
+constexpr uint8_t kPoll[] = {0x02, 0x51, 0x51, 0x03};
+constexpr uint8_t kStart[] = {0x02, 0x53, 0x01, 0x52, 0x03};
+constexpr uint8_t kStop[] = {0x02, 0x53, 0x03, 0x50, 0x03};
+}  // namespace merach
+
+// RZ_TreadMil (HMS consoles): service FFF0, notify FFF1, write FFF2 (like FitShow: known by the name).
+//   Command FB <3+n> <group> <type> 01 <data> <sum of len..data> FC: start A2 01, stop A2 04, speed + incline
+//   A1 02 <0.1 km/h, 10..220> <incline 0..22> 00 00 (both always apply). Status FD <len> A1 <state> … <sum> FE every
+//   1.3 s by itself: 7 bytes (idle / starting) or 18: [3] state (0 idle, 1 starting, 2 running, 4 stopping,
+//   5 stopped), [5] speed 0.1 km/h, [6] incline, [8] hours?, [9] min, [10] s, [11..12] 10 m, [13..14] 0.1 kcal, [15] hr.
+namespace rz {
+bool isName(const char* name);  // "RZ_TreadMil"
+size_t command(uint8_t group, uint8_t type, const uint8_t* data, size_t n, uint8_t* out, size_t cap);
+size_t start(uint8_t* out, size_t cap);
+size_t stop(uint8_t* out, size_t cap);
+size_t speedIncline(uint16_t speed100, int incline, uint8_t* out, size_t cap);
+bool parse(const uint8_t* d, size_t n, Reading& out);
+}  // namespace rz
+
+// FITIME / GFit family (LJJ / LIJIUJIA, Abonow; Cultsport, Fitkit, Voit, RunnerT). One maker's protocol in two
+// variants, both woken with the single byte 88 (else they drop the link) and sharing the 7-byte "controller" frame
+//   <cmd> <a> <b> 00 00 <((cmd + a) ^ b) + 37> <((cmd ^ a) + b) + 2>.
+//   GFit: write 88 to e54eaa55-…, status on e54eaa56-… (12 bytes, each one encoded: x -> ((x - 37) ^ 2) - 38):
+//     [1] speed 0.1 km/h, [2..3] s, [4..5] distance 10 m, [6..7] kcal, [8] hr, [9] incline (big-endian);
+//     commands on e54eaa57-…: controller 1 start, 2 stop, 3 speed (a = 0.1 km/h), 4 incline (b), 5 pause.
+//   HNK (the "LJJ-sports" device next to the FTMS one, whose control point is locked): service FFB0, notify FFB1,
+//     write FFB2 without response. 88, then controller 7 = ready (again every 45 s as keep-alive). Belt frames
+//     FA EF 11 00 <incline> 00 <0.1 km/h> 11 <incline + speed + 34>; start FA EF 11 00 00 00 00 F3 04,
+//     stop FA EF 11 00 00 00 00 F4 05. Status FA EF <type>: 91 [6] = F3 running; 92 [4] incline, [6] speed 0.1 km/h;
+//     95 [3..4] s, [5..6] distance 10 m, [8] kcal.
+namespace fitime {
+constexpr const char* kGfitKeep = "e54eaa55-371b-476c-99a3-74d267e3edae";
+constexpr const char* kGfitNotify = "e54eaa56-371b-476c-99a3-74d267e3edae";
+constexpr const char* kGfitWrite = "e54eaa57-371b-476c-99a3-74d267e3edae";
+constexpr uint8_t kWake = 0x88;
+size_t controller(uint8_t cmd, uint8_t a, uint8_t b, uint8_t* out7);
+bool parseGfit(const uint8_t* d, size_t n, Reading& out);
+bool isHnkName(const char* name);  // "LJJ-sports"
+size_t hnkSpeed(uint16_t speed100, int incline, uint8_t* out9);
+constexpr uint8_t kHnkStart[] = {0xFA, 0xEF, 0x11, 0x00, 0x00, 0x00, 0x00, 0xF3, 0x04};
+constexpr uint8_t kHnkStop[] = {0xFA, 0xEF, 0x11, 0x00, 0x00, 0x00, 0x00, 0xF4, 0x05};
+// One HNK notification into the running reading; true if it changed something.
+bool parseHnk(const uint8_t* d, size_t n, Reading& r);
+}  // namespace fitime
+
+// Sole (F63, F65, F80, F85, F89, S77, TT8, ST90, …) and other Dyaco consoles (Xterra, Fuel): the Spirit module
+//   (service 49535343-FE7D-…), frames 5B <n> <n bytes> 5D. First F0 = device info (reply [1] model, [3] units
+//   0 metric / 1 imperial, [4] max speed, [5] min speed x10, [6] max incline). Every message from the treadmill
+//   must be acknowledged with 5B 04 00 <type> 4F 4B 5D, except 03 (workout mode: echoed back) and acks themselves.
+//   06 = workout data: [1] min, [2] s, [3..4] distance x100 (km or miles), [5..6] kcal, [7] hr, [8] speed x10, [9]
+//   incline; 11 = speed, 12 = incline; 03 = mode (01 idle, 02 start, 04 running, 06 paused, 07 done).
+//   Start: user profile 07, program 08 (manual), target 04, then 02 02 (start). Speed by steps F1 02 (up) /
+//   F1 03 (down), stop F1 06. The incline is read only.
+namespace sole {
+bool isName(const char* name);
+size_t frame(const uint8_t* data, size_t n, uint8_t* out, size_t cap);
+struct Info {
+  bool have = false, imperial = false;
+  uint8_t model = 0, maxSpeed10 = 0, maxIncline = 0;
+  uint8_t mode = 0;  // last workout mode (0 = none yet)
+};
+constexpr uint8_t kDeviceInfo[] = {0x5B, 0x01, 0xF0, 0x5D};
+// Handles one frame from the treadmill: reply (at least 16 bytes) = what to send back (ack or echo; may be empty). Returns 1 if the
+// reading changed, 2 for device info, else 0.
+int handle(const uint8_t* d, size_t n, Reading& r, Info& info, uint8_t* reply, size_t& replyLen);
+size_t startSequence(Write* out, size_t max);
+size_t step(bool up, uint8_t* out5);  // one speed step
+constexpr uint8_t kStop[] = {0x5B, 0x02, 0xF1, 0x06, 0x5D};
+}  // namespace sole
+
+// KingSmith "0x1234" (KS-C2, G1, G1 Pro, MX16, X21, K12 Pro, KS-K9): service 1234, write FED7 (without
+//   response), notify FED8. Text lines ("props CurrentSpeed 3.2") in base64 with KingSmith's own alphabet, ended by
+//   \r, split into 20-byte writes. Connect: shake, time_posix <s>, version, servers getProp 1 3 7 8 9 16 17 18 19 21
+//   22 23 24 13 15, props user_id <any number>, get_pk, props ControlMode 1, servers getProp 1 9 15 2 10 11 12 13
+//   14 (live data). Start: props ControlMode 1 + props runState 1 (the belt runs at its own 1 km/h); the speed
+//   (props CurrentSpeed <km/h>) only once it moves. Stop = pause = props runState 0. Live data as "props" lines,
+//   often partial: runState, CurrentSpeed, RunningTotalTime s, RunningSteps, RunningDistance m, BurnCalories
+//   (1/1000 kcal), Max (top speed). "props Error ErrorCode -5000 … -9999" = the pad refuses (retry the start).
+namespace ks1234 {
+constexpr uint16_t kService = 0x1234, kWrite = 0xFED7, kNotify = 0xFED8;
+// Text -> wire bytes (base64 + \r). Returns the length, 0 if it does not fit.
+size_t encode(const char* text, uint8_t* out, size_t cap);
+// Wire bytes -> text lines: feed notifications, complete lines come out. Binary frames in between are skipped.
+class Lines {
+ public:
+  template <typename F>
+  void feed(const uint8_t* d, size_t n, F onLine) {
+    for (size_t i = 0; i < n; i++)  // a binary frame (the pad sends some in between): not part of a line
+      if (d[i] != '\r' && !isText(d[i])) return;
+    for (size_t i = 0; i < n; i++) {
+      uint8_t b = d[i];
+      if (b == '\r') {
+        char line[200];
+        if (len_ && decode(buf_, len_, line, sizeof(line))) onLine(line);
+        len_ = 0;
+      } else if (isText(b)) {
+        if (len_ < sizeof(buf_)) buf_[len_++] = (char)b;
+        else len_ = 0;  // far too long: not ours
+      }
+    }
+  }
+  static bool decode(const char* in, size_t n, char* out, size_t cap);
+  static bool isText(uint8_t b);
+
+ private:
+  char buf_[256] = {};
+  size_t len_ = 0;
+};
+struct State {
+  int controlMode = 0;  // 1 the bridge, 2 the pad's own panel
+  int error = 0;        // last ErrorCode (0 = none)
+  float maxKmh = 0;
+};
+// Merges one "props" line into the reading. Returns true if it was a props line.
+bool parseProps(const char* line, Reading& r, State& st);
+}  // namespace ks1234
+
 // Brands with their own protocol that the bridge recognises but does not read (yet). nullptr if none.
 const char* unsupportedBrand(const char* name);
 

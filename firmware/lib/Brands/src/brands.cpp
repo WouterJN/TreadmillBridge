@@ -1,6 +1,9 @@
 #include "brands.h"
 
 #include <ctype.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <initializer_list>
@@ -17,6 +20,13 @@ bool startsWithNoCase(const char* s, const char* prefix) {
 }
 
 uint32_t be16(const uint8_t* p) { return (uint32_t)p[0] << 8 | p[1]; }
+uint32_t le16(const uint8_t* p) { return (uint32_t)p[1] << 8 | p[0]; }
+int clampInt(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+bool sameReading(const Reading& a, const Reading& b) {
+  return a.state == b.state && a.speed100 == b.speed100 && a.incline == b.incline && a.seconds == b.seconds &&
+         a.distM == b.distM && a.kcal == b.kcal && a.steps == b.steps && a.hr == b.hr && a.maxSpeed100 == b.maxSpeed100 &&
+         a.maxIncline == b.maxIncline;
+}
 uint32_t be32(const uint8_t* p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 
 }  // namespace
@@ -664,13 +674,392 @@ int handle(const uint8_t* d, size_t n, bool esang, Reading& r, uint8_t& x) {
 
 }  // namespace eslinker
 
+// ---------- Sperax P3 Max ----------
+
+namespace sperax {
+
+bool isP3Name(const char* name) { return startsWithNoCase(name, "SPERAX_P3"); }
+
+bool parseP3(uint8_t cmd, const uint8_t* d, size_t n, Reading& out) {
+  if (cmd != 0x19 || n < 17) return false;
+  Reading r;
+  uint8_t st = d[2];
+  r.state = st == 0x10 ? 3 : st == 0x0F ? 4 : 0;
+  r.seconds = le16(d + 6);
+  r.distM = le16(d + 8) * 10;
+  r.steps = d[12];
+  r.speed100 = (uint16_t)(d[13] * 10);
+  r.incline = (int8_t)(d[14] > 10 ? 10 : d[14]);
+  r.maxSpeed100 = 1200;
+  r.maxIncline = 10;
+  out = r;
+  return true;
+}
+
+size_t runFrame(uint8_t state, uint16_t speed100, int incline, uint8_t* out, size_t cap) {
+  uint32_t v = (speed100 + 5) / 10;
+  if (v > 120) v = 120;
+  uint8_t d[3] = {state, (uint8_t)(state == 0x01 ? v : 0), (uint8_t)clampInt(incline, 0, 10)};
+  return frame(0x15, d, 3, out, cap);
+}
+
+}  // namespace sperax
+
+// ---------- Merach ----------
+
+namespace merach {
+
+size_t frame(const uint8_t* payload, size_t n, uint8_t* out, size_t cap) {
+  if (n + 3 > cap) return 0;
+  uint8_t x = 0;
+  out[0] = 0x02;
+  for (size_t i = 0; i < n; i++) out[1 + i] = payload[i], x ^= payload[i];
+  out[n + 1] = x;
+  out[n + 2] = 0x03;
+  return n + 3;
+}
+
+size_t speedIncline(uint16_t speed100, int incline, uint8_t* out7) {
+  int mph10 = (int)lroundf(speed100 / 16.09344f);  // km/h x100 -> mph x10
+  if (speed100 > 0) mph10 = clampInt(mph10, 6, 40);
+  const uint8_t p[4] = {0x53, 0x02, (uint8_t)mph10, (uint8_t)clampInt(incline, 0, 12)};
+  return frame(p, 4, out7, 7);
+}
+
+}  // namespace merach
+
+// ---------- RZ_TreadMil ----------
+
+namespace rz {
+
+bool isName(const char* name) { return startsWithNoCase(name, "RZ_TREADMIL"); }
+
+size_t command(uint8_t group, uint8_t type, const uint8_t* data, size_t n, uint8_t* out, size_t cap) {
+  if (n + 7 > cap) return 0;
+  size_t w = 0;
+  out[w++] = 0xFB;
+  out[w++] = (uint8_t)(3 + n);
+  out[w++] = group;
+  out[w++] = type;
+  out[w++] = 0x01;  // "master": without it the treadmill ignores stop and speed
+  for (size_t i = 0; i < n; i++) out[w++] = data[i];
+  uint8_t sum = 0;
+  for (size_t i = 1; i < w; i++) sum += out[i];
+  out[w++] = sum;
+  out[w++] = 0xFC;
+  return w;
+}
+
+size_t start(uint8_t* out, size_t cap) { return command(0xA2, 0x01, nullptr, 0, out, cap); }
+size_t stop(uint8_t* out, size_t cap) { return command(0xA2, 0x04, nullptr, 0, out, cap); }
+
+size_t speedIncline(uint16_t speed100, int incline, uint8_t* out, size_t cap) {
+  // Out-of-range values are ignored by the treadmill without an error: keep them inside 1.0-22.0 km/h, 0-22.
+  const uint8_t d[4] = {(uint8_t)clampInt((speed100 + 5) / 10, 10, 220), (uint8_t)clampInt(incline, 0, 22), 0, 0};
+  return command(0xA1, 0x02, d, 4, out, cap);
+}
+
+bool parse(const uint8_t* d, size_t n, Reading& out) {
+  if (n < 7 || d[0] != 0xFD || d[n - 1] != 0xFE || d[1] != n - 2 || d[2] != 0xA1) return false;
+  uint8_t sum = 0;
+  for (size_t i = 1; i < n - 2; i++) sum += d[i];
+  if (sum != d[n - 2]) return false;
+  static const uint8_t kState[] = {0, 2, 3, 0, 4, 0};  // idle, starting, running, -, stopping, stopped
+  Reading r;
+  r.state = d[3] < sizeof(kState) ? kState[d[3]] : 0;
+  r.maxSpeed100 = 2200;
+  r.maxIncline = 22;
+  if (n == 18 && d[3] != 0) {  // with state 0 a full frame carries the console's set-up targets, not counters
+    r.speed100 = (uint16_t)(d[5] * 10);
+    r.incline = (int8_t)(d[6] > 22 ? 22 : d[6]);
+    r.seconds = (uint32_t)d[8] * 3600 + d[9] * 60 + d[10];
+    r.distM = be16(d + 11) * 10;
+    r.kcal = be16(d + 13) / 10;
+    r.hr = d[15];
+  } else if (n != 7 && n != 18) {
+    return false;
+  }
+  out = r;
+  return true;
+}
+
+}  // namespace rz
+
+// ---------- FITIME / GFit ----------
+
+namespace fitime {
+
+size_t controller(uint8_t cmd, uint8_t a, uint8_t b, uint8_t* out7) {
+  out7[0] = cmd;
+  out7[1] = a;
+  out7[2] = b;
+  out7[3] = 0;
+  out7[4] = 0;
+  out7[5] = (uint8_t)(((cmd + a) ^ b) + 37);
+  out7[6] = (uint8_t)(((cmd ^ a) + b) + 2);
+  return 7;
+}
+
+bool parseGfit(const uint8_t* d, size_t n, Reading& out) {
+  if (n != 12) return false;
+  uint8_t x[12];
+  for (size_t i = 0; i < 12; i++) x[i] = (uint8_t)(((uint8_t)(d[i] - 37) ^ 2) - 38);
+  Reading r;
+  r.speed100 = (uint16_t)(x[1] * 10);
+  r.seconds = be16(x + 2);
+  r.distM = be16(x + 4) * 10;
+  r.kcal = be16(x + 6);
+  r.hr = x[8];
+  r.incline = (int8_t)(x[9] > 40 ? 40 : x[9]);
+  r.state = r.speed100 ? 3 : 0;
+  out = r;
+  return true;
+}
+
+bool isHnkName(const char* name) { return startsWithNoCase(name, "LJJ-SPORTS"); }
+
+size_t hnkSpeed(uint16_t speed100, int incline, uint8_t* out9) {
+  uint8_t sp = (uint8_t)clampInt((speed100 + 5) / 10, 0, 200), inc = (uint8_t)clampInt(incline, 0, 40);
+  const uint8_t f[9] = {0xFA, 0xEF, 0x11, 0x00, inc, 0x00, sp, 0x11, (uint8_t)(inc + 17 + sp + 17)};
+  memcpy(out9, f, 9);
+  return 9;
+}
+
+bool parseHnk(const uint8_t* d, size_t n, Reading& r) {
+  if (n < 4 || d[0] != 0xFA || d[1] != 0xEF) return false;
+  Reading o = r;
+  switch (d[2]) {
+    case 0x91:
+      if (n > 6) r.state = d[6] == 0xF3 ? 3 : 0;
+      break;
+    case 0x92:
+      if (n > 6) {
+        r.incline = (int8_t)(d[4] > 40 ? 40 : d[4]);
+        r.speed100 = (uint16_t)(d[6] * 10);
+      }
+      break;
+    case 0x95:
+      if (n > 8) {
+        r.seconds = be16(d + 3);
+        r.distM = be16(d + 5) * 10;
+        r.kcal = d[8];
+      }
+      break;
+    default:
+      return false;
+  }
+  return !sameReading(o, r);
+}
+
+}  // namespace fitime
+
+// ---------- Sole / Dyaco ----------
+
+namespace sole {
+
+bool isName(const char* name) {
+  if (!name) return false;
+  static const char* const kPrefix[] = {"F63", "F65", "F80", "F85", "F89", "S77", "TT8", "ST90", "TRX7.5"};
+  for (const char* p : kPrefix)
+    if (startsWithNoCase(name, p)) return true;
+  static const char* const kExact[] = {"SPIRIT BT", "XTERRA BT", "SOLE BT", "FUEL BT", "TR3.0", "TR6.45",
+                                       "TR6.65", "CT900", "F950L-PRO", "FT500", "FT520", "T3"};
+  for (const char* e : kExact)
+    if (startsWithNoCase(name, e) && strlen(name) == strlen(e)) return true;
+  return false;
+}
+
+size_t frame(const uint8_t* data, size_t n, uint8_t* out, size_t cap) {
+  if (n + 3 > cap || n > 250) return 0;
+  out[0] = 0x5B;
+  out[1] = (uint8_t)n;
+  memcpy(out + 2, data, n);
+  out[n + 2] = 0x5D;
+  return n + 3;
+}
+
+namespace {
+uint32_t toKmh100(uint8_t v10, bool imperial) {  // speed x10 in the console's units -> km/h x100
+  return imperial ? (uint32_t)lroundf(v10 * 16.09344f) : (uint32_t)v10 * 10;
+}
+}  // namespace
+
+int handle(const uint8_t* d, size_t n, Reading& r, Info& info, uint8_t* reply, size_t& replyLen) {
+  replyLen = 0;
+  if (n < 4 || d[0] != 0x5B || d[n - 1] != 0x5D || d[1] != n - 3) return 0;
+  const uint8_t* m = d + 2;  // the message: type + data
+  size_t mn = n - 3;
+  uint8_t type = m[0];
+  if (type == 0x00 || type == 0x02) return 0;  // an ack, or the echo of our own start
+  if (type == 0xF0) {
+    if (mn < 7) return 0;
+    info.have = true;
+    info.model = m[1];
+    info.imperial = m[3] == 1;
+    info.maxSpeed10 = m[4];
+    info.maxIncline = m[6];
+    return 2;
+  }
+  if (type == 0x03) {  // workout mode: echoed back (5 bytes; anything far longer is not a mode message)
+    if (n > 16) return 0;
+    memcpy(reply, d, n);
+    replyLen = n;
+  } else {
+    const uint8_t ack[] = {0x5B, 0x04, 0x00, type, 0x4F, 0x4B, 0x5D};
+    memcpy(reply, ack, sizeof(ack));
+    replyLen = sizeof(ack);
+  }
+  Reading o = r;
+  switch (type) {
+    case 0x03:
+      if (mn >= 2) {
+        info.mode = m[1];
+        r.state = m[1] == 0x04 ? 3 : m[1] == 0x02 ? 2 : m[1] == 0x06 ? 10 : 0;
+        if (r.state != 3) r.speed100 = 0;
+      }
+      break;
+    case 0x06:
+      if (mn >= 10) {
+        r.seconds = (uint32_t)m[1] * 60 + m[2];
+        uint32_t dist = be16(m + 3);  // x100 km or miles
+        r.distM = info.imperial ? (uint32_t)lroundf(dist * 16.09344f) : dist * 10;
+        r.kcal = be16(m + 5);
+        r.hr = m[7];
+        r.speed100 = (uint16_t)toKmh100(m[8], info.imperial);
+        r.incline = (int8_t)m[9];
+        if (!info.mode) r.state = r.speed100 ? 3 : 0;
+      }
+      break;
+    case 0x11:
+      if (mn >= 2) r.speed100 = (uint16_t)toKmh100(m[1], info.imperial);
+      break;
+    case 0x12:
+      if (mn >= 2) r.incline = (int8_t)m[1];
+      break;
+    default:
+      break;
+  }
+  if (info.have && info.maxSpeed10) {
+    r.maxSpeed100 = (uint16_t)toKmh100(info.maxSpeed10, info.imperial);
+    r.maxIncline = info.maxIncline;
+  }
+  return sameReading(o, r) ? 0 : 1;
+}
+
+size_t startSequence(Write* out, size_t max) {
+  static const uint8_t kSeq[][9] = {
+      {0x5B, 0x06, 0x07, 0x01, 0x23, 0x00, 0x9B, 0x43, 0x5D},  // user profile (a neutral default)
+      {0x5B, 0x03, 0x08, 0x10, 0x01, 0x5D},                    // program: manual
+      {0x5B, 0x05, 0x04, 0x00, 0x00, 0x00, 0x00, 0x5D},        // no target
+      {0x5B, 0x02, 0x02, 0x02, 0x5D},                          // workout mode: start
+  };
+  static const uint8_t kLen[] = {9, 6, 8, 5};
+  size_t k = 0;
+  for (size_t i = 0; i < 4 && k < max; i++, k++) {
+    out[k].len = kLen[i];
+    memcpy(out[k].data, kSeq[i], kLen[i]);
+    out[k].gapMs = 500;  // it cannot take messages quickly
+  }
+  return k;
+}
+
+size_t step(bool up, uint8_t* out5) {
+  const uint8_t f[5] = {0x5B, 0x02, 0xF1, (uint8_t)(up ? 0x02 : 0x03), 0x5D};
+  memcpy(out5, f, 5);
+  return 5;
+}
+
+}  // namespace sole
+
+// ---------- KingSmith 0x1234 ----------
+
+namespace ks1234 {
+
+namespace {
+const char kAlphabet[] = "SaCw4FGHIJqLhN+P9RVTU/WcY6ObDdefgEijklmnopQrsBuvMxXz1yA2t5078KZ3";
+int indexOf(char c) {
+  const char* p = strchr(kAlphabet, c);
+  return c && p ? (int)(p - kAlphabet) : -1;
+}
+}  // namespace
+
+size_t encode(const char* text, uint8_t* out, size_t cap) {
+  size_t n = strlen(text), w = 0;
+  if ((n + 2) / 3 * 4 + 1 > cap) return 0;
+  for (size_t i = 0; i < n; i += 3) {
+    uint32_t v = (uint32_t)(uint8_t)text[i] << 16;
+    if (i + 1 < n) v |= (uint32_t)(uint8_t)text[i + 1] << 8;
+    if (i + 2 < n) v |= (uint8_t)text[i + 2];
+    out[w++] = (uint8_t)kAlphabet[(v >> 18) & 63];
+    out[w++] = (uint8_t)kAlphabet[(v >> 12) & 63];
+    out[w++] = i + 1 < n ? (uint8_t)kAlphabet[(v >> 6) & 63] : '=';
+    out[w++] = i + 2 < n ? (uint8_t)kAlphabet[v & 63] : '=';
+  }
+  out[w++] = '\r';
+  return w;
+}
+
+bool Lines::isText(uint8_t b) { return b == '=' || indexOf((char)b) >= 0; }
+
+bool Lines::decode(const char* in, size_t n, char* out, size_t cap) {
+  uint32_t v = 0;
+  int bits = 0;
+  size_t w = 0;
+  for (size_t i = 0; i < n; i++) {
+    if (in[i] == '=') break;
+    int k = indexOf(in[i]);
+    if (k < 0) return false;
+    v = v << 6 | (uint32_t)k;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      if (w + 1 >= cap) return false;
+      char c = (char)((v >> bits) & 0xFF);
+      if ((uint8_t)c < 0x20 && c != '\t') return false;  // not a text line
+      out[w++] = c;
+    }
+  }
+  out[w] = 0;
+  return w > 0;
+}
+
+bool parseProps(const char* line, Reading& r, State& st) {
+  if (strncmp(line, "props ", 6) != 0) return false;
+  char key[40], val[40];
+  const char* p = line + 6;
+  while (*p) {
+    while (*p == ' ') p++;
+    int used = 0;
+    const char* tok = p;
+    if (sscanf(p, "%39s %39s%n", key, val, &used) != 2 || used <= 0) break;
+    p += used;
+    if (!strcmp(key, "runState")) r.state = atoi(val) == 1 ? 3 : 0;
+    else if (!strcmp(key, "CurrentSpeed")) r.speed100 = (uint16_t)clampInt((int)lroundf((float)atof(val) * 100), 0, 3000);
+    else if (!strcmp(key, "RunningTotalTime")) r.seconds = (uint32_t)strtoul(val, nullptr, 10);
+    else if (!strcmp(key, "RunningSteps")) r.steps = (uint32_t)strtoul(val, nullptr, 10);
+    else if (!strcmp(key, "RunningDistance")) r.distM = (uint32_t)strtoul(val, nullptr, 10);
+    else if (!strcmp(key, "BurnCalories")) r.kcal = (uint32_t)strtoul(val, nullptr, 10) / 1000;
+    else if (!strcmp(key, "ControlMode")) st.controlMode = atoi(val);
+    else if (!strcmp(key, "ErrorCode")) st.error = atoi(val);
+    else if (!strcmp(key, "Max")) {
+      st.maxKmh = (float)atof(val);
+      if (st.maxKmh > 0 && st.maxKmh < 30) r.maxSpeed100 = (uint16_t)lroundf(st.maxKmh * 100);
+    } else if (!strcmp(key, "Error")) {  // "props Error ErrorCode -5000": its "value" is the next key
+      p = tok + 5;
+    }
+  }
+  return true;
+}
+
+}  // namespace ks1234
+
 const char* unsupportedBrand(const char* name) {
   static const struct {
     const char* prefix;
     const char* brand;
   } k[] = {
       {"I_TL", "NordicTrack / ProForm (iFit)"}, {"I_IT", "NordicTrack / ProForm (iFit)"},
-      {"KS-NACH-MXG", "KingSmith R2"},  {"KS-NGCH-G1C", "KingSmith R2"},
+      {"KS-NACH-MXG", "KingSmith R2"},
   };
   for (auto& e : k)
     if (startsWithNoCase(name, e.prefix)) return e.brand;

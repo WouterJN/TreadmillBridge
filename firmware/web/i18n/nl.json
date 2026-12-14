@@ -342,7 +342,7 @@
 "Resuming at {v} km/h":"Hervatten op {v} km/u",
 "paused":"gepauzeerd",
 "Strava":"Strava",
-"Your own Strava API app (free, once):":"Je eigen Strava API-app (gratis, eenmalig):",
+"Your own Strava API app (once; Strava requires a paid Strava subscription for this):":"Je eigen Strava API-app (eenmalig; Strava vereist hiervoor een betaald Strava-abonnement):",
 "strava.com/settings/api":"strava.com/settings/api",
 ". Any name and website, category \"Data Importer\", and as":". Willekeurige naam en website, categorie \"Data Importer\", en als",
 "Authorization Callback Domain":"Authorization Callback Domain",
