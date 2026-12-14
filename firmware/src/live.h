@@ -12,3 +12,5 @@ void liveBegin(String (*statusJson)());
 void liveLoop();
 String liveNewToken();  // for /api/live/token
 int liveClients();
+void liveCloseAll();  // after a login change: open pages must log in again
+

@@ -1,6 +1,8 @@
 #include "live.h"
 
 #include <WiFi.h>
+#include <lwip/sockets.h>
+#include <string>
 #include <mbedtls/base64.h>
 #include <mbedtls/sha1.h>
 
@@ -12,6 +14,7 @@ namespace {
 constexpr int kMaxClients = 3;
 constexpr uint32_t kTokenMs = 30000;
 constexpr uint32_t kStatusEveryMs = 1000;
+constexpr size_t kMaxQueued = 16384;  // a client that falls this far behind is dropped (its page polls instead)
 
 struct Token {
   String value;
@@ -27,6 +30,7 @@ struct LiveClient {
   uint32_t logNext = 0;  // next log line to send
   uint8_t rx[128];       // a small incoming frame
   size_t rxLen = 0;
+  std::string out;       // bytes waiting for the socket (sent without blocking)
 };
 LiveClient gClients[kMaxClients];
 
@@ -57,36 +61,52 @@ String acceptKey(const String& key) {
 void drop(LiveClient& k) {
   k.c.stop();
   k.open = false;
+  k.out.clear();
+  k.out.shrink_to_fit();
   k.req = "";
   k.rxLen = 0;
 }
 
-// One unmasked server frame (text 0x1, pong 0xA, close 0x8). False if the client could not take it.
-bool sendFrame(LiveClient& k, uint8_t op, const char* data, size_t n) {
-  uint8_t h[4];
-  size_t hl = 2;
-  h[0] = 0x80 | op;
-  if (n < 126) {
-    h[1] = (uint8_t)n;
-  } else {
-    h[1] = 126;
-    h[2] = (uint8_t)(n >> 8);
-    h[3] = (uint8_t)n;
-    hl = 4;
-  }
-  if (n > 0xFFFF) return false;
-  if (k.c.write(h, hl) != hl) return false;
-  size_t done = 0;
-  uint32_t t0 = millis();
-  while (done < n) {  // the TCP buffer may take it in parts
-    size_t w = k.c.write((const uint8_t*)data + done, n - done);
-    if (w == 0) {
-      if (!k.c.connected() || millis() - t0 > 500) return false;
-      delay(1);
+// Sends what is queued without ever waiting: the main loop (with the safety checks) must not stall on a slow or
+// vanished client. False when the client is gone.
+bool flush(LiveClient& k) {
+  int fd = k.c.fd();
+  if (fd < 0) return false;
+  while (!k.out.empty()) {
+    int r = ::send(fd, k.out.data(), k.out.size(), MSG_DONTWAIT);
+    if (r > 0) {
+      k.out.erase(0, (size_t)r);
+      continue;
     }
-    done += w;
+    if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return true;  // try again next loop
+    return false;
   }
   return true;
+}
+
+bool queue(LiveClient& k, const char* data, size_t n) {
+  if (k.out.size() + n > kMaxQueued) return false;
+  k.out.append(data, n);
+  return flush(k);
+}
+
+// One unmasked server frame (text 0x1, pong 0xA, close 0x8), queued. False if the client cannot take it.
+bool sendFrame(LiveClient& k, uint8_t op, const char* data, size_t n) {
+  if (n > 0xFFFF) return false;
+  char h[4];
+  size_t hl = 2;
+  h[0] = (char)(0x80 | op);
+  if (n < 126) {
+    h[1] = (char)n;
+  } else {
+    h[1] = 126;
+    h[2] = (char)(n >> 8);
+    h[3] = (char)n;
+    hl = 4;
+  }
+  std::string f(h, hl);
+  if (n) f.append(data, n);
+  return queue(k, f.data(), f.size());
 }
 
 bool sendText(LiveClient& k, const String& s) { return sendFrame(k, 0x1, s.c_str(), s.length()); }
@@ -106,15 +126,17 @@ void handshake(LiveClient& k) {
   int amp = token.indexOf('&');
   if (amp >= 0) token = token.substring(0, amp);
   if (ki < 0 || !useToken(token)) {
-    k.c.print("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    static const char kNo[] = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    queue(k, kNo, sizeof(kNo) - 1);
     drop(k);
     return;
   }
   String key = k.req.substring(ki + 18);
   key = key.substring(0, key.indexOf("\r\n"));
   key.trim();
-  k.c.print("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
-            acceptKey(key) + "\r\n\r\n");
+  String ok = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
+              acceptKey(key) + "\r\n\r\n";
+  if (!queue(k, ok.c_str(), ok.length())) return drop(k);
   int si = path.indexOf("s=");
   k.logNext = si >= 0 ? (uint32_t)path.substring(si + 2).toInt() : 0;  // the page already has the lines before this
   k.req = "";
@@ -168,6 +190,12 @@ String liveNewToken() {
   return slot->value;
 }
 
+void liveCloseAll() {
+  for (Token& t : gTokens) t.value = "";
+  for (LiveClient& k : gClients)
+    if (k.open || k.req.length()) drop(k);
+}
+
 int liveClients() {
   int n = 0;
   for (LiveClient& k : gClients) n += k.open;
@@ -191,6 +219,7 @@ void liveLoop() {
       slot->open = false;
       slot->req = "";
       slot->rxLen = 0;
+      slot->out.clear();
       slot->since = millis();
     } else {
       nc.stop();  // full: that page keeps polling
@@ -204,6 +233,10 @@ void liveLoop() {
     }
     if (!k.open) {
       handshake(k);
+      continue;
+    }
+    if (!flush(k)) {
+      drop(k);
       continue;
     }
     receive(k);

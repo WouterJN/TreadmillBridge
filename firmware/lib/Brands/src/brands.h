@@ -95,7 +95,7 @@ class Assembler {
   static bool decode(const uint8_t* wire, size_t n, uint8_t& cmd, uint8_t* data, size_t cap, size_t& dn);
 
  private:
-  uint8_t buf_[160];
+  uint8_t buf_[160] = {};
   size_t len_ = 0;
   bool in_ = false;
 };
@@ -114,7 +114,7 @@ class Joiner {
   bool feed(const uint8_t* d, size_t n, Reading& out);
 
  private:
-  uint8_t part_[20];
+  uint8_t part_[20] = {};
   bool have_ = false;
 };
 bool parse(const uint8_t* d, size_t n, Reading& out);

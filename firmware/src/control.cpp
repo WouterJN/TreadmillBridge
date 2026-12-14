@@ -319,10 +319,13 @@ bool controlSetTarget(float speedKmh, int incline, String& error, bool fromProgr
     return true;
   }
   if (gPhase != Phase::Running && gPhase != Phase::Starting) { error = "belt not started by the bridge"; return false; }
+  const float prevSpeed = gTargetSpeed;
+  const int prevIncline = gTargetIncline;
   gTargetSpeed = clampSpeed(speedKmh);
   gTargetIncline = clampIncline(incline);
   if (!fromProgram) gLastHeartbeat = millis();  // a program on the bridge is not a sign that someone is watching
-  if (!fromProgram) programUserTarget(gTargetSpeed, gTargetIncline);
+  if (!fromProgram)
+    programUserTarget(gTargetSpeed, gTargetIncline, fabsf(gTargetSpeed - prevSpeed) > 0.04f, gTargetIncline != prevIncline);
   if (gPhase == Phase::Running) sendTarget();  // while Starting it is sent once RUNNING
   event("target " + String(gTargetSpeed, 1) + " km/h incline " + String(gTargetIncline));
   return true;
@@ -495,6 +498,7 @@ String controlJson() {
 float controlMaxSpeed() { return maxSpeed(); }
 int controlMaxIncline() { return maxIncline(); }
 float controlTargetSpeed() { return gTargetSpeed; }
+int controlTargetIncline() { return gTargetIncline; }
 
 bool controlReported(float& speedKmh, int& incline) {
   fitshow::Status s;

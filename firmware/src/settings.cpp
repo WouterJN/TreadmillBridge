@@ -4,6 +4,7 @@
 
 #include "config.h"
 #include "bridge_json.h"
+#include "live.h"
 #include "log.h"
 
 #ifndef TREADMILL_ADDRESS
@@ -318,7 +319,9 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   prefs.putString("ntftok", n.ntfToken);
   prefs.putString("ntfuser", n.ntfUser);
   prefs.end();
+  bool loginTighter = (n.webLogin && !cfg.webLogin) || n.adminPass != cfg.adminPass;
   cfg = n;
+  if (loginTighter) liveCloseAll();  // open live pages must log in again
   restartNeeded = restart;
   logf("settings saved%s", restart ? " (restart needed for some changes)" : "");
   return true;

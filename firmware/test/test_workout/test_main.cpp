@@ -182,6 +182,11 @@ void test_fit_workout() {
   TEST_ASSERT_TRUE(s.find("incline 2-4%") != std::string::npos);
   size_t wkt = s.find("Intervals");
   TEST_ASSERT_EQUAL_UINT8(7, (uint8_t)f[wkt - 2]);  // num_valid_steps just before the name
+  // file_id time_created (header 14 + definition 21 + record header, type, manufacturer, product, serial)
+  auto created = [&]() { return f[45] | f[46] << 8 | f[47] << 16 | (uint32_t)f[48] << 24; };
+  TEST_ASSERT_EQUAL_UINT32(1797000000u - 631065600u, created());
+  TEST_ASSERT_TRUE(bridge::fitWorkout(p, 0, f, e));  // clock not set yet
+  TEST_ASSERT_EQUAL_HEX32(0xFFFFFFFFu, created());
   // too many different steps
   std::string big = "name: GPX\n";
   for (int i = 0; i < 150; i++) big += "100m - " + std::to_string(i % 13) + "\n";

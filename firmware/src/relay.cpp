@@ -343,8 +343,29 @@ int16_t gZwGrade = 0;       // last gradient from Zwift, 0.01 %
 bool gZwHave = false;
 uint32_t gZwAt = 0, gZwSentAt = 0;
 int gZwSent = -1, gZwWant = -1;
-uint8_t gZwSwallow = 0;      // treadmill replies to our own control point writes: not for the app
-uint32_t gZwSwallowUntil = 0;
+bool gZwCtrl = false;        // treadmill FTMS: control requested on this connection
+// Treadmill FTMS: replies the treadmill still owes to the bridge's own control point writes. They are not for the
+// app; app writes wait meanwhile, so a reply is never taken for the other's.
+uint8_t gZwOwed = 0;
+uint32_t gZwOwedUntil = 0;
+// App control point writes passed to the treadmill whose reply has not come yet (the bridge waits for them).
+uint8_t gAppCpOwed = 0;
+uint32_t gAppCpAt = 0;
+
+bool zwiftOwed() {
+  if (gZwOwed && (int32_t)(millis() - gZwOwedUntil) >= 0) gZwOwed = 0;  // no reply: give up waiting
+  return gZwOwed > 0;
+}
+bool appCpOwed() {
+  if (gAppCpOwed && millis() - gAppCpAt > 2000) gAppCpOwed = 0;
+  return gAppCpOwed > 0;
+}
+
+void zwiftReset() {
+  gZwHave = false;
+  gZwWant = gZwSent = -1;
+  gZwCtrl = false;
+}
 
 void zwiftGrade(int16_t g, const char* via) {
   bool first = !gZwHave;
@@ -359,15 +380,31 @@ void zwiftGrade(int16_t g, const char* via) {
 }
 
 void zwiftApply() {
+  static bool wasReady = false;
+  if (!anyClient()) {  // Zwift left: start fresh next time
+    if (gZwHave) zwiftReset();
+    return;
+  }
+  if (gTreadmillReady != wasReady) {  // treadmill (re)connected: incline and control are unknown again
+    wasReady = gTreadmillReady;
+    gZwSent = -1;
+    gZwCtrl = false;
+  }
+  float spd = 0;
+  int reportedInc = 0;
+  if (!gTreadmillReady || !controlReported(spd, reportedInc) || spd < 0.5f) {
+    gZwSent = -1;  // belt stopped: send the incline again once it runs
+    return;
+  }
   if (gZwWant < 0 || gZwWant == gZwSent) return;
   uint32_t now = millis();
   if (gZwSentAt && now - gZwSentAt < 2000) return;
   if (programActive()) return;  // the program sets the incline
   int inc = gZwWant;
   bool ok = false;
-  if (String(controlPhase()) == "running") {  // the bridge runs the belt: through control.cpp
+  if (String(controlPhase()) == "running") {  // the bridge runs the belt: through control.cpp, at the belt's speed
     String err;
-    ok = controlSetTarget(controlTargetSpeed(), inc, err, true);
+    ok = controlSetTarget(spd, inc, err, true);
     if (!ok) logf("ZWIFT: incline %d %% refused: %s", inc, err.c_str());
   } else if (gEmulate) {  // translated FTMS: as an app's "target incline" (without a reply to the app)
     gEmu.curIncline = (uint8_t)inc;
@@ -376,14 +413,20 @@ void zwiftApply() {
     bool haveS = treadmillLastStatus(s, age) && age < 3000 && s.hasMetrics;
     if (gEmu.running && haveS) fsControl({fitshow::CMD_CONTROL, 0x02, s.speedRaw, gEmu.curIncline});
     ok = gEmu.running && haveS;
-  } else {  // the treadmill's own FTMS
+  } else {  // the treadmill's own FTMS: not while it still owes the app (or us) a reply
+    if (zwiftOwed() || appCpOwed()) return;
     int16_t v = (int16_t)(inc * 10);
     const uint8_t req[1] = {0x00};
     const uint8_t cp[3] = {0x03, (uint8_t)v, (uint8_t)(v >> 8)};
-    gZwSwallow = 1;
-    if (gZwSent < 0 && treadmillRelayWriteFtmsCp(req, 1)) gZwSwallow++;  // ask for control once
-    gZwSwallowUntil = now + 1500;
+    gZwOwed = 0;
+    if (!gZwCtrl) {  // ask for control once per connection
+      if (!treadmillRelayWriteFtmsCp(req, 1)) return;
+      gZwOwed++;
+      gZwCtrl = true;
+    }
     ok = treadmillRelayWriteFtmsCp(cp, 3);
+    if (ok) gZwOwed++;
+    gZwOwedUntil = now + 1500;
   }
   gZwSentAt = now;
   if (ok) {
@@ -508,7 +551,7 @@ void relaySetup() {
     const uint8_t zero = 0;
     wn->setValue(&zero, 1);
     NimBLECharacteristic* wc = wahoo->createCharacteristic(NimBLEUUID("A026E03E-0A7D-4AB3-97FA-F1500F9FEB8B"),
-                                                           NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::INDICATE);
+                                                           NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::INDICATE);
     wc->setCallbacks(&gWahooWrite);
     logf("RELAY: Zwift hills (beta) on: Wahoo run service offered");
   }
@@ -601,10 +644,17 @@ void relayFromTreadmill(uint8_t src, const uint8_t* data, size_t len) {
     case SRC_FTMS_CONTROL: c = gFtmsCp; indicate = true; break;
   }
   if (!c) return;
-  if (src == SRC_FTMS_CONTROL && gZwSwallow && len >= 2 && data[0] == 0x80 && (data[1] == 0x00 || data[1] == 0x03) &&
-      (int32_t)(millis() - gZwSwallowUntil) < 0) {
-    gZwSwallow--;  // the reply to the bridge's own Zwift incline
-    return;
+  if (src == SRC_FTMS_CONTROL && len >= 3 && data[0] == 0x80) {
+    if (zwiftOwed()) {  // the reply to the bridge's own Zwift incline (app writes wait meanwhile)
+      gZwOwed--;
+      if (data[2] != 0x01) {
+        logf("ZWIFT: treadmill refused %s (result %u), will try again", data[1] == 0x00 ? "control" : "the incline", data[2]);
+        gZwSent = -1;
+        gZwCtrl = false;
+      }
+      return;
+    }
+    if (gAppCpOwed) gAppCpOwed--;
   }
   uint8_t bpm = 0, buf[64];
   if (len <= sizeof(buf) && (src == SRC_FITSHOW || src == SRC_FTMS_DATA) && strapForApps(bpm)) {
@@ -641,7 +691,10 @@ void relayLoop() {
 #if RELAY_ENABLED
   if (!gServer) return;
   AppWrite w;
-  while (xQueueReceive(gAppQueue, &w, 0) == pdTRUE) {
+  while (xQueuePeek(gAppQueue, &w, 0) == pdTRUE) {
+    bool cpPass = w.target == TO_FTMS_CP && !gEmulate && !(cfg.zwiftIncline && w.len >= 5 && w.data[0] == 0x11);
+    if (cpPass && zwiftOwed()) break;  // after the treadmill answered the bridge (at most 1.5 s)
+    xQueueReceive(gAppQueue, &w, 0);
     if (w.target == TO_WAHOO) {
       if (w.len >= 3 && w.data[0] == 0x11) zwiftGrade((int16_t)(w.data[1] | (w.data[2] << 8)), "Wahoo run service");
       else logf("APP->Wahoo %s (ignored)", hex(w.data, w.len).c_str());
@@ -659,6 +712,10 @@ void relayLoop() {
       continue;
     }
     bool ok = w.target == TO_FITSHOW ? treadmillRelayWriteFitshow(w.data, w.len) : treadmillRelayWriteFtmsCp(w.data, w.len);
+    if (ok && w.target == TO_FTMS_CP) {
+      gAppCpOwed++;
+      gAppCpAt = millis();
+    }
     gAppTx++;
     // Status polls (02 51 51 03) come every second: log only the first one.
     static bool pollLogged = false;
@@ -741,7 +798,7 @@ String relayZwiftJson() {
 #if RELAY_ENABLED
   if (!cfg.zwiftIncline) return "null";
   if (!gZwHave) return "{\"grade\":null}";
-  return "{\"grade\":" + String(gZwGrade / 100.0f, 1) + ",\"incline\":" + String(gZwSent) + ",\"age_s\":" +
+  return "{\"grade\":" + String(gZwGrade / 100.0f, 1) + ",\"incline\":" + (gZwSent >= 0 ? String(gZwSent) : String("null")) + ",\"age_s\":" +
          String((millis() - gZwAt) / 1000) + "}";
 #else
   return "null";
@@ -755,7 +812,7 @@ String relayStateText() {
              : gAppConnections > 0 ? "app connected" : (gAdvertising ? "advertising" : "idle");
   s += " as '" + cfg.bridgeName + "', FTMS " + (gEmulate ? "translated from FitShow" : "passed through") +
        (cfg.hrToApps ? ", strap heart rate to apps" : "") + (cfg.footpod ? ", footpod for watches" : "") + ", app->treadmill " + String(gAppTx) + ", treadmill->app " + String(gAppRx);
-  if (cfg.zwiftIncline) s += gZwHave ? ", Zwift gradient " + String(gZwGrade / 100.0f, 1) + " % -> incline " + String(gZwSent) + " %" : ", Zwift hills on (no gradient yet)";
+  if (cfg.zwiftIncline) s += gZwHave ? ", Zwift gradient " + String(gZwGrade / 100.0f, 1) + " %" + (gZwSent >= 0 ? " -> incline " + String(gZwSent) + " %" : String("")) : ", Zwift hills on (no gradient yet)";
   return s;
 #else
   return "disabled";

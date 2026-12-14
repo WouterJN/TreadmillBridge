@@ -9,6 +9,7 @@
 #include "fitshow.h"
 #include "hr.h"
 #include "log.h"
+#include "stats.h"
 #include "settings.h"
 #include "treadmill.h"
 #include "workout.h"
@@ -37,6 +38,9 @@ int gHoldIncline = 0;
 float gSeenSpd = -1;
 int gSeenInc = -1000;
 uint32_t gSpdSince = 0, gIncSince = 0;
+// The belt reached the value last sent (only then can a later difference be a change of yours, not a slow motor
+// or a treadmill that cannot go there).
+bool gSpdReached = false, gIncReached = false;
 
 float sentSpeedClamped() { return gSentSpeed > controlMaxSpeed() ? controlMaxSpeed() : gSentSpeed; }
 int sentInclineClamped() {
@@ -48,6 +52,7 @@ void holdSpeed(float v, const char* how) {
   gHoldS = true;
   gHoldSpeed = v;
   gSentSpeed = v;
+  gSpdReached = false;
   logf("PROGRAM: your speed %.1f km/h holds until the next step (%s)", v, how);
 }
 // What the program asks now: its own target, scaled incline, or your held value.
@@ -63,6 +68,7 @@ void holdIncline(int v, const char* how) {
   gHoldI = true;
   gHoldIncline = v;
   gSentIncline = v;
+  gIncReached = false;
   logf("PROGRAM: your incline %d %% holds until the next step (%s)", v, how);
 }
 
@@ -201,6 +207,7 @@ bool start(String& err) {
   gLast = "";
   gInclProg = false;
   gHoldS = gHoldI = false;
+  gSpdReached = gIncReached = false;
   gSeenSpd = -1;
   gSeenInc = -1000;
   logf("PROGRAM: '%s' started (%u steps)", gProg.name.c_str(), (unsigned)gProg.steps.size());
@@ -272,7 +279,11 @@ void programLoop() {
       return finish("finished: " + String(gProg.name.c_str()));
     }
     bool stepChanged = gRun.index() != gSentIdx;
-    if (stepChanged) gHoldS = gHoldI = false;
+    if (stepChanged) {  // a hold lasts until a step that sets that value again ("-" or no incline keeps it)
+      const workout::Step& st = gProg.steps[gRun.index()];
+      if (st.speed0 != workout::kKeep || st.hr) gHoldS = false;
+      if (st.incl0 != workout::kKeep) gHoldI = false;
+    }
     if (gProg.steps[gRun.index()].incl0 != workout::kKeep) gInclProg = true;
     float ts = gRun.speed();
     int ti = gHoldI ? gHoldIncline : effIncline();
@@ -282,9 +293,11 @@ void programLoop() {
       if (inc != gSeenInc) gIncSince = now;
       gSeenSpd = spd;
       gSeenInc = inc;
-      if (!gHoldS && spd > 0 && now - gLastSend > 4000 && now - gSpdSince > 3000 && fabsf(spd - sentSpeedClamped()) >= 0.25f)
+      if (fabsf(spd - sentSpeedClamped()) < 0.15f) gSpdReached = true;
+      if (inc == sentInclineClamped()) gIncReached = true;
+      if (!gHoldS && gSpdReached && spd > 0 && now - gLastSend > 4000 && now - gSpdSince > 3000 && fabsf(spd - sentSpeedClamped()) >= 0.25f)
         holdSpeed(spd, "changed on the treadmill");
-      if (!gHoldI && now - gLastSend > 4000 && now - gIncSince > 4000 && inc != sentInclineClamped())
+      if (!gHoldI && gIncReached && now - gLastSend > 4000 && now - gIncSince > 4000 && inc != sentInclineClamped())
         holdIncline(inc, "changed on the treadmill");
     }
     if (gHoldS) ts = gHoldSpeed;
@@ -294,6 +307,8 @@ void programLoop() {
     if (ts > 0 && differs && (stepChanged || now - gLastSend > 2000)) {
       String err;
       if (controlSetTarget(ts, ti, err, true)) {
+        if (fabsf(ts - gSentSpeed) > 0.04f) gSpdReached = false;
+        if (ti != gSentIncline) gIncReached = false;
         gSentSpeed = ts;
         gSentIncline = ti;
         gLastSend = now;
@@ -311,10 +326,10 @@ void programLoop() {
   }
 }
 
-void programUserTarget(float speedKmh, int incline) {
-  if (!gActive || !cfg.progManual || gSentIdx == SIZE_MAX || controlPhase() != "running") return;
-  if (fabsf(speedKmh - sentSpeedClamped()) > 0.04f) holdSpeed(speedKmh, "set by you");
-  if (incline != sentInclineClamped()) holdIncline(incline, "set by you");
+void programUserTarget(float speedKmh, int incline, bool speedChanged, bool inclineChanged) {
+  if (!gActive || !cfg.progManual || gSentIdx == SIZE_MAX || strcmp(controlPhase(), "running") != 0) return;
+  if (speedChanged && fabsf(speedKmh - sentSpeedClamped()) > 0.04f) holdSpeed(speedKmh, "set by you");
+  if (inclineChanged && incline != sentInclineClamped()) holdIncline(incline, "set by you");
 }
 
 String programStateText() {
@@ -411,7 +426,7 @@ void programRegisterApi(WebServer& srv, bool (*authFn)()) {
     if (!load(id, p, e)) return err(404, e.length() ? e : String("program not found"));
     std::vector<uint8_t> f;
     std::string fe;
-    if (!bridge::fitWorkout(p, (uint32_t)time(nullptr), f, fe)) return err(422, fe.c_str());
+    if (!bridge::fitWorkout(p, statsClockValid() ? (uint32_t)time(nullptr) : 0, f, fe)) return err(422, fe.c_str());
     server.sendHeader("Content-Disposition", "attachment; filename=\"" + id + ".fit\"");
     server.send_P(200, "application/octet-stream", (const char*)f.data(), f.size());
   });

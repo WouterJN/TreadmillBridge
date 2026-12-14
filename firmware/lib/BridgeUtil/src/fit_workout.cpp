@@ -102,7 +102,7 @@ bool fitWorkout(const workout::Program& p, uint32_t createdUtc, std::vector<uint
   Out o{out};
   const uint8_t kFile[] = {0, 1, ENUM, 1, 2, U16, 2, 2, U16, 3, 4, U32Z, 4, 4, U32};
   o.def(0, FILE_ID, kFile, 5);
-  o.u8(0), o.u8(5), o.u16(255), o.u16(1), o.u32(createdUtc ? createdUtc : 1), o.u32(createdUtc - kFitEpoch);
+  o.u8(0), o.u8(5), o.u16(255), o.u16(1), o.u32(createdUtc ? createdUtc : 1), o.u32(createdUtc >= kFitEpoch ? createdUtc - kFitEpoch : 0xFFFFFFFFu);  // invalid: clock not set
   const uint8_t kWkt[] = {4, 1, ENUM, 11, 1, ENUM, 6, 2, U16, 8, kNameLen, STR};
   o.def(1, WORKOUT, kWkt, 4);
   o.u8(1), o.u8(1), o.u8(1), o.u16((uint16_t)items.size()), o.str(p.name.empty() ? "Treadmill" : p.name, kNameLen);

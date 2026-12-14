@@ -683,7 +683,7 @@ function render(j){S=j;renderTablet(j);const c=j.control,m=metrics(j);lim=c.limi
  $('t-kcal').innerHTML=m.kcal+'<small>kcal</small>';$('t-hr').innerHTML=(m.hr||'–')+'<small>bpm</small>';$('t-steps').textContent=m.steps;
  $('t-avg').innerHTML=(m.secs>5&&m.dist?(m.dist/m.secs*3.6).toFixed(1):'–')+'<small>km/h</small>';
  const f=j.ftms_data||{},X=[['Elevation',f.elev_m,'m'],[f.power_w!==undefined?'Power':'Power (est.)',f.power_w!==undefined?f.power_w:j.power_w,'W'],['MET',f.met,''],['kcal/h',f.kcal_h,''],
-  ['Remaining',f.remaining_s!==undefined?fmtT(f.remaining_s):undefined,''],['Zwift gradient',j.zwift&&j.zwift.grade!=null&&j.zwift.age_s<30?j.zwift.grade.toFixed(1)+' % → '+j.zwift.incline:undefined,'%'],['Training',j.ftms_status&&j.ftms_status.training,'']].filter(x=>x[1]!==undefined&&x[1]!=='');
+  ['Remaining',f.remaining_s!==undefined?fmtT(f.remaining_s):undefined,''],['Zwift gradient',j.zwift&&j.zwift.grade!=null&&j.zwift.age_s<30?j.zwift.grade.toFixed(1)+' %'+(j.zwift.incline!=null?' → '+j.zwift.incline+' %':''):undefined,''],['Training',j.ftms_status&&j.ftms_status.training,'']].filter(x=>x[1]!==undefined&&x[1]!=='');
  $('xtiles').style.display=X.length?'':'none';
  $('xtiles').innerHTML=X.map(x=>'<div class="tile"><div class="l">'+x[0]+'</div><div class="v'+(/[a-z]{3}/i.test(x[1])?' txt':'')+'">'+String(x[1]).replace(/</g,'&lt;')+'<small>'+x[2]+'</small></div></div>').join('');
  const fs=j.fitshow_status||{},pb=$('prob');
@@ -696,7 +696,7 @@ function render(j){S=j;renderTablet(j);const c=j.control,m=metrics(j);lim=c.limi
  else if(appRun()&&Date.now()-dirty>4000){tSpeed=clampSp(m.speed);tInc=clampIn(m.inc);showTargets()}
  const msg=$('msg');if(j.app_connected&&!running())banner(msg,T(appRun()?'FitShow app workout: speed and incline changes here are sent to the treadmill too.':'The FitShow app is connected: start the workout in the app.')+' '+T('STOP here always works.'),'info');
  else if(msg.classList.contains('info'))banner(msg,'');
- if(!j._cached&&running()){if(LV.ws&&LV.ws.readyState===1)LV.ws.send('hb');else fetch('/api/control/heartbeat',{method:'POST'})}
+ if(!j._cached)hbWant=running();
  const kv=[['Treadmill',j.treadmill],['FitShow relay',j.relay],['Home Assistant',j.mqtt],['Zwift over Wi-Fi',j.dircon],['IP address',j.ip],['Wi-Fi signal',j.rssi+' dBm'],
   ['Uptime',fmtT(j.uptime_s)],['Free memory',Math.round(j.heap/1024)+' kB'],['Firmware',j.version+' ('+j.build+')'],['Last control event',c.last_event],
   ['Limits',lim.max_kmh+' km/h · '+T('incline')+' '+lim.max_incline+' · '+(lim.max_run_s?lim.max_run_s/60+' min':T('no time limit'))+' · '+T('auto-stop')+' '+(lim.auto_stop===false?T('off'):lim.heartbeat_s+' s')]];
@@ -711,6 +711,8 @@ function render(j){S=j;renderTablet(j);const c=j.control,m=metrics(j);lim=c.limi
  renderMaint(j.maint);renderUpd(j.update);renderProg(j.program);
  const now=Date.now();hist.push([now,m.speed,+m.inc,m.hr]);while(hist.length&&now-hist[0][0]>3600000)hist.shift();
  if(tab==='workout')spark();if(tab==='graph')draw()}
+let hbWant=false;
+function sendHb(){if(!hbWant||Date.now()-okAt>4000)return;if(LV.ws&&LV.ws.readyState===1)LV.ws.send('hb');else fetch('/api/control/heartbeat',{method:'POST'}).catch(()=>{})}
 async function refresh(){if(LV.on&&Date.now()-okAt<4000)return;try{const r=await fetch('/api/status',{cache:'no-store'}),j=await r.json();render(j);okAt=Date.now();
  refresh.n=(refresh.n||0)+1;if(refresh.n%5===1)try{localStorage.setItem('tb-status',JSON.stringify(j))}catch(e){}}catch(e){}}
 // live push (WebSocket on port 81): status every second and new log lines; polling takes over when it drops
@@ -1153,6 +1155,6 @@ function renderTablet(j){if(!$('tm').classList.contains('open'))return;const m=m
 if(location.hash==='#tablet')setTimeout(tmOpen,300);
 show(location.hash==='#tablet'?'workout':(location.hash||'#workout').slice(1).replace(/[^a-z]/g,'')||'workout');
 try{const c=JSON.parse(localStorage.getItem('tb-status')||'null');if(c){c._cached=1;render(c)}}catch(e){}  // no empty page while the first answer is on its way
-refresh();pollLog();setTimeout(fillTrack,1500);setInterval(refresh,1000);setInterval(pollLog,2000);liveConnect();
+refresh();pollLog();setTimeout(fillTrack,1500);setInterval(refresh,1000);setInterval(sendHb,1000);setInterval(pollLog,2000);liveConnect();
 setInterval(()=>{if(Date.now()-okAt>4000){pill('p-tm','off');$('state').textContent='bridge not reachable'}},1000);
 </script></body></html>

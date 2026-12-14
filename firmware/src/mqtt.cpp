@@ -375,6 +375,10 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
     else gWantIncline = constrain(v.toInt(), 0, controlMaxIncline());
     const char* ph = controlPhase();
     if (!strcmp(ph, "running") || !strcmp(ph, "starting")) {
+      // Change only what HA changed: the other value stays at the bridge's current target (a program step, or a
+      // change from the page), not at HA's own last value.
+      if (c == "speed") gWantIncline = controlTargetIncline();
+      else gWantSpeed = controlTargetSpeed();
       if (!controlSetTarget(gWantSpeed, gWantIncline, err)) logf("MQTT: target refused: %s", err.c_str());
     } else if (relayAppConnected()) {
       // FitShow app workout: change only what HA changed, keep the other value as the treadmill reports it.
