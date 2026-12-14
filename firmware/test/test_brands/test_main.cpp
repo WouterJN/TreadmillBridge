@@ -659,6 +659,80 @@ void test_ks1234() {
   (void)n;
 }
 
+void test_more_brands1() {
+  uint8_t b[24];
+  Reading r;
+  // True
+  truetm::Kind k;
+  TEST_ASSERT_TRUE(truetm::isName("TRUE TPS900", k));
+  TEST_ASSERT_EQUAL(truetm::TRUE_, k);
+  TEST_ASSERT_FALSE(truetm::isName("TRUE TREADMILL 0123", k));
+  TEST_ASSERT_TRUE(truetm::isName("WdWay179", k));
+  TEST_ASSERT_EQUAL(truetm::WDWAY, k);
+  TEST_ASSERT_TRUE(truetm::isName("Assault Treadmill 12", k));
+  uint8_t t[16] = {};
+  t[6] = 0x2C, t[7] = 0x01, t[14] = 25;  // 3.00 km/h, 2.5 %
+  TEST_ASSERT_TRUE(truetm::parse(t, 16, truetm::TRUE_, r));
+  TEST_ASSERT_EQUAL(300, r.speed100);
+  TEST_ASSERT_EQUAL(3, r.incline);
+  TEST_ASSERT_EQUAL(3, r.state);
+  TEST_ASSERT_FALSE(truetm::parse(t, 17, truetm::TRUE_, r));
+  // LifeSpan
+  expectBytes("A1 82 00 00 00", b, lifespan::query(lifespan::Q_SPEED, b));
+  expectBytes("D0 02 32 00 00", b, lifespan::speed(250, b));
+  uint8_t a[6];
+  size_t n = hexs("A1 AA 01 3C 00 00", a);  // 1.60 km/h (captured answer)
+  TEST_ASSERT_TRUE(lifespan::parse(a, n, lifespan::Q_SPEED, r));
+  TEST_ASSERT_EQUAL(160, r.speed100);
+  n = hexs("A1 AA 01 B5 00 00", a);  // 437 steps
+  TEST_ASSERT_TRUE(lifespan::parse(a, n, lifespan::Q_STEPS, r));
+  TEST_ASSERT_EQUAL(437, r.steps);
+  n = hexs("A1 AA 00 0C 1E 00", a);  // 0:12:30
+  TEST_ASSERT_TRUE(lifespan::parse(a, n, lifespan::Q_TIME, r));
+  TEST_ASSERT_EQUAL(750, r.seconds);
+  TEST_ASSERT_FALSE(lifespan::parse(a, n, lifespan::Q_NONE, r));
+  Write w[12];
+  TEST_ASSERT_EQUAL(4, lifespan::connectSequence(w, 12));
+  expectBytes("E4 00 F4 00 00", w[3].data, w[3].len);
+  // Focus: the frames its own app sends
+  expectBytes("F0 C3 03 00 00 00 B6", b, focus::control(0, 0, 0, b));
+  expectBytes("F0 C3 03 01 00 00 B7", b, focus::control(1, 0, 0, b));
+  expectBytes("F0 C3 03 02 00 00 B8", b, focus::control(2, 0, 0, b));
+  expectBytes("F0 C3 03 03 1E 00 D7", b, focus::control(3, 300, 0, b));
+  n = focus::connectSequence(w, 12);
+  TEST_ASSERT_EQUAL(8, n);
+  expectBytes("F0 C0 00 B0", w[0].data, w[0].len);
+  expectBytes("F0 C1 02 00 00 B3", w[1].data, w[1].len);
+  expectBytes("F0 C5 0A 00 00 00 00 00 00 00 00 00 00 BF", w[3].data, w[3].len);
+  expectBytes("F0 C4 05 00 3A 01 AF 4D F0", w[4].data, w[4].len);
+  expectBytes("F0 C6 01 01 B8", w[6].data, w[6].len);
+  uint8_t f[20] = {};
+  f[10] = 35, f[11] = 4;
+  TEST_ASSERT_TRUE(focus::parse(f, 20, r));
+  TEST_ASSERT_EQUAL(350, r.speed100);
+  TEST_ASSERT_EQUAL(4, r.incline);
+  TEST_ASSERT_TRUE(focus::isName("EW-TM-1234"));
+  // Pafers
+  expectBytes("55 0F 02 03 32", b, pafers::speed(350, b));
+  expectBytes("55 11 01 06", b, pafers::incline(6, b));
+  n = pafers::connectSequence(w, 12);
+  TEST_ASSERT_EQUAL(11, n);
+  for (size_t i = 0; i < n; i++)  // never a start or stop while connecting
+    TEST_ASSERT_FALSE(w[i].data[1] == 0x0A);
+  uint8_t p[13] = {0x55};
+  p[9] = 1, p[10] = 0;  // its "1 km/h while standing still"
+  TEST_ASSERT_TRUE(pafers::parse(p, 13, r));
+  TEST_ASSERT_EQUAL(0, r.state);
+  p[9] = 4, p[10] = 50, p[11] = 3;
+  TEST_ASSERT_TRUE(pafers::parse(p, 13, r));
+  TEST_ASSERT_EQUAL(450, r.speed100);
+  TEST_ASSERT_EQUAL(3, r.incline);
+  TEST_ASSERT_EQUAL(3, r.state);
+  n = hexs("55 09 01 00", a);
+  TEST_ASSERT_TRUE(pafers::parse(a, n, r));
+  TEST_ASSERT_EQUAL(0, r.state);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_pitpat_request);
@@ -679,5 +753,6 @@ int main() {
   RUN_TEST(test_fitime);
   RUN_TEST(test_sole);
   RUN_TEST(test_ks1234);
+  RUN_TEST(test_more_brands1);
   return UNITY_END();
 }

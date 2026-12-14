@@ -1053,6 +1053,210 @@ bool parseProps(const char* line, Reading& r, State& st) {
 
 }  // namespace ks1234
 
+// ---------- True / Assault / WdWay ----------
+
+namespace truetm {
+
+bool isName(const char* name, Kind& kind) {
+  if (!name) return false;
+  if (startsWithNoCase(name, "ASSAULT TREADMILL ")) return kind = ASSAULT, true;
+  if (startsWithNoCase(name, "WDWAY") && strlen(name) == 8) return kind = WDWAY, true;
+  if (!startsWithNoCase(name, "TRUE")) return false;
+  // "TRUE TREADMILL 123", "TRUE ELLIPTICAL 123" and "TRUE 1000" are other (FTMS) modules
+  for (const char* p : {"TRUE TREADMILL ", "TRUE ELLIPTICAL "}) {
+    size_t k = strlen(p);
+    if (startsWithNoCase(name, p) && strlen(name) >= k + 3) {
+      bool digits = true;
+      for (const char* c = name + k; *c; c++) digits &= isdigit((unsigned char)*c) != 0;
+      if (digits) return false;
+    }
+  }
+  if (startsWithNoCase(name, "TRUE 1000")) return false;
+  kind = TRUE_;
+  return true;
+}
+
+bool parse(const uint8_t* d, size_t n, Kind kind, Reading& r) {
+  auto spd = [&](size_t i) { r.speed100 = (uint16_t)le16(d + i); r.state = r.speed100 ? 3 : 0; };
+  switch (kind) {
+    case WDWAY:
+      if (n != 18) return false;
+      spd(6);
+      r.incline = (int8_t)((d[16] + 5) / 10);
+      return true;
+    case ASSAULT:
+      if (n != 16) return false;
+      spd(5);
+      return true;
+    default:
+      if (n == 16) spd(6), r.incline = (int8_t)((d[14] + 5) / 10);
+      else if (n == 19) spd(7);
+      else if (n == 4) r.incline = (int8_t)((d[2] + 5) / 10);
+      else return false;
+      return true;
+  }
+}
+
+}  // namespace truetm
+
+// ---------- LifeSpan ----------
+
+namespace lifespan {
+
+bool isName(const char* name) { return startsWithNoCase(name, "LIFESPAN"); }
+
+size_t query(Query q, uint8_t* out5) {
+  const uint8_t f[5] = {0xA1, (uint8_t)q, 0, 0, 0};
+  memcpy(out5, f, 5);
+  return 5;
+}
+
+size_t speed(uint16_t speed100, uint8_t* out5) {
+  const uint8_t f[5] = {0xD0, (uint8_t)(speed100 / 100), (uint8_t)(speed100 % 100), 0, 0};
+  memcpy(out5, f, 5);
+  return 5;
+}
+
+size_t connectSequence(Write* out, size_t max) {
+  static const uint8_t kSeq[][5] = {{0x02, 0, 0, 0, 0}, {0xC2, 0, 0, 0, 0}, {0xE9, 0xFF, 0, 0, 0}, {0xE4, 0x00, 0xF4, 0, 0}};
+  size_t k = 0;
+  for (; k < 4 && k < max; k++) {
+    out[k].len = 5;
+    memcpy(out[k].data, kSeq[k], 5);
+    out[k].gapMs = 300;  // one answer per request
+  }
+  return k;
+}
+
+bool parse(const uint8_t* d, size_t n, Query last, Reading& r) {
+  if (n < 4 || d[0] != 0xA1) return false;
+  switch (last) {
+    case Q_SPEED:
+      if (d[3] > 99) return false;
+      r.speed100 = (uint16_t)(d[2] * 100 + d[3]);
+      r.state = r.speed100 ? 3 : 0;
+      return true;
+    case Q_DIST:
+      r.distM = d[2] * 1000u + d[3] * 10u;
+      return true;
+    case Q_KCAL:
+      r.kcal = be16(d + 2);
+      return true;
+    case Q_STEPS:
+      r.steps = be16(d + 2);
+      return true;
+    case Q_TIME:
+      if (n < 5) return false;
+      r.seconds = d[2] * 3600u + d[3] * 60u + d[4];
+      return true;
+    default:
+      return false;
+  }
+}
+
+}  // namespace lifespan
+
+// ---------- Focus ----------
+
+namespace focus {
+
+bool isName(const char* name) { return startsWithNoCase(name, "EW-TM-") || startsWithNoCase(name, "E450"); }
+
+size_t frame(uint8_t cmd, const uint8_t* data, size_t n, uint8_t* out, size_t cap) {
+  if (n + 4 > cap || n > 250) return 0;
+  out[0] = 0xF0;
+  out[1] = cmd;
+  out[2] = (uint8_t)n;
+  if (n) memcpy(out + 3, data, n);
+  uint8_t sum = 0;
+  for (size_t i = 0; i < n + 3; i++) sum += out[i];
+  out[n + 3] = sum;
+  return n + 4;
+}
+
+size_t control(uint8_t op, uint16_t speed100, int incline, uint8_t* out7) {
+  const uint8_t d[3] = {op, (uint8_t)clampInt((speed100 + 5) / 10, 0, 220), (uint8_t)clampInt(incline, 0, 15)};
+  return frame(0xC3, d, 3, out7, 7);
+}
+
+size_t connectSequence(Write* out, size_t max) {
+  static const uint8_t z10[10] = {};
+  static const uint8_t c1[] = {0x00, 0x00}, c4[] = {0x00, 0x3A, 0x01, 0xAF, 0x4D}, c6[] = {0x01};
+  struct Step { uint8_t cmd; const uint8_t* d; uint8_t n; };
+  const Step steps[] = {{0xC0, nullptr, 0}, {0xC1, c1, 2}, {0xC3, z10, 3}, {0xC5, z10, 10}, {0xC4, c4, 5},
+                        {0xC3, z10, 3}, {0xC6, c6, 1}, {0xC3, z10, 3}};
+  size_t k = 0;
+  for (const Step& st : steps) {
+    if (k >= max) break;
+    out[k].len = (uint8_t)frame(st.cmd, st.d, st.n, out[k].data, sizeof(out[k].data));
+    out[k].gapMs = 300;
+    k++;
+  }
+  return k;
+}
+
+bool parse(const uint8_t* d, size_t n, Reading& r) {
+  if (n != 20) return false;
+  r.speed100 = (uint16_t)(d[10] * 10);
+  r.incline = (int8_t)(d[11] > 15 ? 15 : d[11]);
+  r.state = r.speed100 ? 3 : 0;
+  return true;
+}
+
+}  // namespace focus
+
+// ---------- Pafers ----------
+
+namespace pafers {
+
+bool isName(const char* name) { return startsWithNoCase(name, "PAFERS_"); }
+
+size_t speed(uint16_t speed100, uint8_t* out5) {
+  const uint8_t f[5] = {0x55, 0x0F, 0x02, (uint8_t)(speed100 / 100), (uint8_t)(speed100 % 100)};
+  memcpy(out5, f, 5);
+  return 5;
+}
+
+size_t incline(int inc, uint8_t* out4) {
+  const uint8_t f[4] = {0x55, 0x11, 0x01, (uint8_t)clampInt(inc, 0, 15)};
+  memcpy(out4, f, 4);
+  return 4;
+}
+
+size_t connectSequence(Write* out, size_t max) {
+  static const uint8_t s9[] = {0x55, 0x08, 0x01, 0x01}, s1[] = {0x55, 0xBB, 0x01, 0xFF}, s2[] = {0x55, 0x0C, 0x01, 0xFF},
+                       s3[] = {0x55, 0x1F, 0x01, 0xFF}, s5[] = {0x55, 0x01, 0x06, 0x39, 0x01, 0x32, 0x19, 0xA5, 0x32},
+                       s6[] = {0x55, 0x15, 0x01, 0x00}, s7b[] = {0x55, 0x0F, 0x02, 0x00, 0x0A},
+                       s7[] = {0x55, 0x0F, 0x02, 0x01, 0x00}, s8[] = {0x55, 0x11, 0x01, 0x00};
+  struct Step { const uint8_t* d; uint8_t n; };
+  // the stop (0A 01 02) its own app sends while connecting is left out: the bridge never moves the belt by itself
+  const Step steps[] = {{s9, 4}, {s1, 4}, {s2, 4}, {s3, 4}, {kKeepAlive, 13}, {s5, 9},
+                        {s6, 4}, {s7b, 5}, {s7, 5}, {s8, 4}, {s9, 4}};
+  size_t k = 0;
+  for (const Step& st : steps) {
+    if (k >= max) break;
+    out[k].len = st.n;
+    memcpy(out[k].data, st.d, st.n);
+    out[k].gapMs = 300;
+    k++;
+  }
+  return k;
+}
+
+bool parse(const uint8_t* d, size_t n, Reading& r) {
+  if (n == 4 && d[0] == 0x55 && d[1] == 0x09 && d[2] == 0x01) {
+    if (d[3] == 0) r.state = 0, r.speed100 = 0;
+    return true;
+  }
+  if (n != 13 || d[10] > 99) return false;
+  r.speed100 = (uint16_t)(d[9] * 100 + d[10]);
+  r.incline = (int8_t)(d[11] > 15 ? 15 : d[11]);
+  r.state = r.speed100 > 100 ? 3 : 0;  // it reports 1 km/h also when the belt stands still
+  return true;
+}
+
+}  // namespace pafers
+
 const char* unsupportedBrand(const char* name) {
   static const struct {
     const char* prefix;

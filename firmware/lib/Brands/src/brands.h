@@ -344,6 +344,63 @@ struct State {
 bool parseProps(const char* line, Reading& r, State& st);
 }  // namespace ks1234
 
+// True (and Assault, WdWay): status only, notifications on A026E01D in service A026EE07-0A7D-4AB3-97FA-F1500F9FEB8B.
+//   16 bytes: [6..7] speed 0.01 km/h (little-endian), [14] incline 0.1 %; 19 bytes: [7..8] speed; 4 bytes: [2]
+//   incline 0.1 %. Assault: 16 bytes, speed [5..6]. WdWay: 18 bytes, speed [6..7], incline [16] 0.1 %.
+namespace truetm {
+enum Kind : uint8_t { TRUE_, ASSAULT, WDWAY };
+bool isName(const char* name, Kind& kind);
+constexpr const char* kService = "a026ee07-0a7d-4ab3-97fa-f1500f9feb8b";
+constexpr const char* kNotify = "a026e01d-0a7d-4ab3-97fa-f1500f9feb8b";
+// Updates speed/incline in r; true if it was a known frame.
+bool parse(const uint8_t* d, size_t n, Kind kind, Reading& r);
+}  // namespace truetm
+
+// LifeSpan walking desks: FFF0, write FFF2, notify FFF1, 5-byte requests, one answer each (A1 AA x y ..):
+//   A1 82 speed (x + y/100 km/h), A1 85 distance (x + y/100 km), A1 87 kcal (x y big-endian), A1 89 time
+//   (x h, y min, next s), A1 88 steps (x y big-endian). D0 <whole> <hundredths> 00 00 = speed, E1 = start,
+//   E0 = stop. Connect: 02, C2, E9 FF, E4 00 F4.
+namespace lifespan {
+bool isName(const char* name);  // "LIFESPAN…"
+enum Query : uint8_t { Q_NONE = 0, Q_SPEED = 0x82, Q_DIST = 0x85, Q_STEPS = 0x88, Q_KCAL = 0x87, Q_TIME = 0x89 };
+size_t query(Query q, uint8_t* out5);
+size_t speed(uint16_t speed100, uint8_t* out5);
+constexpr uint8_t kStart[] = {0xE1, 0, 0, 0, 0};
+constexpr uint8_t kStop[] = {0xE0, 0, 0, 0, 0};
+size_t connectSequence(Write* out, size_t max);
+// The answer to the last query, into r. False if it does not look like one.
+bool parse(const uint8_t* d, size_t n, Query last, Reading& r);
+}  // namespace lifespan
+
+// Focus (EW-TM-…, E450…): FFF0, write FFF2, notify FFF1. Frames F0 <cmd> <n> <n bytes> <sum of all before>.
+//   C3 03 <op> <speed 0.1 km/h> <incline>: op 00 = keep-alive, 01 start, 02 stop, 03 speed + incline.
+//   Status: 20 bytes, [10] speed 0.1 km/h, [11] incline.
+namespace focus {
+bool isName(const char* name);
+size_t frame(uint8_t cmd, const uint8_t* data, size_t n, uint8_t* out, size_t cap);
+size_t control(uint8_t op, uint16_t speed100, int incline, uint8_t* out7);
+size_t connectSequence(Write* out, size_t max);
+bool parse(const uint8_t* d, size_t n, Reading& r);
+}  // namespace focus
+
+// Pafers (PAFERS_…; the same name is used by its bikes and rowers): service 72D70001-501F-46F7-95F9-23846EE1ABA3,
+//   write …0002, notify …0003. Frames 55 <cmd> <n> <data>: 0A 01 01 start, 0A 01 02 stop, 0F 02 <km/h> <1/100>
+//   speed, 11 01 <incline> incline, 0D 0A FF.. keep-alive. Status: 13 bytes, [9] + [10]/100 km/h, [11] incline;
+//   55 09 01 01 / 00 = started / stopped on the console.
+namespace pafers {
+bool isName(const char* name);
+constexpr const char* kService = "72d70001-501f-46f7-95f9-23846ee1aba3";
+constexpr const char* kWrite = "72d70002-501f-46f7-95f9-23846ee1aba3";
+constexpr const char* kNotify = "72d70003-501f-46f7-95f9-23846ee1aba3";
+size_t speed(uint16_t speed100, uint8_t* out5);
+size_t incline(int incline, uint8_t* out4);
+constexpr uint8_t kStart[] = {0x55, 0x0A, 0x01, 0x01};
+constexpr uint8_t kStop[] = {0x55, 0x0A, 0x01, 0x02};
+constexpr uint8_t kKeepAlive[] = {0x55, 0x0D, 0x0A, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+size_t connectSequence(Write* out, size_t max);
+bool parse(const uint8_t* d, size_t n, Reading& r);
+}  // namespace pafers
+
 // Brands with their own protocol that the bridge recognises but does not read (yet). nullptr if none.
 const char* unsupportedBrand(const char* name);
 

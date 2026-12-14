@@ -74,6 +74,10 @@ exported or uploaded wherever you like). No app, no cloud, no account.
 | **Eslinker** walking pads | ESANGLINKER: reads and controls (including its pairing); other Eslinker pads: reads |
 | **Ypoo** | FTMS, including the unlock it needs before it accepts commands |
 | **Nautilus / Schwinn / Bowflex** | Reads (their speed cannot be set over Bluetooth), translated to FTMS |
+| **LifeSpan** walking desks | Reads and controls the speed, translated to FTMS |
+| **Focus** (EW-TM, E450) | Reads and controls speed and incline, translated to FTMS |
+| **Pafers** | Reads and controls speed and incline, translated to FTMS (choose it once in the treadmill picker: its bikes and rowers share the name) |
+| **True** / **Assault** / **WdWay** (older True modules) | Reads speed and incline, translated to FTMS |
 
 Most treadmills that work with Zwift, Kinomap or the FitShow app speak one of these. Brand protocols are recognised
 by the treadmill's Bluetooth name. Does yours not show up? See [Treadmill not found?](#3-open-the-dashboard): one

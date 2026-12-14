@@ -8,7 +8,8 @@ update when its version is higher than the installed one.
 ### New
 - More treadmills: **Sperax P3 Max** (with incline), **KingSmith** C2 / G1 / G1 Pro / MX16 / X21 / K12 Pro / K9,
   **Merach** walking pads, **RZ_TreadMil**, **LJJ / Abonow** and **GFit** (Cultsport, Fitkit, Voit, RunnerT), and
-  **Sole** and other Dyaco consoles (F63, F65, F80, F85, F89, S77, TT8, ST90, Xterra, Fuel).
+  **Sole** and other Dyaco consoles (F63, F65, F80, F85, F89, S77, TT8, ST90, Xterra, Fuel), **LifeSpan**,
+  **Focus**, **Pafers**, and **True** / **Assault** / **WdWay** (reading).
 - The bridge refuses commands that another website sends through your browser (with your saved login).
 - Safety logic (auto-stop, "your changes hold" detection, Zwift incline) in its own library with unit tests; fuzz
   tests, sanitizers, static analysis and test coverage run on every push.

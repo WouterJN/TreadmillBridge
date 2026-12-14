@@ -15,6 +15,9 @@ int main(int argc,char** argv){long N=argc>1?atol(argv[1]):400000;
   uint8_t rep[64];size_t rl=0;echelon::handle(b,n,R()%2,r,rep,rl);uint8_t u[8];echelon::unlockAnswer(b,n,u);
   uint8_t x=0;eslinker::handle(b,n,R()%2,r,x);eslinker::crc8(b,n);
   sperax::parseP3(0x19,b,n,r);rz::parse(b,n,r);fitime::parseGfit(b,n,r);fitime::parseHnk(b,n,r);
+  truetm::parse(b,n,(truetm::Kind)(R()%3),r);lifespan::parse(b,n,(lifespan::Query)(0x80+R()%12),r);
+  focus::parse(b,n,r);pafers::parse(b,n,r);{uint8_t q[24];focus::frame(b[0],b,n,q,(size_t)(R()%24));
+  focus::control(b[0],(uint16_t)R(),(int)(R()%60)-20,q);pafers::speed((uint16_t)R(),q);lifespan::speed((uint16_t)R(),q);}
   static sole::Info si;size_t sl=0;sole::handle(b,n,r,si,rep,sl);
   uint8_t o[200];merach::frame(b,n,o,(size_t)(R()%120));rz::command(b[0],b[1%96],b,n,o,(size_t)(R()%120));
   merach::speedIncline((uint16_t)R(),(int)(R()%200)-50,o);rz::speedIncline((uint16_t)R(),(int)(R()%200)-50,o,sizeof(o));
@@ -27,5 +30,6 @@ int main(int argc,char** argv){long N=argc>1?atol(argv[1]):400000;
   std::string nm((const char*)b,n<24?n:24);bool s4;bool es;spirit::Model m;
   pitpat::isName(nm.c_str());sperax::isName(nm.c_str());domyos::isName(nm.c_str());spirit::isName(nm.c_str(),m);
   nautilus::isName(nm.c_str());echelon::isName(nm.c_str(),s4);eslinker::isName(nm.c_str(),es);sperax::isP3Name(nm.c_str());rz::isName(nm.c_str());
-  fitime::isHnkName(nm.c_str());sole::isName(nm.c_str());unsupportedBrand(nm.c_str());}
+  fitime::isHnkName(nm.c_str());sole::isName(nm.c_str());{truetm::Kind tk;truetm::isName(nm.c_str(),tk);}
+  lifespan::isName(nm.c_str());focus::isName(nm.c_str());pafers::isName(nm.c_str());unsupportedBrand(nm.c_str());}
  printf("brands: %ld random frames and names through every decoder\n",N);}
