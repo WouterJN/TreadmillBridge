@@ -3,7 +3,7 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
-## [Unreleased]
+## [0.18.0] - 2026-12-14
 
 ### New
 - **Programs**, run by the bridge itself: steps by time or distance, ramps, repeats and heart-rate steps, in a
