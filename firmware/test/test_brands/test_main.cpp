@@ -173,7 +173,7 @@ void test_names() {
   TEST_ASSERT_FALSE(sperax::isName("SPERAX_F1"));  // FTMS model
   TEST_ASSERT_TRUE(domyos::isName("Domyos-TC-1234"));
   TEST_ASSERT_FALSE(domyos::isName("Domyos-Bike-99"));
-  TEST_ASSERT_EQUAL_STRING("KingSmith R2", unsupportedBrand("KS-NACH-MXG-1"));
+  TEST_ASSERT_NULL(unsupportedBrand("KS-NACH-MXG-1"));  // supported now
   TEST_ASSERT_NULL(unsupportedBrand("ECH-STRIDE-123"));  // supported now
   TEST_ASSERT_NULL(unsupportedBrand("TR200i"));
   TEST_ASSERT_NULL(unsupportedBrand(nullptr));
@@ -656,6 +656,24 @@ void test_ks1234() {
   TEST_ASSERT_EQUAL(0, r.state);
   TEST_ASSERT_EQUAL(600, r.maxSpeed100);
   TEST_ASSERT_FALSE(ks1234::parseProps("servers 0", r, st));
+  // another firmware's alphabet: read right once the bridge uses it
+  for (int t = 0; t < ks1234::kTables; t++) {
+    ks1234::Lines lt;
+    lt.setTable(t);
+    std::string got;
+    size_t m = ks1234::encode("props runState 1 CurrentSpeed 3.2", w, sizeof(w), t);
+    lt.feed(w, m, [&](const char* l) { got = l; });
+    TEST_ASSERT_EQUAL_STRING("props runState 1 CurrentSpeed 3.2", got.c_str());
+    TEST_ASSERT_EQUAL(t, lt.table());
+  }
+  int tb = -1;
+  TEST_ASSERT_TRUE(ks1234::isName("KS-NACH-MXG", tb));
+  TEST_ASSERT_EQUAL(6, tb);
+  TEST_ASSERT_TRUE(ks1234::isName("KS-NGCH-G1C", tb));
+  TEST_ASSERT_EQUAL(5, tb);
+  TEST_ASSERT_TRUE(ks1234::isName("KS-HC-R1AC", tb));
+  TEST_ASSERT_EQUAL(0, tb);
+  TEST_ASSERT_FALSE(ks1234::isName("KS-H1", tb));
   (void)n;
 }
 
@@ -680,7 +698,7 @@ void test_more_brands1() {
   // LifeSpan
   expectBytes("A1 82 00 00 00", b, lifespan::query(lifespan::Q_SPEED, b));
   expectBytes("D0 02 32 00 00", b, lifespan::speed(250, b));
-  uint8_t a[6];
+  uint8_t a[16];
   size_t n = hexs("A1 AA 01 3C 00 00", a);  // 1.60 km/h (captured answer)
   TEST_ASSERT_TRUE(lifespan::parse(a, n, lifespan::Q_SPEED, r));
   TEST_ASSERT_EQUAL(160, r.speed100);
@@ -731,6 +749,40 @@ void test_more_brands1() {
   n = hexs("55 09 01 00", a);
   TEST_ASSERT_TRUE(pafers::parse(a, n, r));
   TEST_ASSERT_EQUAL(0, r.state);
+  // KICKR RUN
+  expectBytes("02 35 B7 0C 00 FF", b, kickrun::speed(300, true, b));  // 3.0 km/h = 833333 um/s
+  expectBytes("02 00 00 00 00 0A", b, kickrun::speed(0, false, b));
+  uint8_t rp[8];
+  size_t rl = 0;
+  n = hexs("FE 86 01 11 22 33 44 00", a);
+  TEST_ASSERT_EQUAL(3, kickrun::handle(a, n, rp, rl));
+  expectBytes("87 11 22 33 44", rp, rl);
+  n = hexs("FD E0 01 AB CD", a);
+  TEST_ASSERT_EQUAL(1, kickrun::handle(a, n, rp, rl));
+  expectBytes("E0 AB CD", rp, rl);
+  n = hexs("FD E0 02 00 00", a);
+  TEST_ASSERT_EQUAL(2, kickrun::handle(a, n, rp, rl));
+  TEST_ASSERT_EQUAL(0, rl);
+  TEST_ASSERT_TRUE(kickrun::isName("KICKR RUN 1A2B"));
+  // Octane: the connect frames follow its checksum rule; a frame with cadence 90 and pace 6:00 /km, in two pieces
+  for (const uint8_t* f : {octane::kInit1, octane::kInit2}) {
+    uint8_t sm = 0;
+    for (int i = 2; i < 6; i++) sm += f[i];
+    TEST_ASSERT_EQUAL(0, sm);
+  }
+  uint8_t o[12] = {0xA5, 0x08, 0x3A, 90, 0x00, 0x23, 0x68, 0x01, 0x01, 0};
+  uint8_t sm = 0;
+  for (int i = 2; i < 9; i++) sm += o[i];
+  o[9] = (uint8_t)(0x100 - sm);
+  octane::Assembler as;
+  Reading q;
+  TEST_ASSERT_FALSE(as.feed(o, 5, q));
+  TEST_ASSERT_TRUE(as.feed(o + 5, 5, q));
+  TEST_ASSERT_EQUAL(1000, q.speed100);  // 360 s/km = 10 km/h
+  TEST_ASSERT_EQUAL(3, q.state);
+  o[9] ^= 1;
+  TEST_ASSERT_FALSE(octane::parseFrame(o, 10, q));
+  TEST_ASSERT_TRUE(octane::isName("ZR8 1234"));
 }
 
 int main() {

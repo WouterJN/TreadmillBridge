@@ -119,6 +119,7 @@ bool gWarnedSilent = false;
 
 // FTMS (standard protocol) test state
 bool gHasFtms = false;
+bool gTechnogym = false;  // Technogym MyRun: FTMS with a coded "request control"
 NimBLERemoteCharacteristic* gFtmsCp = nullptr;  // control point, used only by control.cpp
 uint8_t gFtmsRespOp = 0, gFtmsRespResult = 0;
 uint32_t gFtmsRespMs = 0;
@@ -142,11 +143,15 @@ bool gWpLogged = false;
 // FitShow control from control.cpp (with all its limits, STOP always) is translated into their commands (brControl).
 enum Brand : uint8_t {
   BR_NONE, BR_PITPAT, BR_SPERAX, BR_DOMYOS, BR_SPIRIT, BR_NAUTILUS, BR_ECHELON, BR_ESLINKER,
-  BR_MERACH, BR_RZ, BR_GFIT, BR_HNK, BR_SOLE, BR_KS1234, BR_TRUE, BR_LIFESPAN, BR_FOCUS, BR_PAFERS
+  BR_MERACH, BR_RZ, BR_GFIT, BR_HNK, BR_SOLE, BR_KS1234, BR_TRUE, BR_LIFESPAN, BR_FOCUS, BR_PAFERS, BR_KICKRUN, BR_OCTANE
 };
 const char* const kBrandNames[] = {"", "PitPat", "Sperax", "Domyos", "Spirit", "Nautilus", "Echelon", "Eslinker",
                                    "Merach", "RZ_TreadMil", "GFit", "LJJ (HNK)", "Sole", "KingSmith",
-                                   "True", "LifeSpan", "Focus", "Pafers"};
+                                   "True", "LifeSpan", "Focus", "Pafers", "KICKR RUN", "Octane"};
+brands::octane::Assembler gOctAsm;
+bool gKrFirst = true;      // KICKR RUN: the first speed command has its own flag
+bool gKrRemote = false;    // ... and remote control is switched on once
+bool gKrFtmsCtl = false;   // ... its FTMS control point (incline) taken once
 brands::truetm::Kind gTrueKind = brands::truetm::TRUE_;
 brands::lifespan::Query gLsQuery = brands::lifespan::Q_NONE;  // the answer that comes next
 uint8_t gLsPoll = 0;
@@ -194,9 +199,12 @@ Brand brandForName(const std::string& n) {
   if (brands::rz::isName(n.c_str())) return BR_RZ;
   if (brands::fitime::isHnkName(n.c_str())) return BR_HNK;
   if (brands::sole::isName(n.c_str())) return BR_SOLE;
+  int kst;
+  if (brands::ks1234::isName(n.c_str(), kst)) return BR_KS1234;
   if (brands::lifespan::isName(n.c_str())) return BR_LIFESPAN;
   if (brands::focus::isName(n.c_str())) return BR_FOCUS;
   if (brands::pafers::isName(n.c_str())) return BR_PAFERS;
+  if (brands::octane::isName(n.c_str())) return BR_OCTANE;
   brands::truetm::Kind tk;
   if (brands::truetm::isName(n.c_str(), tk)) return BR_TRUE;
   if (brands::domyos::isName(n.c_str())) return BR_DOMYOS;
@@ -372,6 +380,7 @@ void onFtmsData(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { queue
 void onFtmsMachine(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { queuePacket(SRC_FTMS_MACHINE, d, n); }
 void onFtmsTraining(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { queuePacket(SRC_FTMS_TRAINING, d, n); }
 void onFtmsCp(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { queuePacket(SRC_FTMS_CONTROL, d, n); }
+void onIgnore(NimBLERemoteCharacteristic*, uint8_t*, size_t, bool) {}  // indications that must be enabled only
 void onWalkingPad(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { queuePacket(SRC_WALKINGPAD, d, n); }
 void onBrand(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { queuePacket(SRC_BRAND, d, n); }
 
@@ -469,6 +478,27 @@ bool setupFtms() {
   gFtmsCp = svc->getCharacteristic(NimBLEUUID(ftms::UUID_CONTROL_POINT));
   if (gFtmsCp && !subscribe(gFtmsCp, onFtmsCp)) gFtmsCp = nullptr;
   logf("FTMS control point: %s", gFtmsCp ? "available" : "not available");
+  // Merach MRK-T: its control point needs an unlock on its own characteristic (in a service of its own).
+  for (auto* s2 : gClient->getServices(false)) {
+    NimBLERemoteCharacteristic* c = s2->getCharacteristic(NimBLEUUID(brands::merachunlock::kChr));
+    if (!c) continue;
+    subscribe(c, onIgnore);  // its answer comes as an indication; not an FTMS control point reply
+    bool ok = c->writeValue(brands::merachunlock::kUnlock, sizeof(brands::merachunlock::kUnlock), false);
+    logf("FTMS: Merach unlock %s", ok ? "sent" : "failed");
+    break;
+  }
+  // Technogym MyRun: settings as text on its own characteristic, one byte per write.
+  gTechnogym = false;
+  for (auto* s2 : gClient->getServices(false)) {
+    NimBLERemoteCharacteristic* c = s2->getCharacteristic(NimBLEUUID(brands::technogym::kCustom));
+    if (!c) continue;
+    gTechnogym = true;
+    if (gFtmsCp) gFtmsCp->writeValue(brands::technogym::kRequestControl, sizeof(brands::technogym::kRequestControl), true);
+    for (const char* line : brands::technogym::kSettings)
+      for (const char* p = line; *p; p++) c->writeValue((const uint8_t*)p, 1, false);
+    logf("FTMS: Technogym MyRun settings sent (control point with its code)");
+    break;
+  }
   // Ypoo: the control point only listens after an unlock on its own characteristic in the FTMS service.
   if (NimBLERemoteCharacteristic* u = svc->getCharacteristic(NimBLEUUID(brands::ypoo::kUnlockChr))) {
     bool ok = u->writeValue(brands::ypoo::kUnlock, sizeof(brands::ypoo::kUnlock), !u->canWriteNoResponse());
@@ -500,13 +530,18 @@ bool brandTry(Brand b, const NimBLEUUID& svcId, const NimBLEUUID& wId, const Nim
 // KingSmith: one text line, base64 + \\r, in 20-byte writes.
 void ksSend(const char* line, uint16_t gapMs = 300) {
   uint8_t w[160];
-  size_t n = brands::ks1234::encode(line, w, sizeof(w));
+  size_t n = brands::ks1234::encode(line, w, sizeof(w), gKsLines.table());
   for (size_t i = 0; i < n; i += 20) brQueue(w + i, n - i < 20 ? n - i : 20, i + 20 >= n ? gapMs : 20);
   logf("KingSmith TX '%s'", line);
 }
 
+uint32_t gKsHelloAt = 0;  // last handshake; no answer at all = the next alphabet
+uint8_t gKsTries = 0;
+bool gKsHeard = false;
+
 void ksConnect() {
   char b[80];
+  gKsHelloAt = millis();
   ksSend("shake");
   snprintf(b, sizeof(b), "time_posix %lu", (unsigned long)time(nullptr));
   ksSend(b);
@@ -562,6 +597,14 @@ void setupBrand(Brand byName) {
     }
     return;
   }
+  if (byName == BR_OCTANE && brandTry(BR_OCTANE, NimBLEUUID(brands::octane::kService), NimBLEUUID(brands::octane::kWrite),
+                                      NimBLEUUID(brands::octane::kNotify))) {
+    gOctAsm = brands::octane::Assembler();
+    brQueue(brands::octane::kInit1, sizeof(brands::octane::kInit1), 300);
+    brQueue(brands::octane::kInit2, sizeof(brands::octane::kInit2), 300);
+    logf("Octane: status only (speed from its pace)");
+    return;
+  }
   if (byName == BR_LIFESPAN && brandTry(BR_LIFESPAN, u16[0], u16[2], u16[1])) {
     brands::Write w[6];
     size_t k = brands::lifespan::connectSequence(w, 6);
@@ -581,6 +624,22 @@ void setupBrand(Brand byName) {
     brands::Write w[12];
     size_t k = brands::pafers::connectSequence(w, 12);
     for (size_t i = 0; i < k; i++) brQueue(w[i].data, w[i].len, w[i].gapMs);
+    return;
+  }
+  if (byName == BR_KICKRUN) {  // next to FTMS: data and incline from/to FTMS, speed on its own characteristic
+    for (auto* svc : gClient->getServices(false)) {
+      NimBLERemoteCharacteristic* c = svc->getCharacteristic(NimBLEUUID(brands::kickrun::kCommand));
+      if (!c) continue;
+      subscribe(c, onBrand);  // the paddle handshake comes here
+      gBrand = BR_KICKRUN;
+      gBrWrite = c;
+      gKrFirst = true;
+      gKrRemote = gKrFtmsCtl = false;
+      logf("KICKR RUN: speed on %s, incline over FTMS; it follows a new speed after a push on its paddle",
+           brands::kickrun::kCommand);
+      logf("KICKR RUN: a stop from the bridge may also wait for the paddle - stop it on the treadmill itself");
+      break;
+    }
     return;
   }
   if (byName == BR_MERACH) {  // next to FTMS: data from FTMS, control on its own service
@@ -614,11 +673,24 @@ void setupBrand(Brand byName) {
     gHnkReadyAt = millis();
     return;
   }
-  if (byName == BR_NONE &&
-      brandTry(BR_KS1234, NimBLEUUID((uint16_t)brands::ks1234::kService), NimBLEUUID((uint16_t)brands::ks1234::kWrite),
-               NimBLEUUID((uint16_t)brands::ks1234::kNotify))) {
-    ksConnect();
-    return;
+  if (byName == BR_NONE || byName == BR_KS1234) {
+    // the service and its characteristics come as 1234/FED7/FED8 or with a 0001 / 0002 prefix, per model
+    static const char* const kPre[] = {"0000", "0001", "0002"};
+    for (const char* p : kPre) {
+      char sv[40], wr[40], nt[40];
+      snprintf(sv, sizeof(sv), "%s1234-0000-1000-8000-00805f9b34fb", p);
+      snprintf(wr, sizeof(wr), "%sfed7-0000-1000-8000-00805f9b34fb", p);
+      snprintf(nt, sizeof(nt), "%sfed8-0000-1000-8000-00805f9b34fb", p);
+      if (!brandTry(BR_KS1234, NimBLEUUID(sv), NimBLEUUID(wr), NimBLEUUID(nt))) continue;
+      int table = 0;
+      brands::ks1234::isName(gTargetName.c_str(), table);
+      gKsLines.setTable(table);
+      gKsTries = 0;
+      gKsHeard = false;
+      ksConnect();
+      return;
+    }
+    if (byName == BR_KS1234) return;
   }
   if (byName == BR_NONE) {  // GFit: known by its characteristics, in a service that differs per model
     for (auto* svc : gClient->getServices(false)) {
@@ -761,6 +833,8 @@ void connect() {
   if (!gWriteChr && !gWpWrite && !gHasFtms) setupBrand(byName);
   else if (gHasFtms && !gWriteChr && !gWpWrite && gClient->getService(NimBLEUUID(brands::merach::kService)))
     setupBrand(BR_MERACH);  // its FTMS control point does not drive the belt
+  else if (gHasFtms && !gWriteChr && !gWpWrite && brands::kickrun::isName(gTargetName.c_str()))
+    setupBrand(BR_KICKRUN);  // the speed goes to Wahoo's own characteristic
   if (!gWriteChr && !gHasFtms && !gWpWrite && !gBrWrite && gBrand == BR_NONE) {
     const char* other = brands::unsupportedBrand(gTargetName.c_str());
     if (other) logf("%s treadmill: its own protocol is not supported yet. A treadmill report (Bridge tab) helps to add it.", other);
@@ -888,7 +962,7 @@ void handleFtms(const Packet& p) {
   // keep speed/incline from the packet that has them.
   if (t.hasSpeed || t.hasIncline || !gLastFtmsMs) gLastFtms = t;
   gLastFtmsMs = now;
-  if (gBrand == BR_MERACH) {  // its status for control.cpp, made from FTMS
+  if (gBrand == BR_MERACH || gBrand == BR_KICKRUN) {  // its status for control.cpp, made from FTMS
     if (t.hasSpeed) gBrCur.speed100 = (uint16_t)lroundf(t.speedKmh * 100), gBrCur.state = gBrCur.speed100 ? 3 : 0;
     if (t.hasIncline) gBrCur.incline = (int8_t)lroundf(t.inclinePct);
     if (t.hasDistance) gBrCur.distM = t.distanceM;
@@ -991,7 +1065,7 @@ void brReading(const brands::Reading& r) {
   brands::Reading x = r;
   // Counted values start again with each run (after the last run's values stayed visible while stopped).
   bool counted = gBrand == BR_NAUTILUS || gBrand == BR_ECHELON || gBrand == BR_ESLINKER || gBrand == BR_TRUE ||
-                 gBrand == BR_FOCUS || gBrand == BR_PAFERS;  // no time/distance sent
+                 gBrand == BR_FOCUS || gBrand == BR_PAFERS || gBrand == BR_OCTANE;  // no time/distance sent
   if (counted && x.state == 3 && gBrLast.state != 3) gBrMs = 0, gBrDistM = 0;
   if (gBrand == BR_SPIRIT && x.state == 3 && gBrLast.state != 3 && x.seconds < 5) gBrDistM = 0;
   if (gBrand == BR_SPIRIT || counted) {  // no distance in their status: from the speed
@@ -1059,6 +1133,15 @@ void brHandle(const Packet& p) {
     case BR_TRUE:
       if (brands::truetm::parse(p.data, p.len, gTrueKind, gBrCur)) brReading(gBrCur);
       break;
+    case BR_KICKRUN: {
+      uint8_t rep[8];
+      size_t rn = 0;
+      int k = brands::kickrun::handle(p.data, p.len, rep, rn);
+      if (rn) brWrite(rep, rn);
+      if (k == 1) logf("KICKR RUN: paddle pushed, it follows the new speed");
+      if (k == 2) logf("KICKR RUN: push the paddle on the treadmill to confirm the speed");
+      break;
+    }
     case BR_LIFESPAN:
       if (brands::lifespan::parse(p.data, p.len, gLsQuery, gBrCur)) {
         gBrRxAt = millis();
@@ -1068,6 +1151,9 @@ void brHandle(const Packet& p) {
       break;
     case BR_FOCUS:
       if (brands::focus::parse(p.data, p.len, gBrCur)) brReading(gBrCur);
+      break;
+    case BR_OCTANE:
+      if (gOctAsm.feed(p.data, p.len, gBrCur)) brReading(gBrCur);
       break;
     case BR_PAFERS:
       if (brands::pafers::parse(p.data, p.len, gBrCur)) brReading(gBrCur);
@@ -1097,6 +1183,7 @@ void brHandle(const Packet& p) {
       gKsLines.feed(p.data, p.len, [&](const char* line) {
         if (!gBrLogged || strncmp(line, "props", 5) != 0) logf("KingSmith RX '%s'", line);
         int err = gKsState.error;
+        gKsHeard = true;
         if (!brands::ks1234::parseProps(line, gBrCur, gKsState)) return;
         gBrRxAt = millis();
         if (gKsState.error != err && gKsState.error <= -5000 && gKsState.error >= -9999 && gKsStartTries &&
@@ -1166,6 +1253,25 @@ void brQueue(const uint8_t* d, size_t n, uint16_t gapMs) {
   gBrQueue.push_back(w);
 }
 
+void krSpeed(uint16_t speed100) {
+  uint8_t b[8];
+  if (!gKrRemote) brQueue(brands::kickrun::kRemote, sizeof(brands::kickrun::kRemote), 200), gKrRemote = true;
+  brQueue(b, brands::kickrun::speed(speed100, gKrFirst, b), 300);
+  gKrFirst = false;
+}
+
+void krIncline(int incline) {  // over its FTMS control point
+  if (!gFtmsCp) return;
+  if (!gKrFtmsCtl) {
+    const uint8_t ctl = 0x00;
+    gFtmsCp->writeValue(&ctl, 1, true);
+    gKrFtmsCtl = true;
+  }
+  int16_t v = (int16_t)(incline * 10);
+  const uint8_t cmd[3] = {0x03, (uint8_t)v, (uint8_t)(v >> 8)};
+  gFtmsCp->writeValue(cmd, 3, true);
+}
+
 // FitShow control payloads (from control.cpp, and apps through the FTMS translation) for an own-protocol treadmill.
 bool brControl(const uint8_t* p, size_t len) {
   if (!gBrWrite || len < 2 || p[0] != CMD_CONTROL) return false;
@@ -1226,6 +1332,10 @@ bool brControl(const uint8_t* p, size_t len) {
           }
           brQueue(brands::eslinker::kStart, sizeof(brands::eslinker::kStart), 1500);
           brQueue(b, brands::eslinker::speed(gBrTarget100, b), 300);
+          break;
+        case BR_KICKRUN:  // no start command: the belt starts at the speed, after the paddle
+          krSpeed(gBrTarget100);
+          if (gBrIncline) krIncline(gBrIncline);
           break;
         case BR_LIFESPAN:
           brQueue(brands::lifespan::kStart, 5, 1500);
@@ -1301,6 +1411,10 @@ bool brControl(const uint8_t* p, size_t len) {
         case BR_LIFESPAN:
           brQueue(b, brands::lifespan::speed(gBrTarget100, b), 300);
           break;
+        case BR_KICKRUN:
+          krSpeed(gBrTarget100);
+          if (gBrIncline != gLastStatus.incline) krIncline(gBrIncline);
+          break;
         case BR_FOCUS:
           brQueue(b, brands::focus::control(3, gBrTarget100, gBrIncline, b), 300);
           break;
@@ -1364,6 +1478,9 @@ bool brControl(const uint8_t* p, size_t len) {
             break;
           case BR_LIFESPAN:
             brQueue(brands::lifespan::kStop, 5, 500);
+            break;
+          case BR_KICKRUN:
+            krSpeed(0);
             break;
           case BR_FOCUS:
             brQueue(b, brands::focus::control(2, 0, 0, b), 500);
@@ -1509,6 +1626,10 @@ void brLoop(uint32_t now) {
     case BR_FOCUS:
       brWrite(b, brands::focus::control(0, 0, 0, b));  // keep-alive
       break;
+    case BR_KICKRUN:
+      gBrLastTx = now;
+      if (now - gLastFtmsMs > 3000 && now - gLastFtmsMs < 30000 && gBrLogged) brReading(gBrCur);
+      break;
     case BR_PAFERS:
       brWrite(brands::pafers::kKeepAlive, sizeof(brands::pafers::kKeepAlive));
       break;
@@ -1531,6 +1652,13 @@ void brLoop(uint32_t now) {
       break;
     case BR_KS1234:
       gBrLastTx = now;
+      if (!gKsHeard && now - gKsHelloAt > 6000 && gKsTries < brands::ks1234::kTables - 1) {
+        gKsTries++;  // silence: it did not understand us, so its firmware uses another alphabet
+        gKsLines.setTable((gKsLines.table() + 1) % brands::ks1234::kTables);
+        logf("KingSmith: no answer, trying alphabet %d", gKsLines.table());
+        ksConnect();
+        break;
+      }
       if (gBrRxAt && now - gBrRxAt > 6000) {  // quiet: ask for the live data again
         gBrRxAt = now;
         ksSend("servers getProp 1 9 15 2 10 11 12 13 14");
@@ -1832,6 +1960,10 @@ bool treadmillFitshowControl(const uint8_t* payload, size_t len) {
 
 bool treadmillFtmsControl(const uint8_t* data, size_t len) {
   if (!treadmillHasFtmsControl()) return false;
+  if (gTechnogym && len == 1 && data[0] == 0x00) {  // its "request control" carries a code
+    data = brands::technogym::kRequestControl;
+    len = sizeof(brands::technogym::kRequestControl);
+  }
   bool ok = gFtmsCp->writeValue(data, len, true);
   logf("FTMS TX control %s%s", hex(data, len).c_str(), ok ? "" : " (write failed)");
   return ok;

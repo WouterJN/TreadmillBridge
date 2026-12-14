@@ -307,8 +307,15 @@ constexpr uint8_t kStop[] = {0x5B, 0x02, 0xF1, 0x06, 0x5D};
 //   (1/1000 kcal), Max (top speed). "props Error ErrorCode -5000 … -9999" = the pad refuses (retry the start).
 namespace ks1234 {
 constexpr uint16_t kService = 0x1234, kWrite = 0xFED7, kNotify = 0xFED8;
+// Firmware versions differ in the alphabet (a few letters swapped): kTables of them. Incoming lines tell which.
+constexpr int kTables = 7;
+// Names: KS-ST-K12PRO, KS-R1AC, KS-HC-R1AA/AC (R2), KS-X21…, KS-HDSC/HDSY/NACH/NGCH-X21C, KS-NACH-MXG (X23,
+// table 6), KS-NGCH-G1C (G1, table 5). table = the alphabet to start with. A wrong alphabet can still give
+// plausible text ("runState 1" read as "runState 0"): another one is only tried for lines that do not read as
+// plain text, and the bridge tries the next alphabet when the pad does not answer at all.
+bool isName(const char* name, int& table);
 // Text -> wire bytes (base64 + \r). Returns the length, 0 if it does not fit.
-size_t encode(const char* text, uint8_t* out, size_t cap);
+size_t encode(const char* text, uint8_t* out, size_t cap, int table = 0);
 // Wire bytes -> text lines: feed notifications, complete lines come out. Binary frames in between are skipped.
 class Lines {
  public:
@@ -320,7 +327,7 @@ class Lines {
       uint8_t b = d[i];
       if (b == '\r') {
         char line[200];
-        if (len_ && decode(buf_, len_, line, sizeof(line))) onLine(line);
+        if (len_ && decodeAny(line, sizeof(line))) onLine(line);
         len_ = 0;
       } else if (isText(b)) {
         if (len_ < sizeof(buf_)) buf_[len_++] = (char)b;
@@ -328,12 +335,16 @@ class Lines {
       }
     }
   }
-  static bool decode(const char* in, size_t n, char* out, size_t cap);
+  static bool decode(const char* in, size_t n, char* out, size_t cap, int table = 0);
   static bool isText(uint8_t b);
+  int table() const { return table_; }
+  void setTable(int t) { table_ = t; }
 
  private:
+  bool decodeAny(char* out, size_t cap);  // the current alphabet, else the one that gives a known line
   char buf_[256] = {};
   size_t len_ = 0;
+  int table_ = 0;
 };
 struct State {
   int controlMode = 0;  // 1 the bridge, 2 the pad's own panel
@@ -400,6 +411,58 @@ constexpr uint8_t kKeepAlive[] = {0x55, 0x0D, 0x0A, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF
 size_t connectSequence(Write* out, size_t max);
 bool parse(const uint8_t* d, size_t n, Reading& r);
 }  // namespace pafers
+
+// Wahoo KICKR RUN: FTMS for the data and the incline; the speed goes to A026E03E (write + notify):
+//   19 00 once (remote control on), then 02 <speed in um/s, 3 bytes little-endian> 00 <FF first time, 0A after>.
+//   The treadmill asks for a push on its paddle before it follows: FE 86 01 <id 4 bytes> is answered with
+//   87 <id>, FD E0 01 <a> <b> (paddle pushed) with E0 <a> <b>; FD E0 02 = waiting for the paddle.
+namespace kickrun {
+bool isName(const char* name);  // "KICKR RUN…"
+constexpr const char* kCommand = "a026e03e-0a7d-4ab3-97fa-f1500f9feb8b";
+constexpr uint8_t kRemote[] = {0x19, 0x00};
+size_t speed(uint16_t speed100, bool first, uint8_t* out6);
+// A notification: reply = what to answer (may be empty). Returns 1 paddle pushed, 2 waiting for the paddle,
+// 3 device id, 0 other.
+int handle(const uint8_t* d, size_t n, uint8_t* reply, size_t& replyLen);
+}  // namespace kickrun
+
+// Technogym MyRun: FTMS, but its control point wants "request control" with a code (00 93 F0 51 E8 1B 42 92 8E),
+//   and a few settings first, as text one byte per write (without response) on DF1EB8E4-…:
+//   @DISABLE_PACE#, @SSIUNITS#, @RJSK_EN 1#, @LJSK_EN 1#.
+// Merach MRK-T…: an FTMS treadmill whose control point only listens after AA 01 00 01 55 on 59554C55-… (indicate).
+namespace merachunlock {
+constexpr const char* kChr = "59554c55-0000-6666-8888-4d4552414348";
+constexpr uint8_t kUnlock[] = {0xAA, 0x01, 0x00, 0x01, 0x55};
+}  // namespace merachunlock
+
+namespace technogym {
+constexpr const char* kCustom = "df1eb8e4-1753-4bb9-a6a6-e018040af0a3";
+constexpr uint8_t kRequestControl[] = {0x00, 0x93, 0xF0, 0x51, 0xE8, 0x1B, 0x42, 0x92, 0x8E};
+constexpr const char* const kSettings[] = {"@DISABLE_PACE#", "@SSIUNITS#", "@RJSK_EN 1#", "@LJSK_EN 1#"};
+}  // namespace technogym
+
+// Octane Zero Runner ZR7 / ZR8 (no belt: status only): service 96DC867D-7A83-4C22-B6BE-6381D727AEDA, notify …867E,
+//   write …867F. Frames A5 <n> <n bytes> where the last but one is 01 and all bytes after the length add up to 0
+//   (mod 256); may come in pieces. Fields: <tag> <value>: 06 (8 bytes, time), 03 (1, state), 3A (2, cadence),
+//   23 (2, pace s/km, little-endian), 24 (2, average pace), 0B (2, distance), 0D (2, kcal), DF (2), 0E (6), 39/20 (4).
+//   Connect: A5 04 21 05 01 D9 and A5 04 21 70 01 6E.
+namespace octane {
+bool isName(const char* name);  // "ZR7…", "ZR8…"
+constexpr const char* kService = "96dc867d-7a83-4c22-b6be-6381d727aeda";
+constexpr const char* kNotify = "96dc867e-7a83-4c22-b6be-6381d727aeda";
+constexpr const char* kWrite = "96dc867f-7a83-4c22-b6be-6381d727aeda";
+constexpr uint8_t kInit1[] = {0xA5, 0x04, 0x21, 0x05, 0x01, 0xD9};
+constexpr uint8_t kInit2[] = {0xA5, 0x04, 0x21, 0x70, 0x01, 0x6E};
+// Feed notifications; true when a whole frame updated r (speed from the pace; cadence 0 = stopped).
+class Assembler {
+ public:
+  bool feed(const uint8_t* d, size_t n, Reading& r);
+ private:
+  uint8_t buf_[64] = {};
+  size_t len_ = 0;
+};
+bool parseFrame(const uint8_t* f, size_t n, Reading& r);
+}  // namespace octane
 
 // Brands with their own protocol that the bridge recognises but does not read (yet). nullptr if none.
 const char* unsupportedBrand(const char* name);

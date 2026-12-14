@@ -60,11 +60,11 @@ exported or uploaded wherever you like). No app, no cloud, no account.
 | **FTMS** (Bluetooth Fitness Machine Service, `0x1826`) | Reads and controls it over FTMS, and passes FTMS through 1:1 to your app |
 | **FitShow** (service `FFF0`) | Reads and controls it, **and translates it to FTMS**, so FTMS-only apps such as Zwift and Kinomap work with it too. The FitShow app keeps working |
 | **Both FTMS and FitShow** | Uses both; you choose whether apps get the treadmill's own FTMS or the translated version |
-| **WalkingPad** (KingSmith, older models such as A1, R1, P1, C1) | Reads and controls the pad, translated to FTMS. Newer WalkingPads speak FTMS themselves |
+| **WalkingPad** (KingSmith, older models such as A1, R1, R1 Pro, P1, C1) | Reads and controls the pad, translated to FTMS. Newer WalkingPads speak FTMS themselves |
 | **PitPat** (PitPat app: DeerRun, Superun and other walking pads) | Reads and controls, translated to FTMS |
 | **Sperax** RM-01 / RM-02 / P3 Max | Reads and controls (P3 Max: also the incline), translated to FTMS |
-| **KingSmith** C2, G1, G1 Pro, MX16, X21, K12 Pro, K9 | Reads and controls, translated to FTMS |
-| **Merach** walking pads (e.g. T-25B) | Reads over FTMS, controls over Merach's own commands (its FTMS cannot drive the belt) |
+| **KingSmith** C2, G1, G1 Pro, MX16, X21, X23, R2, K12 Pro, K9 | Reads and controls, translated to FTMS (finds the variant its firmware uses by itself) |
+| **Merach** walking pads (e.g. T-25B) and treadmills (MRK-T) | Reads over FTMS; controls over Merach's own commands (T-25B) or over FTMS after Merach's unlock (MRK-T) |
 | **RZ_TreadMil** | Reads and controls speed and incline, translated to FTMS |
 | **LJJ / Abonow** and **GFit** treadmills (Cultsport, Fitkit, Voit, RunnerT) | Reads and controls speed and incline, translated to FTMS |
 | **Sole** F63 / F65 / F80 / F85 / F89 / S77 / TT8 / ST90 and other Dyaco consoles (Xterra, Fuel) | Reads speed and incline, starts, stops and sets the speed; the incline is set on the console |
@@ -78,6 +78,9 @@ exported or uploaded wherever you like). No app, no cloud, no account.
 | **Focus** (EW-TM, E450) | Reads and controls speed and incline, translated to FTMS |
 | **Pafers** | Reads and controls speed and incline, translated to FTMS (choose it once in the treadmill picker: its bikes and rowers share the name) |
 | **True** / **Assault** / **WdWay** (older True modules) | Reads speed and incline, translated to FTMS |
+| **Wahoo KICKR RUN** | Reads over FTMS; sets the speed (confirmed with the treadmill's paddle, as it requires) and the incline |
+| **Technogym MyRun** | FTMS, including the code its control point asks for |
+| **Octane Zero Runner** ZR7 / ZR8 | Reads (speed from its pace), translated to FTMS |
 
 Most treadmills that work with Zwift, Kinomap or the FitShow app speak one of these. Brand protocols are recognised
 by the treadmill's Bluetooth name. Does yours not show up? See [Treadmill not found?](#3-open-the-dashboard): one

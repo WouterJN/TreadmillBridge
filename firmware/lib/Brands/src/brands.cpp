@@ -976,38 +976,78 @@ size_t step(bool up, uint8_t* out5) {
 namespace ks1234 {
 
 namespace {
-const char kAlphabet[] = "SaCw4FGHIJqLhN+P9RVTU/WcY6ObDdefgEijklmnopQrsBuvMxXz1yA2t5078KZ3";
-int indexOf(char c) {
-  const char* p = strchr(kAlphabet, c);
-  return c && p ? (int)(p - kAlphabet) : -1;
+const char* const kAlphabet[kTables] = {
+    "SaCw4FGHIJqLhN+P9RVTU/WcY6ObDdefgEijklmnopQrsBuvMxXz1yA2t5078KZ3",
+    "ZaCw4FGHIJqLhN+P9RMTU/WcY6ObDdefgEijklmnopQrsBuvVxXz1yA2t5078KS3",
+    "0aCw4FGHIJqLhN+P9RVTU/WcY6ObDdefgEijklmnopQrsBuvMxXz1yA2t5Z78KS3",
+    "ZaCw4FGHIJqLhN9P+RVTU/WcY6ObDdefgEijklmnopQrsBuvMxXz1yA2t5078KS3",
+    "iaCw4FGHIJqLhN+P9RVTU/WcY6ObDdefgEZjklmnopQrsBuvMxXz1yA2t5078KS3",
+    "ZaCw4FGHIJqLhN+P8RVTU/WcY6ObDdefgEijklmnopQrsBuvMxXz1yA2t5079KS3",
+    "baCw4FGHIJqLhN+P9RVTU/WcY6OZDdefgEijklmnopQrsBuvMxXz1yA2t5078KS3",
+};
+int indexOf(char c, int table) {
+  if (table < 0 || table >= kTables) table = 0;
+  const char* p = strchr(kAlphabet[table], c);
+  return c && p ? (int)(p - kAlphabet[table]) : -1;
+}
+bool knownLine(const char* l) {
+  static const char* const kWords[] = {"props ", "servers ", "shake", "version", "time_posix", "get_pk", "pk ", "ok", "error"};
+  for (const char* c = l; *c; c++)  // plain command text only: a wrong alphabet gives stray bytes
+    if (!isalnum((unsigned char)*c) && !strchr(" ._-:,", *c)) return false;
+  for (const char* w : kWords)
+    if (!strncmp(l, w, strlen(w))) return true;
+  return false;
 }
 }  // namespace
 
-size_t encode(const char* text, uint8_t* out, size_t cap) {
+bool isName(const char* name, int& table) {
+  table = 0;
+  if (!name) return false;
+  if (startsWithNoCase(name, "KS-NACH-MXG")) return table = 6, true;
+  if (startsWithNoCase(name, "KS-NGCH-G1C")) return table = 5, true;
+  static const char* const kPrefix[] = {"KS-ST-K12PRO", "KS-R1AC", "KS-HC-R1AA", "KS-HC-R1AC", "KS-X21",
+                                        "KS-HDSC-X21C", "KS-HDSY-X21C", "KS-NACH-X21C", "KS-NGCH-X21C"};
+  for (const char* p : kPrefix)
+    if (startsWithNoCase(name, p)) return true;
+  return false;
+}
+
+bool Lines::decodeAny(char* out, size_t cap) {
+  if (decode(buf_, len_, out, cap, table_) && knownLine(out)) return true;
+  for (int t = 0; t < kTables; t++)
+    if (t != table_ && decode(buf_, len_, out, cap, t) && knownLine(out)) {
+      table_ = t;
+      return true;
+    }
+  return decode(buf_, len_, out, cap, table_);  // unknown words, but text: passed on
+}
+
+size_t encode(const char* text, uint8_t* out, size_t cap, int table) {
   size_t n = strlen(text), w = 0;
   if ((n + 2) / 3 * 4 + 1 > cap) return 0;
   for (size_t i = 0; i < n; i += 3) {
     uint32_t v = (uint32_t)(uint8_t)text[i] << 16;
     if (i + 1 < n) v |= (uint32_t)(uint8_t)text[i + 1] << 8;
     if (i + 2 < n) v |= (uint8_t)text[i + 2];
-    out[w++] = (uint8_t)kAlphabet[(v >> 18) & 63];
-    out[w++] = (uint8_t)kAlphabet[(v >> 12) & 63];
-    out[w++] = i + 1 < n ? (uint8_t)kAlphabet[(v >> 6) & 63] : '=';
-    out[w++] = i + 2 < n ? (uint8_t)kAlphabet[v & 63] : '=';
+    const char* a = kAlphabet[table >= 0 && table < kTables ? table : 0];
+    out[w++] = (uint8_t)a[(v >> 18) & 63];
+    out[w++] = (uint8_t)a[(v >> 12) & 63];
+    out[w++] = i + 1 < n ? (uint8_t)a[(v >> 6) & 63] : '=';
+    out[w++] = i + 2 < n ? (uint8_t)a[v & 63] : '=';
   }
   out[w++] = '\r';
   return w;
 }
 
-bool Lines::isText(uint8_t b) { return b == '=' || indexOf((char)b) >= 0; }
+bool Lines::isText(uint8_t b) { return b == '=' || indexOf((char)b, 0) >= 0; }  // every alphabet: the same letters
 
-bool Lines::decode(const char* in, size_t n, char* out, size_t cap) {
+bool Lines::decode(const char* in, size_t n, char* out, size_t cap, int table) {
   uint32_t v = 0;
   int bits = 0;
   size_t w = 0;
   for (size_t i = 0; i < n; i++) {
     if (in[i] == '=') break;
-    int k = indexOf(in[i]);
+    int k = indexOf(in[i], table);
     if (k < 0) return false;
     v = v << 6 | (uint32_t)k;
     bits += 6;
@@ -1257,13 +1297,107 @@ bool parse(const uint8_t* d, size_t n, Reading& r) {
 
 }  // namespace pafers
 
+// ---------- Wahoo KICKR RUN ----------
+
+namespace kickrun {
+
+bool isName(const char* name) { return startsWithNoCase(name, "KICKR RUN"); }
+
+size_t speed(uint16_t speed100, bool first, uint8_t* out6) {
+  uint32_t ums = (uint32_t)lroundf(speed100 * (1e6f / 360.0f));  // km/h x100 -> um/s
+  const uint8_t f[6] = {0x02, (uint8_t)ums, (uint8_t)(ums >> 8), (uint8_t)(ums >> 16), 0x00,
+                        (uint8_t)(first ? 0xFF : 0x0A)};
+  memcpy(out6, f, 6);
+  return 6;
+}
+
+int handle(const uint8_t* d, size_t n, uint8_t* reply, size_t& replyLen) {
+  replyLen = 0;
+  if (n >= 7 && d[0] == 0xFE && d[1] == 0x86 && d[2] == 0x01) {
+    reply[0] = 0x87;
+    memcpy(reply + 1, d + 3, 4);
+    replyLen = 5;
+    return 3;
+  }
+  if (n >= 5 && d[0] == 0xFD && d[1] == 0xE0 && d[2] == 0x01) {
+    reply[0] = 0xE0;
+    reply[1] = d[3];
+    reply[2] = d[4];
+    replyLen = 3;
+    return 1;
+  }
+  if (n >= 3 && d[0] == 0xFD && d[1] == 0xE0 && d[2] == 0x02) return 2;
+  return 0;
+}
+
+}  // namespace kickrun
+
+// ---------- Octane Zero Runner ----------
+
+namespace octane {
+
+bool isName(const char* name) { return startsWithNoCase(name, "ZR7") || startsWithNoCase(name, "ZR8"); }
+
+bool parseFrame(const uint8_t* f, size_t n, Reading& r) {
+  if (n < 4 || f[0] != 0xA5 || n != (size_t)f[1] + 2 || f[n - 2] != 0x01) return false;
+  uint8_t sum = 0;
+  for (size_t i = 2; i < n; i++) sum += f[i];
+  if (sum) return false;
+  int cadence = -1, pace = -1;
+  for (size_t pos = 2; pos < n - 2;) {
+    size_t width = 0;
+    switch (f[pos]) {
+      case 0x06: width = 8; break;
+      case 0x03: width = 1; break;
+      case 0x3A: case 0x23: case 0x24: case 0x0B: case 0x0D: case 0xDF: width = 2; break;
+      case 0x0E: width = 6; break;
+      case 0x39: case 0x20: width = 4; break;
+      default: break;
+    }
+    if (!width || pos + 1 + width > n - 2) break;  // an unknown field: its length is unknown too
+    if (f[pos] == 0x3A) cadence = (int)le16(f + pos + 1);
+    if (f[pos] == 0x23) pace = (int)le16(f + pos + 1);
+    pos += 1 + width;
+  }
+  if (cadence == 0) {
+    r.speed100 = 0;
+    r.state = 0;
+  } else if (pace > 0) {
+    uint32_t sp = (uint32_t)(360000u / (uint32_t)pace);  // s/km -> km/h x100
+    r.speed100 = (uint16_t)(sp > 3000 ? 3000 : sp);
+    r.state = r.speed100 > 100 ? 3 : 0;
+  } else {
+    return false;
+  }
+  return true;
+}
+
+bool Assembler::feed(const uint8_t* d, size_t n, Reading& r) {
+  if (n && d[0] == 0xA5 && (!len_ || n >= 2)) len_ = 0;  // a new frame (re-sync after a lost piece)
+  if (!len_ && (!n || d[0] != 0xA5)) return false;
+  if (len_ + n > sizeof(buf_)) {
+    len_ = 0;
+    return false;
+  }
+  memcpy(buf_ + len_, d, n);
+  len_ += n;
+  if (len_ < 2) return false;
+  size_t want = (size_t)buf_[1] + 2;
+  if (len_ < want) return false;
+  bool ok = parseFrame(buf_, want, r);
+  len_ = 0;
+  return ok;
+}
+
+}  // namespace octane
+
 const char* unsupportedBrand(const char* name) {
   static const struct {
     const char* prefix;
     const char* brand;
   } k[] = {
       {"I_TL", "NordicTrack / ProForm (iFit)"}, {"I_IT", "NordicTrack / ProForm (iFit)"},
-      {"KS-NACH-MXG", "KingSmith R2"},
+
   };
   for (auto& e : k)
     if (startsWithNoCase(name, e.prefix)) return e.brand;
