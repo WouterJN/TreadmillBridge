@@ -55,36 +55,51 @@ exported or uploaded wherever you like). No app, no cloud, no account.
 
 ## Supported treadmills
 
-| Your treadmill | What the bridge does |
-|---|---|
-| **FTMS** (Bluetooth Fitness Machine Service, `0x1826`) | Reads and controls it over FTMS, and passes FTMS through 1:1 to your app |
-| **FitShow** (service `FFF0`) | Reads and controls it, **and translates it to FTMS**, so FTMS-only apps such as Zwift and Kinomap work with it too. The FitShow app keeps working |
-| **Both FTMS and FitShow** | Uses both; you choose whether apps get the treadmill's own FTMS or the translated version |
-| **WalkingPad** (KingSmith, older models such as A1, R1, R1 Pro, P1, C1) | Reads and controls the pad, translated to FTMS. Newer WalkingPads speak FTMS themselves |
-| **PitPat** (PitPat app: DeerRun, Superun and other walking pads) | Reads and controls, translated to FTMS |
-| **Sperax** RM-01 / RM-02 / P3 Max | Reads and controls (P3 Max: also the incline), translated to FTMS |
-| **KingSmith** C2, G1, G1 Pro, MX16, X21, X23, R2, K12 Pro, K9 | Reads and controls, translated to FTMS (finds the variant its firmware uses by itself) |
-| **Merach** walking pads (e.g. T-25B) and treadmills (MRK-T) | Reads over FTMS; controls over Merach's own commands (T-25B) or over FTMS after Merach's unlock (MRK-T) |
-| **RZ_TreadMil** | Reads and controls speed and incline, translated to FTMS |
-| **LJJ / Abonow** and **GFit** treadmills (Cultsport, Fitkit, Voit, RunnerT) | Reads and controls speed and incline, translated to FTMS |
-| **Sole** F63 / F65 / F80 / F85 / F89 / S77 / TT8 / ST90 and other Dyaco consoles (Xterra, Fuel) | Reads speed and incline, starts, stops and sets the speed; the incline is set on the console |
-| **Domyos** (Decathlon) | Reads and controls speed and incline, translated to FTMS |
-| **Spirit** XT385 / XT485 / XT800 / XT900 | Reads and controls speed and incline, translated to FTMS |
-| **Echelon** Stride | Reads and controls speed and incline (answers the Stride's unlock challenge), translated to FTMS |
-| **Eslinker** walking pads | ESANGLINKER: reads and controls (including its pairing); other Eslinker pads: reads |
-| **Ypoo** | FTMS, including the unlock it needs before it accepts commands |
-| **Nautilus / Schwinn / Bowflex** | Reads (their speed cannot be set over Bluetooth), translated to FTMS |
-| **LifeSpan** walking desks | Reads and controls the speed, translated to FTMS |
-| **Focus** (EW-TM, E450) | Reads and controls speed and incline, translated to FTMS |
-| **Pafers** | Reads and controls speed and incline, translated to FTMS (choose it once in the treadmill picker: its bikes and rowers share the name) |
-| **True** / **Assault** / **WdWay** (older True modules) | Reads speed and incline, translated to FTMS |
-| **Wahoo KICKR RUN** | Reads over FTMS; sets the speed (confirmed with the treadmill's paddle, as it requires) and the incline |
-| **Technogym MyRun** | FTMS, including the code its control point asks for |
-| **Octane Zero Runner** ZR7 / ZR8 | Reads (speed from its pace), translated to FTMS |
+✅ = the bridge does it (also for your apps, Home Assistant and programs) · — = not over Bluetooth (on the treadmill
+itself). **Read** = speed, incline, time, distance and whatever else the treadmill reports. The incline column only
+applies to treadmills that have one. Whatever your treadmill speaks, your apps see a standard FTMS treadmill.
 
-Most treadmills that work with Zwift, Kinomap or the FitShow app speak one of these. Brand protocols are recognised
-by the treadmill's Bluetooth name. Does yours not show up? See [Treadmill not found?](#3-open-the-dashboard): one
-report is all that is needed to add it.
+**Standard protocols**
+
+| Treadmill | Read | Start / stop | Speed | Incline | Notes |
+|---|:-:|:-:|:-:|:-:|---|
+| **FTMS** (Bluetooth Fitness Machine Service, `0x1826`) | ✅ | ✅ | ✅ | ✅ |  |
+| **FitShow** (service `FFF0`) | ✅ | ✅ | ✅ | ✅ | The FitShow app keeps working |
+| **Both FTMS and FitShow** | ✅ | ✅ | ✅ | ✅ | You choose which one your apps get |
+
+**Brand protocols** — recognised by the treadmill's Bluetooth name or service
+
+| Treadmill | Read | Start / stop | Speed | Incline | Notes |
+|---|:-:|:-:|:-:|:-:|---|
+| **WalkingPad** — KingSmith A1, R1, R1 Pro, P1, C1 | ✅ | ✅ | ✅ | — | Newer WalkingPads speak FTMS themselves |
+| **KingSmith** — C2, G1, G1 Pro, MX16, X21, X23, R2, K12 Pro, K9 | ✅ | ✅ | ✅ | — | Finds its firmware's variant by itself |
+| **PitPat** — DeerRun, Superun and other PitPat-app pads | ✅ | ✅ | ✅ | ✅ |  |
+| **Sperax** — RM-01, RM-02 | ✅ | ✅ | ✅ | — |  |
+| **Sperax** — P3 Max | ✅ | ✅ | ✅ | ✅ |  |
+| **Merach** — walking pads (e.g. T-25B) | ✅ | ✅ | ✅ | ✅ |  |
+| **Merach** — treadmills (MRK-T) | ✅ | ✅ | ✅ | ✅ | Unlocked by the bridge |
+| **Domyos** (Decathlon) | ✅ | ✅ | ✅ | ✅ |  |
+| **Spirit** — XT385, XT485 | ✅ | ✅ | ✅ | ✅ | Speed and incline in console steps |
+| **Spirit** — XT800, XT900 | ✅ | — | ✅ | ✅ | Start and stop on the console |
+| **Sole** — F63, F65, F80, F85, F89, S77, TT8, ST90; Xterra, Fuel (Dyaco) | ✅ | ✅ | ✅ | — | Incline on the console |
+| **Echelon** — Stride | ✅ | ✅ | ✅ | ✅ | Answers the Stride's unlock challenge |
+| **Eslinker** — ESANGLINKER | ✅ | ✅ | ✅ | — | Including its pairing |
+| **Eslinker** — other models | ✅ | — | — | — | Use its remote |
+| **RZ_TreadMil** (Zipro) | ✅ | ✅ | ✅ | ✅ | Its belt keeps running when Bluetooth drops |
+| **LJJ / Abonow** | ✅ | ✅ | ✅ | ✅ |  |
+| **GFit** — Cultsport, Fitkit, Voit, RunnerT, Activio | ✅ | ✅ | ✅ | ✅ |  |
+| **Focus** — EW-TM, E450 | ✅ | ✅ | ✅ | ✅ |  |
+| **Pafers** | ✅ | ✅ | ✅ | ✅ | Pick it once in the treadmill picker (its bikes and rowers share the name) |
+| **LifeSpan** walking desks | ✅ | ✅ | ✅ | — |  |
+| **Wahoo KICKR RUN** | ✅ | ✅ | ✅ | ✅ | Every change waits for a push on the treadmill's paddle, a stop too: keep a hand on its own stop |
+| **Technogym MyRun** | ✅ | ✅ | ✅ | ✅ | Unlocked by the bridge |
+| **Ypoo** | ✅ | ✅ | ✅ | ✅ | Unlocked by the bridge |
+| **Nautilus / Schwinn / Bowflex** | ✅ | — | — | — | Their speed cannot be set over Bluetooth |
+| **True / Assault / WdWay** (older True modules) | ✅ | — | — | — |  |
+| **Octane Zero Runner** — ZR7, ZR8 | ✅ | — | — | — | Speed from its pace |
+
+Most treadmills that work with Zwift, Kinomap or the FitShow app speak one of these. Does yours not show up? See
+[Treadmill not found?](#3-open-the-dashboard): one report is all that is needed to add it.
 
 ## Everything it does
 
