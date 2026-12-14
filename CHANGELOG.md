@@ -3,6 +3,34 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [Unreleased]
+
+### New
+- **Programs**, run by the bridge itself: steps by time or distance, ramps, repeats and heart-rate steps, in a
+  simple text format with a live preview; import Zwift workouts (`.zwo`), GPX routes (hills become incline steps) and
+  XML `<row>` lists. Twelve example programs. New Programs tab, Home Assistant "Program" sensor.
+- **Heart-rate mode**: the speed follows a target heart rate, with a maximum speed.
+- **Program on the dashboard**: the whole profile (speed, incline, heart-rate zones) with where you are, the next
+  three steps and the time left; the same strip in tablet mode; a mini profile per program in the list.
+- **Zwift over Wi-Fi** (DIRCON, optional): the bridge's FTMS treadmill on the network.
+- **Running power** estimate (speed, incline, body weight) for apps, Home Assistant and the dashboard.
+- **More treadmills**: PitPat (DeerRun, Superun), Sperax RM-01/RM-02, Domyos, Spirit XT385/XT485/XT800/XT900, Echelon
+  Stride, Eslinker, Ypoo (read and control) and Nautilus/Schwinn/Bowflex (read), all translated to FTMS for apps.
+- **Workout chart**: open any workout in the history as a chart (speed, incline, heart rate) with a summary and
+  splits per km.
+- **Delete a workout** from the history, together with its track and export files. The lifetime totals stay as they
+  are, so Home Assistant statistics never go backwards.
+- **Uploads**: Strava, intervals.icu, Runalyze, SportTracks, Smashrun and a webhook; **notifications** via ntfy,
+  Pushover or Telegram. Upload status per workout in the history.
+- **FIT export** next to TCX.
+- **Optional web login** (Settings → Web login).
+
+### Changed
+- New look: settings grouped under Treadmill, Connections, Uploads & sharing and System; upload services fold open
+  with their status; one restart note per section; time zone under Language & time.
+- On phones: tab icons, the Tablet button in the header, a floating STOP button when the real one is scrolled away,
+  and the settings menu as a row of chips.
+
 ## [0.17.0] - 2026-12-11
 
 ### New

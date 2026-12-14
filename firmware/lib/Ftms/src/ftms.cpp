@@ -102,6 +102,29 @@ size_t withHeartRate(const uint8_t* in, size_t len, uint8_t bpm, uint8_t* out, s
   return n;
 }
 
+size_t withPower(const uint8_t* in, size_t len, int16_t forceN, int16_t powerW, uint8_t* out, size_t maxLen) {
+  TreadmillData t;
+  if (len < 2 || !parseTreadmillData(in, len, t) || (t.flags & (1 << 12))) return 0;
+  uint16_t f = t.flags;
+  // the force/power field (bit 12) comes last: its offset = size of all fields before it
+  static const uint8_t kSize[12] = {2, 2, 3, 4, 4, 1, 1, 5, 1, 1, 2, 2};
+  size_t off = 2;
+  for (int b = 0; b < 12; b++) {
+    bool present = b == 0 ? !(f & 1) : (f & (1 << b));
+    if (present) off += kSize[b];
+  }
+  if (off > len || off + 4 > maxLen) return 0;
+  for (size_t i = 0; i < off; i++) out[i] = in[i];
+  out[off] = forceN & 0xFF;
+  out[off + 1] = (uint16_t)forceN >> 8;
+  out[off + 2] = powerW & 0xFF;
+  out[off + 3] = (uint16_t)powerW >> 8;
+  f |= (1 << 12);
+  out[0] = f & 0xFF;
+  out[1] = f >> 8;
+  return off + 4;
+}
+
 bool parseSpeedRange(const uint8_t* d, size_t len, float& minKmh, float& maxKmh, float& stepKmh) {
   Reader r{d, len};
   minKmh = r.u16() / 100.0f;

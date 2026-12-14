@@ -14,13 +14,17 @@
 #include "control.h"
 #include "log.h"
 #include "mqtt.h"
+#include "program.h"
+#include "dircon.h"
 #include "relay.h"
 #include "settings.h"
 #include "stats.h"
+#include "strava.h"
 #include "hr.h"
 #include "treadmill.h"
 #include "update.h"
 #include "webui.h"
+#include "strava_util.h"
 
 #ifndef FW_VERSION
 #define FW_VERSION "dev"
@@ -80,7 +84,12 @@ static void handleRoot() {
 // ---------- JSON API + test control ----------
 
 // No admin password yet (first start): nothing that needs a login works until one is set at /setup.
-static bool authOk() { return cfg.adminPass.length() > 0 && server.authenticate(kWebUser, cfg.adminPass.c_str()); }
+// With the web login switched off (Settings → Web login) the pages open without a password; the password still
+// exists for firmware updates from PlatformIO (OTA).
+static bool authOk() {
+  if (cfg.adminPass.length() == 0) return false;
+  return !cfg.webLogin || server.authenticate(kWebUser, cfg.adminPass.c_str());
+}
 
 static bool requireAuth() {
   if (cfg.adminPass.length() == 0) {
@@ -118,6 +127,7 @@ static void handleApiStatus() {
   j += ",\"connected\":" + String(treadmillConnected() ? "true" : "false");
   j += ",\"fitshow\":" + String(treadmillHasFitshow() ? "true" : "false");
   j += ",\"ftms_control\":" + String(treadmillHasFtmsControl() ? "true" : "false");
+  j += ",\"brand\":\"" + String(treadmillBrand()) + "\"";
   j += ",\"app_connected\":" + String(relayAppConnected() ? "true" : "false");
   j += ",\"treadmill\":\"" + jsonEsc(treadmillStateText()) + "\"";
   j += ",\"relay\":\"" + jsonEsc(relayStateText()) + "\"";
@@ -125,6 +135,9 @@ static void handleApiStatus() {
   j += ",\"ip\":\"" + WiFi.localIP().toString() + "\"";
   j += ",\"heap\":" + String(ESP.getFreeHeap());
   j += ",\"build\":\"" __DATE__ " " __TIME__ "\"";
+  j += ",\"program\":" + programJson();
+  j += ",\"dircon\":\"" + jsonEsc(dirconStateText()) + "\"";
+  { int pw = estimatedPowerW(); if (pw >= 0) j += ",\"power_w\":" + String(pw); }
   fitshow::Status s;
   uint32_t age;
   if (treadmillLastStatus(s, age)) {
@@ -419,6 +432,7 @@ static void startServices() {
     MDNS.begin(kHostname);
   }
   MDNS.addService("http", "tcp", 80);
+  dirconStartServices();
 
   server.on("/setup", HTTP_GET, handleSetupPage);
   server.on("/i18n/nl.json", HTTP_GET, []() { sendI18n(kI18nNlGz, kI18nNlGzLen); });
@@ -484,6 +498,7 @@ static void startServices() {
   server.on("/api/control/target", HTTP_POST, handleTarget);
   server.on("/api/control/stop", HTTP_POST, handleStop);
   server.on("/api/control/resume", HTTP_POST, handleResume);
+  programRegisterApi(server, requireAuth);
   server.on("/api/settings", HTTP_GET, handleSettingsGet);
   server.on("/api/settings", HTTP_POST, handleSettingsPost);
   server.on("/api/settings/reset", HTTP_POST, handleSettingsReset);
@@ -536,6 +551,20 @@ static void startServices() {
     if (!ok && !begun) return sendJson(404, jsonErr("no track stored for this workout"));
     server.sendContent("");  // end of chunked reply
   });
+  server.on("/api/workout.fit", HTTP_GET, []() {
+    if (!requireAuth()) return;
+    uint32_t start = strtoul(server.arg("start").c_str(), nullptr, 10);
+    size_t size = 0;
+    if (!statsFitSize(start, size)) return sendJson(404, jsonErr("no track stored for this workout"));
+    String name = "treadmill-" + statsIsoTime(start).substring(0, 16) + ".fit";
+    name.replace(":", "");
+    name.replace("T", "-");
+    server.sendHeader("Content-Disposition", "attachment; filename=" + name);
+    server.setContentLength(size);
+    server.send(200, "application/vnd.ant.fit", "");
+    WiFiClient c = server.client();
+    statsFit(start, size, [&](const uint8_t* p, size_t n) { c.write(p, n); });
+  });
   server.on("/api/backup", HTTP_GET, []() {
     if (!requireAuth()) return;
     String j = "{\"backup\":\"treadmill-bridge\",\"firmware\":\"" FW_VERSION "\",\"created\":\"" +
@@ -573,6 +602,91 @@ static void startServices() {
     String err;
     if (!updateInstall(err)) return sendJson(409, jsonErr(err));
     sendJson(200, "{\"ok\":true}");
+  });
+  // One finished workout (history chart), and deleting one
+  server.on("/api/workout.json", HTTP_GET, []() {
+    if (!requireAuth()) return;
+    String j = statsWorkoutJson(strtoul(server.arg("start").c_str(), nullptr, 10));
+    if (!j.length()) return sendJson(404, jsonErr("workout not found"));
+    sendJson(200, j);
+  });
+  server.on("/api/history/delete", HTTP_POST, []() {
+    if (!requireAuth()) return;
+    if (!statsDeleteWorkout(strtoul(server.arg("start").c_str(), nullptr, 10)))
+      return sendJson(404, jsonErr("workout not found"));
+    sendJson(200, "{\"ok\":true}");
+  });
+  // Graph: the current workout, so a page opened mid-workout shows it from the start
+  server.on("/api/track", HTTP_GET, []() {
+    if (!requireAuth()) return;
+    sendJson(200, statsTrackJson());
+  });
+  // ---- Strava ----
+  server.on("/api/strava", HTTP_GET, []() {
+    if (!requireAuth()) return;
+    sendJson(200, stravaJson());
+  });
+  // which service: ?to=strava|icu|runalyze|sporttracks|smashrun|webhook|notify (default strava)
+  auto svcArg = [](UploadSvc& svc) -> bool {
+    String to = server.arg("to");
+    if (!to.length()) { svc = SVC_STRAVA; return true; }
+    if (uploadSvcFromName(to, svc)) return true;
+    sendJson(400, jsonErr("unknown service"));
+    return false;
+  };
+  server.on("/api/strava/connect", HTTP_POST, [svcArg]() {
+    if (!requireAuth()) return;
+    UploadSvc svc;
+    if (!svcArg(svc)) return;
+    String url, err;
+    if (!stravaAuthorizeUrl(svc, server.arg("redirect"), url, err)) return sendJson(409, jsonErr(err));
+    sendJson(200, "{\"ok\":true,\"url\":\"" + jsonEsc(url) + "\"}");
+  });
+  server.on("/api/strava/code", HTTP_POST, [svcArg]() {  // the pasted address (when the service cannot send the browser back)
+    if (!requireAuth()) return;
+    UploadSvc svc;
+    if (!svcArg(svc)) return;
+    int s = svc;
+    String err;
+    if (!stravaSetCode(s, server.arg("code"), err)) return sendJson(409, jsonErr(jsonEsc(err)));
+    sendJson(200, "{\"ok\":true}");
+  });
+  // the services send the browser back here after approving (Strava: /strava, SportTracks / Smashrun: /oauth)
+  auto callback = []() {
+    if (!requireAuth()) return;
+    String q = "?";
+    for (const char* k : {"state", "code", "scope", "error"})
+      if (server.hasArg(k)) q += String(k) + "=" + bridge::urlEncode(server.arg(k).c_str()).c_str() + "&";
+    String err;
+    int svc = -1;
+    bool ok = stravaSetCode(svc, q, err);
+    String to = svc == SVC_SPORTTRACKS ? "sporttracks" : svc == SVC_SMASHRUN ? "smashrun" : "strava";
+    server.sendHeader("Location", ok ? "/?connected=" + to + "#settings"
+                                     : "/?connected=" + to + "&error=" + String(bridge::urlEncode(err.c_str()).c_str()) + "#settings");
+    server.send(302);
+  };
+  server.on("/strava", HTTP_GET, callback);
+  server.on("/oauth", HTTP_GET, callback);
+  server.on("/api/strava/upload", HTTP_POST, [svcArg]() {
+    if (!requireAuth()) return;
+    UploadSvc svc;
+    if (!svcArg(svc)) return;
+    String err;
+    if (!stravaUpload(svc, strtoul(server.arg("start").c_str(), nullptr, 10), err)) return sendJson(409, jsonErr(err));
+    sendJson(200, "{\"ok\":true}");
+  });
+  server.on("/api/strava/disconnect", HTTP_POST, [svcArg]() {
+    if (!requireAuth()) return;
+    UploadSvc svc;
+    if (!svcArg(svc)) return;
+    stravaDisconnect(svc);
+    sendJson(200, "{\"ok\":true}");
+  });
+  server.on("/api/diag/tls", HTTP_POST, []() {  // diagnostic: one HTTPS connection with Bluetooth on (no upload)
+    if (!requireAuth()) return;
+    String json, err;
+    if (!stravaTlsTest(server.arg("to"), server.arg("roots") == "all", json, err)) return sendJson(409, jsonErr(err));
+    sendJson(200, json);
   });
   server.on("/update", HTTP_GET, handleUpdatePage);
   server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);

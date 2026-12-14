@@ -10,6 +10,8 @@
 #include "log.h"
 #include "settings.h"
 #include "control.h"
+#include "dircon.h"
+#include "workout.h"
 #include "ftms.h"
 #include "hr.h"
 #include "rsc.h"
@@ -75,6 +77,21 @@ void footpodLoop() {
   gRscMeasure->notify();
 }
 
+bool anyClient() { return gAppConnections > 0 || dirconConnected(); }
+
+// Payload size a Bluetooth app can take in one notification.
+size_t bleMax() { return (size_t)gAppMtu - 3; }
+
+// Estimated power from what the treadmill reports (speed, incline), the weight setting.
+bool powerNow(float kmh, float inclinePct, int16_t& forceN, int16_t& powerW) {
+  if (!cfg.runPower) return false;
+  float p = workout::runningPowerW(kmh, inclinePct, (float)cfg.weightKg);
+  float v = kmh / 3.6f;
+  powerW = (int16_t)(p + 0.5f);
+  forceN = v > 0.1f ? (int16_t)(p / v + 0.5f) : 0;
+  return true;
+}
+
 // Strap heart rate for the apps: only when the setting is on and the strap sends fresh values.
 bool strapForApps(uint8_t& bpm) { return cfg.hrToApps && hrBpm(bpm) && bpm > 0; }
 
@@ -96,7 +113,8 @@ void emuSetValue(NimBLECharacteristic* c, const uint8_t* d, size_t n) { if (c) c
 void emuSetupValues() {
   // Fitness Machine Feature: total distance, inclination, expended energy, heart rate, elapsed time;
   // target settings: speed + inclination.
-  const uint8_t feat[8] = {0x0C, 0x16, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00};
+  // (+ force on belt and power output, bit 15, with the running power setting)
+  const uint8_t feat[8] = {0x0C, (uint8_t)(0x16 | (cfg.runPower ? 0x80 : 0)), 0x00, 0x00, 0x03, 0x00, 0x00, 0x00};
   emuSetValue(gReadable[0x2acc], feat, sizeof(feat));
   uint8_t b[6];
   size_t n = 0;
@@ -117,6 +135,7 @@ void cpReply(uint8_t op, uint8_t result) {
   uint8_t r[3] = {0x80, op, result};
   gFtmsCp->setValue(r, 3);
   gFtmsCp->indicate();
+  dirconNotify(0x2ad9, r, 3);
 }
 
 void machineStatus(std::initializer_list<uint8_t> bytes) {
@@ -125,6 +144,7 @@ void machineStatus(std::initializer_list<uint8_t> bytes) {
   for (uint8_t x : bytes) b[n++] = x;
   gFtmsMachine->setValue(b, n);
   gFtmsMachine->notify();
+  dirconNotify(0x2ada, b, n);
 }
 
 void fsControl(std::initializer_list<uint8_t> bytes) {
@@ -234,6 +254,7 @@ void emuLoop() {
     uint8_t ts[2] = {0x00, training};
     gFtmsTraining->setValue(ts, 2);
     gFtmsTraining->notify();
+    dirconNotify(0x2ad3, ts, 2);
   }
   // Treadmill Data (2ACD): speed, total distance, inclination + ramp, energy, heart rate, elapsed time
   uint8_t b[24];
@@ -251,7 +272,19 @@ void emuLoop() {
   uint8_t strap = 0;
   b[n++] = strapForApps(strap) ? strap : (m ? s.heartRate : 0);
   put16(b, n, m ? s.seconds : 0);
-  gFtmsData->setValue(b, n);
+  int16_t force = 0, power = 0;
+  size_t bleN = n;  // Bluetooth apps with the default packet size get it without power
+  if (powerNow(m ? s.speedKmh() : 0, m ? s.incline : 0, force, power)) {
+    b[1] |= 0x10;  // bit 12
+    put16(b, n, (uint16_t)force);
+    put16(b, n, (uint16_t)power);
+    if (n <= bleMax()) bleN = n;
+  }
+  dirconNotify(0x2acd, b, n);
+  if (bleN < n) {
+    b[1] &= ~0x10;
+  }
+  gFtmsData->setValue(b, bleN);
   gFtmsData->notify();
 }
 
@@ -439,10 +472,11 @@ void relaySetValue(uint16_t uuid16, const uint8_t* data, size_t len) {
   if (gEmulate && uuid16 >= 0x2acc && uuid16 <= 0x2ada) return;  // our own FTMS values
   auto it = gReadable.find(uuid16);
   if (it == gReadable.end()) return;
-  if (uuid16 == 0x2acc && cfg.hrToApps && len >= 2 && len <= 8) {  // feature: "heart rate measurement supported"
+  if (uuid16 == 0x2acc && (cfg.hrToApps || cfg.runPower) && len >= 2 && len <= 8) {
     uint8_t f[8];
     memcpy(f, data, len);
-    f[1] |= 0x04;  // bit 10
+    if (cfg.hrToApps) f[1] |= 0x04;   // bit 10: heart rate measurement supported
+    if (cfg.runPower) f[1] |= 0x80;   // bit 15: force on belt and power output supported
     it->second->setValue(f, len);
     return;
   }
@@ -459,7 +493,7 @@ void relayTreadmillReady(bool ready) {
     gEmu = Emu{};
     if (gEmulate) {
       emuSetupValues();
-      logf("RELAY: FTMS for apps is translated from %s (%s)", treadmillIsWalkingPad() ? "the WalkingPad" : "FitShow",
+      logf("RELAY: FTMS for apps is translated from %s (%s)", treadmillIsWalkingPad() ? "the WalkingPad" : *treadmillBrand() ? treadmillBrand() : "FitShow",
            treadmillHasFtms() ? "setting" : "treadmill has no FTMS");
     }
     startAdvertising();
@@ -475,7 +509,7 @@ void relayTreadmillReady(bool ready) {
 
 void relayFromTreadmill(uint8_t src, const uint8_t* data, size_t len) {
 #if RELAY_ENABLED
-  if (gAppConnections == 0) return;
+  if (!anyClient()) return;
   if (gEmulate && src != SRC_FITSHOW) return;  // FTMS comes from emuLoop()
   NimBLECharacteristic* c = nullptr;
   bool indicate = false;
@@ -493,10 +527,24 @@ void relayFromTreadmill(uint8_t src, const uint8_t* data, size_t len) {
       memcpy(buf, data, len);
       if (fitshow::setStatusHeartRate(buf, len, bpm)) data = buf;
     } else {                   // FTMS treadmill data: heart-rate field replaced or added (if it still fits)
-      size_t n = ftms::withHeartRate(data, len, bpm, buf, min<size_t>(sizeof(buf), (size_t)(gAppMtu - 3)));
+      size_t n = ftms::withHeartRate(data, len, bpm, buf, min<size_t>(sizeof(buf), bleMax()));
       if (n) { data = buf; len = n; }
     }
   }
+  if (src != SRC_FITSHOW) {
+    static const uint16_t kUuid[] = {0, 0x2acd, 0x2ada, 0x2ad3, 0x2ad9};
+    // Treadmill data without power: the estimate added (Wi-Fi apps always, Bluetooth apps if it fits)
+    uint8_t pbuf[72];
+    ftms::TreadmillData t;
+    int16_t force, power;
+    size_t pn = 0;
+    if (src == SRC_FTMS_DATA && ftms::parseTreadmillData(data, len, t) && !t.hasForcePower &&
+        powerNow(t.hasSpeed ? t.speedKmh : 0, t.hasIncline ? t.inclinePct : 0, force, power))
+      pn = ftms::withPower(data, len, force, power, pbuf, sizeof(pbuf));
+    if (src < 5) dirconNotify(kUuid[src], pn ? pbuf : data, pn ? pn : len);
+    if (pn && pn <= bleMax()) { data = pbuf; len = pn; }
+  }
+  if (gAppConnections == 0) return;
   c->setValue(data, len);
   if (indicate) c->indicate();
   else c->notify();
@@ -529,7 +577,7 @@ void relayLoop() {
       }
     }
   }
-  if (gEmulate && gTreadmillReady && gAppConnections > 0) emuLoop();
+  if (gEmulate && gTreadmillReady && anyClient()) emuLoop();
   static uint32_t lastHr = 0;
   uint8_t bpm = 0;
   if (gHrMeasure && gAppConnections > 0 && millis() - lastHr > 1000 && strapForApps(bpm)) {
@@ -552,6 +600,45 @@ void relayLoop() {
 }
 
 bool relayAppConnected() { return gAppConnections > 0; }
+
+int estimatedPowerW() {
+  if (!cfg.runPower) return -1;
+  ftms::TreadmillData t;
+  uint32_t age;
+  if (treadmillLastFtms(t, age) && age < 3000 && t.hasForcePower) return -1;  // the treadmill's own
+  float kmh = 0;
+  int inc = 0;
+  if (!controlReported(kmh, inc)) return 0;
+  return (int)(workout::runningPowerW(kmh, (float)inc, (float)cfg.weightKg) + 0.5f);
+}
+
+bool relayReadValue(uint16_t uuid16, std::string& out) {
+#if RELAY_ENABLED
+  NimBLECharacteristic* c = nullptr;
+  if (uuid16 == 0x2ad3) c = gFtmsTraining;
+  else {
+    auto it = gReadable.find(uuid16);
+    if (it != gReadable.end()) c = it->second;
+  }
+  if (!c) return false;
+  NimBLEAttValue v = c->getValue();
+  out.assign((const char*)v.data(), v.size());
+  return true;
+#else
+  return false;
+#endif
+}
+
+void relayDirconWrite(const uint8_t* data, size_t len) {
+#if RELAY_ENABLED
+  if (!gAppQueue) return;
+  AppWrite w;
+  w.target = TO_FTMS_CP;
+  w.len = (uint8_t)(len < sizeof(w.data) ? len : sizeof(w.data));
+  memcpy(w.data, data, w.len);
+  xQueueSend(gAppQueue, &w, 0);
+#endif
+}
 bool relayFitshowAppActive() { return gAppConnections > 0 && gLastFitshowWrite && millis() - gLastFitshowWrite < 5000; }
 bool relayFtmsTranslated() { return gEmulate; }
 

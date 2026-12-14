@@ -23,10 +23,14 @@ bool treadmillLastFtms(ftms::TreadmillData& out, uint32_t& ageMs);  // standard 
 
 // ---- Low-level control. ONLY for control.cpp, which enforces the safety limits. ----
 bool treadmillConnected();
+// No new Bluetooth scans (treadmill search, heart-rate strap) while on: frees RAM for an HTTPS connection.
+void bleScansPause(bool on);
+bool bleScansPaused();
 bool treadmillHasFitshow();
 bool treadmillHasFtmsControl();
 bool treadmillHasFtms();  // treadmill offers FTMS (0x1826) itself
 bool treadmillIsWalkingPad();  // KingSmith WalkingPad (own protocol, translated to/from FitShow)
+const char* treadmillBrand();  // own-protocol brand ("PitPat", "Sperax", "Domyos"; translated like the WalkingPad), or ""
 bool treadmillFitshowControl(const uint8_t* payload, size_t len);  // no read-only check
 bool treadmillFtmsControl(const uint8_t* data, size_t len);        // writes the FTMS control point
 bool treadmillFtmsLastResponse(uint8_t& op, uint8_t& result, uint32_t& ageMs);

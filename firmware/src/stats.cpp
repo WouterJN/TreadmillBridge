@@ -1,5 +1,6 @@
 #include "stats.h"
 
+#include "fit.h"
 #include "tcx.h"
 
 #include <LittleFS.h>
@@ -15,6 +16,7 @@
 #include "hr.h"
 #include "log.h"
 #include "settings.h"
+#include "strava.h"
 #include "treadmill.h"
 
 namespace {
@@ -175,6 +177,7 @@ void finishWorkout(const char* why) {
     if (gHistCount < kHistory) gHistCount++;
     saveHistory();
     saveTrack(gCur, gCurStart);
+    stravaWorkoutFinished(gCurStart, gCur.timeS);
     logf("STATS: workout finished (%s): %u m, %u s, %u kcal, %u steps, avg %.1f km/h, max %.1f km/h", why,
          (unsigned)gCur.distanceM, (unsigned)gCur.timeS, (unsigned)gCur.kcal, (unsigned)gCur.steps, gCur.avgKmh, gCur.maxKmh);
   } else {
@@ -378,7 +381,7 @@ String statsHistoryJson() {
     bool tcx = gFs && r.start && LittleFS.exists(trackPath(r.start));
     j += "{\"id\":" + String(r.start) + ",\"tcx\":" + (tcx ? "true" : "false") + ",\"start\":\"" + statsIsoTime(r.start) + "\",\"time_s\":" + String(r.timeS) + ",\"km\":" +
          String(r.distanceM / 1000.0, 3) + ",\"kcal\":" + String(r.kcal) + ",\"steps\":" + String(r.steps) +
-         ",\"avg_kmh\":" + String(r.avg100 / 100.0, 2) + ",\"max_kmh\":" + String(r.max100 / 100.0, 1) + "}";
+         ",\"avg_kmh\":" + String(r.avg100 / 100.0, 2) + ",\"max_kmh\":" + String(r.max100 / 100.0, 1) + stravaHistoryField(r.start) + "}";
   }
   return j + "]";
 }
@@ -430,7 +433,11 @@ String statsMaintJson() {
 
 // ---------- TCX export ----------
 
-bool statsTcx(uint32_t start, const std::function<void(const String&)>& out) {
+namespace {
+
+// Reads a stored track: onLap(lap, number of points) once, then onPoint per sample. False if there is no track.
+bool readTrack(uint32_t start, const std::function<void(const bridge::TcxLap&, uint16_t)>& onLap,
+               const std::function<void(const bridge::TcxPoint&, int8_t)>& onPoint) {
   if (!gFs || !start) return false;
   File f = LittleFS.open(trackPath(start), "r");
   if (!f) return false;
@@ -439,8 +446,24 @@ bool statsTcx(uint32_t start, const std::function<void(const String&)>& out) {
   // average / max heart rate from the samples
   uint32_t hrSum = 0, hrN = 0, hrMax = 0;
   Sample sm;
-  for (uint16_t i = 0; i < h.n && f.read((uint8_t*)&sm, sizeof(sm)) == sizeof(sm); i++)
+  // Distance per point: from the belt speed, scaled so the total matches the treadmill's counter. The counter itself
+  // moves in 10 m steps on many treadmills, which Strava turns into a wobbling pace (30 m, 30 m, 40 m per 10 s).
+  double integ = 0;
+  uint32_t prevT = 0;
+  uint16_t prevSp = 0;
+  uint16_t n = 0;
+  for (uint16_t i = 0; i < h.n && f.read((uint8_t*)&sm, sizeof(sm)) == sizeof(sm); i++, n++) {
     if (sm.hr) { hrSum += sm.hr; hrN++; hrMax = max<uint32_t>(hrMax, sm.hr); }
+    if (i) integ += (prevSp + sm.speed100) / 2.0 / 360.0 * (sm.t - prevT);
+    prevT = sm.t;
+    prevSp = sm.speed100;
+  }
+  // the counter after the last sample is in h.distM; distance up to the last sample from the counter itself
+  f.seek(sizeof(h) + (size_t)(n ? n - 1 : 0) * sizeof(Sample));
+  uint32_t lastCounter = 0;
+  if (n && f.read((uint8_t*)&sm, sizeof(sm)) == sizeof(sm)) lastCounter = sm.distM;
+  double scale = integ > 50 ? lastCounter / integ : 0;
+  bool smooth = scale > 0.7 && scale < 1.4;  // else (odd data): the counter as it is
   f.seek(sizeof(h));
   bridge::TcxLap lap;
   lap.start = h.start;
@@ -453,22 +476,192 @@ bool statsTcx(uint32_t start, const std::function<void(const String&)>& out) {
     lap.avgHr = (uint8_t)((hrSum + hrN / 2) / hrN);
     lap.maxHr = (uint8_t)hrMax;
   }
-  String o = bridge::tcxHead(lap).c_str();
-  out(o);
-  o = "";
-  for (uint16_t i = 0; i < h.n && f.read((uint8_t*)&sm, sizeof(sm)) == sizeof(sm); i++) {
+  onLap(lap, n);
+  double run = 0;
+  prevT = 0;
+  prevSp = 0;
+  for (uint16_t i = 0; i < n && f.read((uint8_t*)&sm, sizeof(sm)) == sizeof(sm); i++) {
+    if (i) run += (prevSp + sm.speed100) / 2.0 / 360.0 * (sm.t - prevT);
+    prevT = sm.t;
+    prevSp = sm.speed100;
     bridge::TcxPoint p;
     p.t = sm.t;
-    p.distM = sm.distM;
+    p.distM = smooth ? run * scale : sm.distM;
     p.speed100 = sm.speed100;
     p.hr = sm.hr;
-    o += bridge::tcxPoint(lap, p).c_str();
-    if (o.length() > 1200) { out(o); o = ""; }
+    onPoint(p, sm.incline);
   }
   f.close();
+  return true;
+}
+
+int32_t tzOffset(uint32_t at) {
+  time_t t = at;
+  struct tm lt, ut;
+  localtime_r(&t, &lt);
+  gmtime_r(&t, &ut);
+  lt.tm_isdst = 0;
+  ut.tm_isdst = 0;
+  return (int32_t)difftime(mktime(&lt), mktime(&ut));
+}
+
+}  // namespace
+
+bool statsTcx(uint32_t start, const std::function<void(const String&)>& out) {
+  bridge::TcxLap lap;
+  String o;
+  bool ok = readTrack(
+      start,
+      [&](const bridge::TcxLap& l, uint16_t) {
+        lap = l;
+        out(bridge::tcxHead(lap).c_str());
+      },
+      [&](const bridge::TcxPoint& p, int8_t) {
+        o += bridge::tcxPoint(lap, p).c_str();
+        if (o.length() > 1200) { out(o); o = ""; }
+      });
+  if (!ok) return false;
   o += bridge::tcxTail(lap).c_str();
   out(o);
   return true;
+}
+
+bool statsFit(uint32_t start, size_t& size, const std::function<void(const uint8_t*, size_t)>& out) {
+  bridge::FitWriter* w = nullptr;
+  uint8_t buf[256];
+  size_t nb = 0;
+  auto sink = [&](const uint8_t* p, size_t n) {
+    while (n) {
+      size_t k = min(n, sizeof(buf) - nb);
+      memcpy(buf + nb, p, k);
+      nb += k;
+      p += k;
+      n -= k;
+      if (nb == sizeof(buf)) { out(buf, nb); nb = 0; }
+    }
+  };
+  bool ok = readTrack(
+      start,
+      [&](const bridge::TcxLap& lap, uint16_t n) {
+        size = bridge::FitWriter::fileSize(n);
+        bool walk = lap.timeS && lap.distM * 3.6 / lap.timeS < 7.0;  // same rule as the uploads
+        w = new bridge::FitWriter(sink, lap, walk, n, tzOffset(lap.start));
+      },
+      [&](const bridge::TcxPoint& p, int8_t incline) { w->point(p, incline); });
+  if (!ok) { delete w; return false; }
+  w->finish();
+  delete w;
+  if (nb) out(buf, nb);
+  return true;
+}
+
+bool statsFitSize(uint32_t start, size_t& size) {
+  bool ok = readTrack(
+      start, [&](const bridge::TcxLap&, uint16_t n) { size = bridge::FitWriter::fileSize(n); },
+      [](const bridge::TcxPoint&, int8_t) {});
+  return ok;
+}
+
+bool statsWorkoutLap(uint32_t start, bridge::TcxLap& lap) {
+  bool found = false;
+  for (int i = 0; i < gHistCount; i++)
+    if (gHist[i].start == start) {
+      const Record& r = gHist[i];
+      lap.start = r.start;
+      lap.timeS = r.timeS;
+      lap.distM = r.distanceM;
+      lap.steps = r.steps;
+      lap.kcal = r.kcal;
+      lap.maxSpeed100 = r.max100;
+      found = true;
+      break;
+    }
+  // heart rate (and the rest, if the history no longer has it) from the stored track
+  readTrack(
+      start,
+      [&](const bridge::TcxLap& l, uint16_t) {
+        if (!found) lap = l;
+        lap.avgHr = l.avgHr;
+        lap.maxHr = l.maxHr;
+        found = true;
+      },
+      [](const bridge::TcxPoint&, int8_t) {});
+  return found;
+}
+
+bool statsWorkoutInfo(uint32_t start, uint32_t& timeS, float& avgKmh) {
+  for (int i = 0; i < gHistCount; i++)
+    if (gHist[i].start == start) {
+      timeS = gHist[i].timeS;
+      avgKmh = gHist[i].avg100 / 100.0f;
+      return true;
+    }
+  return false;
+}
+
+// The current workout for the graph, so a page opened during (or shortly after) a workout shows it from the
+// start. Sample times are workout seconds: "ago" counts back from the newest sample.
+String statsTrackJson() {
+  String j = "{\"active\":" + String(gActive ? "true" : "false") + ",\"s\":[";
+  if (gActive && gSamples) {
+    j.reserve(24 * gNSamples + 40);
+    for (int i = 0; i < gNSamples; i++) {
+      const Sample& s = gSamples[i];
+      if (i) j += ",";
+      j += "[" + String(gCur.timeS > s.t ? gCur.timeS - s.t : 0) + "," + String(s.speed100 / 100.0, 1) + "," + String(s.incline) +
+           "," + String(s.hr) + "]";
+    }
+  }
+  return j + "]}";
+}
+
+String statsWorkoutJson(uint32_t start) {
+  const Record* r = nullptr;
+  for (int i = 0; i < gHistCount; i++)
+    if (gHist[i].start == start) r = &gHist[i];
+  File f;
+  TrackHdr h{};
+  bool track = gFs && start && (f = LittleFS.open(trackPath(start), "r")) &&
+               f.read((uint8_t*)&h, sizeof(h)) == sizeof(h) && h.magic == kMagic;
+  if (!r && !track) {
+    if (f) f.close();
+    return "";
+  }
+  uint32_t timeS = r ? r->timeS : h.timeS, distM = r ? r->distanceM : h.distM, kcal = r ? r->kcal : h.kcal,
+           steps = r ? r->steps : h.steps;
+  float avg = (r ? r->avg100 : h.avg100) / 100.0f, mx = (r ? r->max100 : h.max100) / 100.0f;
+  String j;
+  j.reserve(track ? 28 * h.n + 200 : 200);
+  j = "{\"start\":\"" + statsIsoTime(start) + "\",\"time_s\":" + String(timeS) + ",\"dist_m\":" + String(distM) +
+      ",\"kcal\":" + String(kcal) + ",\"steps\":" + String(steps) + ",\"avg_kmh\":" + String(avg, 2) +
+      ",\"max_kmh\":" + String(mx, 1) + ",\"s\":[";
+  if (track) {
+    Sample sm;
+    for (uint16_t i = 0; i < h.n && f.read((uint8_t*)&sm, sizeof(sm)) == sizeof(sm); i++) {
+      if (i) j += ',';
+      j += '[' + String(sm.t) + ',' + String(sm.speed100 / 100.0, 2) + ',' + String(sm.incline) + ',' + String(sm.hr) +
+           ',' + String(sm.distM) + ']';
+    }
+    f.close();
+  }
+  return j + "]}";
+}
+
+bool statsDeleteWorkout(uint32_t start) {
+  if (!start) return false;
+  bool found = false;
+  for (int i = 0; i < gHistCount; i++)
+    if (gHist[i].start == start) {
+      memmove(gHist + i, gHist + i + 1, sizeof(Record) * (gHistCount - i - 1));
+      gHistCount--, i--, found = true;
+    }
+  if (found) saveHistory();
+  bool file = gFs && LittleFS.exists(trackPath(start)) && LittleFS.remove(trackPath(start));
+  if (found || file) {
+    stravaForget(start);
+    logf("STATS: workout of %s deleted from the history", statsIsoTime(start).c_str());
+  }
+  return found || file;
 }
 
 // ---------- backup ----------

@@ -171,7 +171,7 @@ void sendStop() {
 void stepStart(uint32_t now, float speed, bool running) {
   if (gProto == Proto::FitShow) {
     switch (gStep) {
-      case 0:  // user data first, as the FitShow app and qdomyos-zwift do (not for a resume: the app sends only 53 01)
+      case 0:  // user data first, as the FitShow app does (not for a resume: the app sends only 53 01)
         if (!gResuming) fsSend({fitshow::CMD_CONTROL, 0x00, 0x00, 0x00, 110, 30, 75, 170});
         gStep = 1;
         gStepAt = now;
@@ -296,7 +296,7 @@ bool controlResume(String& error) {
   return true;
 }
 
-bool controlSetTarget(float speedKmh, int incline, String& error) {
+bool controlSetTarget(float speedKmh, int incline, String& error, bool fromProgram) {
   // Arming is only needed to START; a running belt can always be adjusted.
   if (gPhase == Phase::Idle && relayAppConnected()) {
     // Workout started from the FitShow app: adjust speed/incline on the treadmill
@@ -320,7 +320,7 @@ bool controlSetTarget(float speedKmh, int incline, String& error) {
   if (gPhase != Phase::Running && gPhase != Phase::Starting) { error = "belt not started by the bridge"; return false; }
   gTargetSpeed = clampSpeed(speedKmh);
   gTargetIncline = clampIncline(incline);
-  gLastHeartbeat = millis();
+  if (!fromProgram) gLastHeartbeat = millis();  // a program on the bridge is not a sign that someone is watching
   if (gPhase == Phase::Running) sendTarget();  // while Starting it is sent once RUNNING
   event("target " + String(gTargetSpeed, 1) + " km/h incline " + String(gTargetIncline));
   return true;

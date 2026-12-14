@@ -114,6 +114,23 @@ void test_with_heart_rate() {
   TEST_ASSERT_EQUAL(0, withHeartRate(b, sizeof(b), 99, out, 18));  // would not fit
 }
 
+void test_with_power() {
+  // speed 10.00 km/h + distance 1234 m + incline 2.0 % / ramp: flags 0x000C
+  const uint8_t a[] = {0x0C, 0x00, 0xE8, 0x03, 0xD2, 0x04, 0x00, 0x14, 0x00, 0x00, 0x00};
+  uint8_t out[24];
+  size_t n = withPower(a, sizeof(a), 78, 217, out, 20);
+  TEST_ASSERT_EQUAL(15, n);
+  TreadmillData t;
+  TEST_ASSERT_TRUE(parseTreadmillData(out, n, t));
+  TEST_ASSERT_TRUE(t.hasForcePower);
+  TEST_ASSERT_EQUAL(78, t.forceN);
+  TEST_ASSERT_EQUAL(217, t.powerW);
+  TEST_ASSERT_EQUAL_FLOAT(10.0, t.speedKmh);
+  TEST_ASSERT_EQUAL(1234, t.distanceM);
+  TEST_ASSERT_EQUAL(0, withPower(a, sizeof(a), 78, 217, out, 14));    // would not fit
+  TEST_ASSERT_EQUAL(0, withPower(out, n, 1, 2, out + 0, 24));         // already has power
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_speed_only);
@@ -123,5 +140,6 @@ int main(int, char**) {
   RUN_TEST(test_ranges_and_features);
   RUN_TEST(test_status_names);
   RUN_TEST(test_with_heart_rate);
+  RUN_TEST(test_with_power);
   return UNITY_END();
 }

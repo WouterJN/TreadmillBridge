@@ -65,4 +65,8 @@ size_t formatTreadmillData(const TreadmillData& t, char* out, size_t cap);
 // or would not fit (then send the original).
 size_t withHeartRate(const uint8_t* in, size_t len, uint8_t bpm, uint8_t* out, size_t maxLen);
 
+// Copies a Treadmill Data packet with "force on belt and power output" (flag bit 12) added. Returns the new
+// length, 0 if the packet is invalid, already has power, or would not fit in maxLen (then send the original).
+size_t withPower(const uint8_t* in, size_t len, int16_t forceN, int16_t powerW, uint8_t* out, size_t maxLen);
+
 }  // namespace ftms

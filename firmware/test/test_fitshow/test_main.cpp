@@ -23,7 +23,7 @@ void test_status_poll_frame() {
   assertFrame(p, sizeof(p), e, sizeof(e));
 }
 
-void test_start_frame_matches_qdomyos() {
+void test_start_frame() {
   const uint8_t p[] = {0x53, 0x01, 0, 0, 0, 0, 0, 0, 0, 0};
   const uint8_t e[] = {0x02, 0x53, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0x52, 0x03};
   assertFrame(p, sizeof(p), e, sizeof(e));
@@ -156,7 +156,7 @@ void test_hex_helpers() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_status_poll_frame);
-  RUN_TEST(test_start_frame_matches_qdomyos);
+  RUN_TEST(test_start_frame);
   RUN_TEST(test_speed_8kmh_incline_2);
   RUN_TEST(test_rejects_bad_frames);
   RUN_TEST(test_read_only_commands);

@@ -59,8 +59,7 @@ struct Status {
   float speedKmh() const { return speedRaw / 10.0f; }
 };
 
-// Decodes a validated 0x51 status frame. Byte positions as used by qdomyos-zwift;
-// to be confirmed against a capture from our own treadmill.
+// Decodes a validated 0x51 status frame. Byte positions confirmed with a real treadmill.
 bool parseStatus(const uint8_t* f, size_t len, Status& out);
 
 // Sets the heart rate in a 0x51 status frame that carries metrics (fixes the checksum). False if it has none.

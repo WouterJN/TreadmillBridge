@@ -40,7 +40,9 @@ std::string tcxHead(const TcxLap& lap) {
 }
 
 std::string tcxPoint(const TcxLap& lap, const TcxPoint& p) {
-  std::string o = "<Trackpoint><Time>" + isoUtc(lap.start + p.t) + "</Time><DistanceMeters>" + num(p.distM) +
+  char d[24];
+  snprintf(d, sizeof(d), "%.1f", p.distM);
+  std::string o = "<Trackpoint><Time>" + isoUtc(lap.start + p.t) + "</Time><DistanceMeters>" + d +
                   "</DistanceMeters>";
   if (p.hr) o += "<HeartRateBpm><Value>" + num(p.hr) + "</Value></HeartRateBpm>";
   o += "<Extensions><ns3:TPX><ns3:Speed>" + mps(p.speed100) + "</ns3:Speed></ns3:TPX></Extensions></Trackpoint>\n";

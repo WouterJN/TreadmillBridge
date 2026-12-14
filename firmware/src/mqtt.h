@@ -13,4 +13,5 @@
 void mqttSetup();
 void mqttLoop();
 String mqttStateText();
-void mqttRediscover();  // re-announce entities (e.g. after limits changed in the settings)
+void mqttRediscover();
+void mqttPause(bool on);  // disconnect and stay away (an HTTPS upload needs the RAM); false: reconnect  // re-announce entities (e.g. after limits changed in the settings)

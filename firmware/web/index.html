@@ -58,6 +58,29 @@ button:hover{border-color:#3a4452}button:active{transform:scale(.97)}button:disa
 .chips{display:flex;gap:6px;flex-wrap:wrap}.chips button{padding:5px 10px;font-size:13px;border-radius:99px}
 .chips button.sel{border-color:var(--acc);color:var(--acc)}
 .note{font-size:12px;color:var(--mut)}
+#prg{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px}
+#prg .bar{height:6px;background:var(--card2);border-radius:3px;overflow:hidden}#prg .bar>div{height:100%;background:var(--acc);width:0}
+#prg .now{font-size:15px;font-weight:600}
+#prg .note .sp{float:right}#prg .bar{display:none}
+.pnext{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:12.5px;color:var(--mut)}.pnext b{font-weight:500;color:var(--txt);font-variant-numeric:tabular-nums}
+.pchart{height:clamp(90px,20vh,200px)}
+.pline{display:none;font-size:13px;margin:-4px 0 10px}.pline b{font-weight:600}.pline span{color:var(--mut)}
+@media(max-width:820px){.pline.on{display:block}}
+.pi .pmini{width:110px;height:30px;flex:0 0 auto}
+.ped{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}.ped textarea{min-height:300px!important}
+.pprev{display:flex;flex-direction:column;gap:6px;min-width:0}#pg-chart{width:100%;flex:1;min-height:160px;background:#0b0d10;border:1px solid var(--line);border-radius:8px}
+.pleg{font-size:12px;color:var(--mut);display:flex;gap:6px;align-items:center;flex-wrap:wrap}.pleg i{display:inline-block;width:12px;height:8px;border-radius:2px;margin-left:6px}
+.pleg .ls{background:#4cc2ff}.pleg .li{background:#f5b942;height:2px}.pleg .lh{background:#ff7a8566}.pleg .ld{background:#fff;height:2px}
+@media(max-width:820px){.ped{grid-template-columns:1fr}.pi .pmini{display:none}}
+#tm .tprg{display:none;height:clamp(70px,15vh,170px);gap:12px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:8px 12px;flex:0 0 auto}
+#tm .tprg.on{display:flex}#tm .tprg canvas{flex:1 1 auto;min-width:0;height:100%}
+#tm .tprg .pi{flex:0 0 32%;display:flex;flex-direction:column;justify-content:center;min-width:0;gap:4px}
+#tm .tprg .pn{font-size:clamp(15px,2.6vh,28px);font-weight:700}#tm .tprg .pl{font-size:clamp(12px,1.9vh,20px);color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (orientation:portrait){#tm .tprg{flex-direction:column;height:clamp(110px,20vh,220px)}#tm .tprg .pi{flex:0 0 auto}}
+#p-programs{grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));grid-auto-rows:max-content;align-content:start;align-items:start}
+.plist{display:flex;flex-direction:column;gap:6px}.plist .pi{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:6px}
+.plist .pi .n{flex:1;min-width:0}.plist .pi .n small{display:block;color:var(--mut)}
+#pg-text{width:100%;min-height:260px;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px;resize:vertical}
 .banner{display:none;padding:8px 10px;border-radius:8px;font-size:13px}
 .banner.show{display:block}.banner.err{background:#3a1517;color:#ffb3b5}.banner.info{background:#13283a;color:#a9dcff}.banner.okb{background:#123323;color:#a6f0c6}
 /* Graph */
@@ -106,7 +129,7 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}input::-webkit
 .sub.off,.sub.hide{display:none}
 .info{margin:4px 0 8px;padding:9px 12px;border-radius:10px;background:var(--card2);color:var(--mut);font-size:12.5px}
 .pick:not(:empty){margin:-4px 0 12px;justify-content:flex-end}
-.fixed{color:var(--mut)}button.sm{padding:7px 12px;font-size:13px}
+.fixed{color:var(--mut)}.set .c>.fixed{max-width:24em;text-align:right;overflow-wrap:anywhere}button.sm{padding:7px 12px;font-size:13px}
 #sbar{justify-content:flex-end;border:1px solid var(--line);border-radius:var(--r);background:var(--card);padding:10px 14px;bottom:calc(var(--tab) + 8px);box-shadow:0 6px 24px #0008}
 #sbar #dirty{margin-right:auto}#sbar .banner{flex:0 1 auto}
 #sbar.dirty{border-color:var(--warn)}
@@ -131,11 +154,17 @@ padding:10px 16px;border-radius:10px;opacity:0;transition:.25s;pointer-events:no
  #p-workout{grid-template-columns:1fr;grid-template-rows:auto auto}
  .tiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.tile{padding:6px 8px}
  .f{grid-template-columns:1fr}.f .h{grid-column:1}#p-settings{overflow:visible}
- #p-settings.act{grid-template-columns:minmax(0,1fr);gap:0}.snav{display:none}.scard{padding:4px 14px 6px}
- .set:not(:has(.sw)){grid-template-columns:minmax(0,1fr)}.set .c{justify-content:stretch}.set .c>input,.set .c>select,.set .c .in,.set.wide .c>input,.set.wide .c .in{width:auto;flex:1}
+ #p-settings.act{grid-template-columns:minmax(0,1fr);gap:0}.scard{scroll-margin-top:64px}.scard{padding:4px 14px 6px}
+ .set:not(:has(.sw)):not(:has(.in)){grid-template-columns:minmax(0,1fr)}.set:has(.in):not(.wide) .c .in{width:120px;flex:0 0 auto}.set:has(.in):not(.wide) .c{justify-content:flex-end}.set .c{justify-content:stretch}.set .c>input,.set .c>select,.set .c .in,.set.wide .c>input,.set.wide .c .in{width:auto;flex:1}
  html,body{overflow:auto}.page{height:auto;min-height:calc(100dvh - var(--hdr) - var(--tab));padding-bottom:calc(var(--tab) + 14px)}
 }
-@media(max-width:480px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.wkd{display:grid;grid-template-columns:minmax(0,2fr) minmax(240px,1fr);gap:16px}.wkc{min-width:0}
+#wk-chart{width:100%;height:clamp(200px,34vh,340px);display:block;background:#0b0d10;border:1px solid var(--line);border-radius:10px;cursor:crosshair}
+#wk-read{margin-top:4px;font-variant-numeric:tabular-nums}
+#wk-splits table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:12px}#wk-splits th,#wk-splits td{padding:3px 6px;text-align:right;border-bottom:1px solid #8883}#wk-splits th:first-child,#wk-splits td:first-child{text-align:left}
+table.hist button.ic2{background:none;border:0;padding:2px 6px;color:var(--acc);font-size:15px;display:inline-flex}table.hist button.dl{color:var(--mut)}table.hist button.ic2:hover{color:var(--txt)}table.hist button.dl:hover{color:var(--bad)}
+table.hist tr.sel td{background:#4cc2ff14}
+@media(max-width:820px){.wkd{grid-template-columns:1fr}}
 table.hist{width:100%;border-collapse:collapse;font-size:13px}table.hist th,table.hist td{padding:4px 6px;text-align:right;border-bottom:1px solid #8883;white-space:nowrap}table.hist th:first-child,table.hist td:first-child{text-align:left}
 /* Tablet mode: full screen, huge numbers, for a tablet or phone on the treadmill */
 #tm{position:fixed;inset:0;z-index:50;background:#0b0e12;display:none;flex-direction:column;padding:max(12px,env(safe-area-inset-top)) 16px max(12px,env(safe-area-inset-bottom));gap:12px;user-select:none}
@@ -171,6 +200,45 @@ table.hist{width:100%;border-collapse:collapse;font-size:13px}table.hist th,tabl
  #tm .t .v{font-size:clamp(22px,min(5vh,9vw),84px)}
  #tm .ctl{grid-template-columns:repeat(4,1fr)}#tm .ctl .mid{grid-column:1/-1;order:5}}
 @media (max-width:600px){#tm .t.inc{padding-right:14px}#tm .ib{display:none}#tm .ctl .incb{display:block;grid-column:span 2;font-size:20px;padding:1.4vh 0}#tm .ctl .incb.noinc{display:none}#tm .ctl button{padding:1.5vh 0;font-size:clamp(18px,3vh,30px)}#tm .spd{font-size:min(13vh,26vw)}#tm .tme{font-size:min(5.5vh,12vw)}#tm{gap:10px}}
+
+/* look */
+.card{background:linear-gradient(180deg,#1a1f26,#171b21)}
+header{background:linear-gradient(180deg,#151a20,#11151a)}
+nav .ic{display:none}
+.ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tabico{display:none;padding:6px 8px;border-radius:99px}
+.big.run{color:#fff;text-shadow:0 0 28px #3ccf7e33}
+.tile .v.txt{font-size:15px;white-space:normal;line-height:1.25;padding-top:4px}
+.ctl .note:last-child{margin-top:auto}
+.fstop{display:none}
+#xtiles{display:contents}
+/* settings: grouped menu, folding service cards */
+.snav .sg{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);opacity:.7;padding:14px 10px 4px}
+.snav .sg:first-child{padding-top:2px}
+.snav a{display:flex;align-items:center;gap:8px}
+.snav a i{width:7px;height:7px;border-radius:50%;margin-left:auto;background:transparent}
+.snav a i.on{background:var(--ok)}.snav a i.warn{background:var(--warn)}.snav a i.bad{background:var(--bad)}
+.shd{font-size:12px;color:var(--acc);margin:14px 0 0;padding-top:12px;border-top:1px solid var(--line);font-weight:600}
+.shd+.set{border-top:0}
+.scard.svc>h2{cursor:pointer;user-select:none;margin:6px 0;padding:8px 0}
+.scard.svc>h2::before{content:"";width:7px;height:7px;border:solid var(--mut);border-width:0 2px 2px 0;transform:rotate(-45deg);transition:.15s;margin-right:4px}
+.scard.svc.open>h2::before{transform:rotate(45deg)}
+.scard.svc:not(.open)>:not(h2){display:none}
+.scard.svc>h2 .sp{font-size:12.5px;color:var(--mut)}.scard.svc>h2 .sp.on{color:var(--ok)}.scard.svc>h2 .sp.warn{color:var(--warn)}
+@media(max-width:820px){
+ header{gap:8px}.tabico{display:flex}
+ nav button{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10.5px;padding:6px 2px 4px;min-width:0;flex:1 1 auto}
+ nav button span{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+ nav .ic{display:block}nav .tabbtn{display:none}
+ .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .tile .v{font-size:22px}
+ .fstop{display:block;position:fixed;left:14px;right:14px;bottom:calc(var(--tab) + 10px);z-index:7;background:var(--bad);border-color:var(--bad);color:#fff;font-weight:800;letter-spacing:.12em;font-size:18px;padding:12px;box-shadow:0 6px 24px #000a;transition:opacity .2s}
+ .fstop.hide,body:not(.wk) .fstop{opacity:0;pointer-events:none}
+ #p-workout{padding-bottom:calc(var(--tab) + 80px)}
+ .snav{display:flex;flex-direction:row;position:sticky;top:0;z-index:3;overflow-x:auto;scrollbar-width:none;background:var(--bg);padding:6px 0 8px;gap:6px;margin:0 -14px;padding-left:14px}
+ .snav .sg{display:none}.snav a{white-space:nowrap;border:1px solid var(--line);border-radius:99px;padding:5px 11px;font-size:13px}
+}
+@media(max-width:480px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}.tile{padding:6px 7px}.tile .v{font-size:19px}.tile .l{font-size:11px}}
 nav .tabbtn{color:var(--acc);margin-left:32px;position:relative;border:1px solid var(--line)}nav .tabbtn::before{content:"";position:absolute;left:-17px;top:20%;height:60%;border-left:1px solid var(--line)}
 </style>
 <script>
@@ -201,11 +269,12 @@ if(LG!=='en'){document.documentElement.lang=LG;
 <header>
  <h1>Treadmill Bridge <small id="ver" translate="no"></small></h1>
  <nav id="nav">
-  <button data-p="workout" class="act">Workout</button><button data-p="graph">Graph</button><button data-p="stats">Stats</button>
-  <button data-p="log">Log</button><button data-p="bridge">Bridge</button><button data-p="settings">Settings</button>
+  <button data-p="workout" class="act"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4a1.6 1.6 0 1 0 0-.01M9 21l2.5-6 2.5 2v4M7 11l3-3 3 1 2 3 3 1M11.5 15 10 9"/></svg><span>Workout</span></button><button data-p="programs"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M4 12h16M4 18h7M17 4v4M15 6h4"/></svg><span>Programs</span></button><button data-p="graph"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18M4 16l5-6 4 3 7-8"/></svg><span>Graph</span></button><button data-p="stats"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20V11M12 20V4M18 20v-6"/></svg><span>Stats</span></button>
+  <button data-p="log"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 9h8M8 13h8M8 17h5"/></svg><span>Log</span></button><button data-p="bridge"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg><span>Bridge</span></button><button data-p="settings"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>Settings</span></button>
   <button class="tabbtn" id="b-tm" title="Full screen with big numbers, for a tablet or phone on the treadmill">Tablet</button>
  </nav>
  <div class="pills">
+  <button class="tabico" id="b-tm2" type="button" title="Full screen with big numbers, for a tablet or phone on the treadmill" aria-label="Tablet"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6zM11 18h2"/></svg></button>
   <span class="pill" id="p-tm" title="Treadmill"><span class="dot"></span><span class="t">Treadmill</span></span>
   <span class="pill" id="p-app" title="FitShow app"><span class="dot"></span><span class="t">App</span></span>
   <span class="pill" id="p-mqtt" title="Home Assistant"><span class="dot"></span><span class="t">HA</span></span>
@@ -220,7 +289,7 @@ if(LG!=='en'){document.documentElement.lang=LG;
    <div class="big" id="speed">0.0<small>km/h</small></div>
    <div class="side"><div class="state" id="state">–</div><div class="note" id="phase">idle</div></div>
   </div>
-  <canvas class="spark" id="spark"></canvas>
+  <canvas class="spark" id="spark"></canvas><canvas class="spark pchart" id="pchart" style="display:none"></canvas><div class="pline" id="pline"></div>
   <div class="tiles">
    <div class="tile"><div class="l">Incline</div><div class="v" id="t-inc">0<small>%</small></div></div>
    <div class="tile"><div class="l">Distance</div><div class="v" id="t-dist">0.00<small>km</small></div></div>
@@ -230,8 +299,8 @@ if(LG!=='en'){document.documentElement.lang=LG;
    <div class="tile"><div class="l">Heart rate</div><div class="v" id="t-hr">–<small>bpm</small></div></div>
    <div class="tile"><div class="l">Steps</div><div class="v" id="t-steps">0</div></div>
    <div class="tile"><div class="l">Avg speed</div><div class="v" id="t-avg">–<small>km/h</small></div></div>
+   <div id="xtiles"></div>
   </div>
-  <div class="tiles" id="xtiles" style="margin-top:10px"></div>
   <div class="banner" id="prob"></div>
   <div class="src" id="src"></div>
  </div>
@@ -246,9 +315,47 @@ if(LG!=='en'){document.documentElement.lang=LG;
   <div class="adj"><button data-in="-5">−5</button><button data-in="-1">−1</button>
    <div class="val" id="tin">0<small> %</small></div><button data-in="1">+1</button><button data-in="5">+5</button></div>
   <div class="chips" id="inchips"></div>
+  <div id="prg" style="display:none">
+   <div class="note"><span id="prg-name" translate="no"></span> · <span id="prg-step"></span><span class="sp" id="prg-left"></span></div>
+   <div class="bar"><div id="prg-bar"></div></div>
+   <div class="now" id="prg-now"></div><div class="pnext" id="prg-next"></div>
+   <div class="row"><button id="b-pskip">Skip step</button><button id="b-pend" title="The belt keeps running at its speed">End program</button></div>
+  </div>
   <div class="banner" id="msg"></div>
   <div class="note"><span id="armhint">Arm → </span>set speed → Start. Keys: <b>space/Esc</b> STOP, <b>↑↓</b> speed, <b>←→</b> incline.
    <span id="hbhint">Belt stops if this page or HA is silent for <span id="hbs">20</span> s.</span> Keep the safety key attached.</div>
+ </div>
+</section>
+
+<section class="page" id="p-programs">
+ <div class="card"><h2>Programs <span class="sp"><button type="button" class="sm" id="b-pnew">New</button></span></h2>
+  <p class="note" style="margin-top:0">The bridge runs the program itself: no phone needed. Start, STOP and the safety settings work as for manual control; at the end the belt stops.</p>
+  <div class="plist" id="plist"></div>
+  <div class="banner" id="pmsg" style="margin-top:8px"></div>
+ </div>
+ <div class="card"><h2>Heart-rate mode</h2>
+  <p class="note" style="margin-top:0">The speed follows your heart rate: faster below the target, slower above it (checked every 10 s). Needs a heart-rate strap or the treadmill's own sensor.</p>
+  <div class="f">
+   <label for="hr-t">Target heart rate</label><div class="in"><input id="hr-t" type="number" min="60" max="220" step="1" value="130"><span>bpm</span></div>
+   <label for="hr-m">Max speed</label><div class="in"><input id="hr-m" type="number" min="1" max="18" step="0.1" placeholder="limit"><span>km/h</span></div>
+   <label></label><div><button class="prim" type="button" id="b-hrgo">Start</button></div>
+  </div>
+ </div>
+ <div class="card" style="grid-column:1/-1"><h2>Edit program <span class="sp" id="pg-id" translate="no"></span></h2>
+  <div class="row" style="margin-bottom:8px;flex-wrap:wrap"><label class="note" style="flex:0 0 auto;align-self:center" for="pg-file">Import a file (.zwo, .gpx, .txt)</label><input type="file" id="pg-file" accept=".zwo,.gpx,.txt,.xml" style="flex:1 1 200px"></div>
+  <div class="ped"><textarea id="pg-text" spellcheck="false" translate="no"></textarea>
+   <div class="pprev"><div class="note" id="pg-chk"></div><canvas id="pg-chart"></canvas><div class="pleg"><i class="ls"></i>Speed <i class="li"></i>Incline <i class="lh"></i>Heart rate <i class="ld"></i>Done</div></div></div>
+  <div class="row" style="margin-top:8px"><button class="prim" type="button" id="b-psave" style="flex:0 0 auto">Save</button><span class="note" style="align-self:center" id="pg-sum"></span></div>
+  <div class="banner" id="pgmsg" style="margin-top:8px"></div>
+  <details style="margin-top:10px"><summary class="note">Format</summary><pre class="note" translate="no" style="white-space:pre-wrap">name: Easy intervals
+5:00 6            5 minutes at 6 km/h
+10:00 8.5 2       8.5 km/h, incline 2 %
+2:00 6-9          speed ramp from 6 to 9 km/h
+400m 12 1         by distance: 400m, 1.5km (time: 90s, 5min, 1:02:30)
+200m - 3.5        "-" keeps the speed (GPX routes)
+20:00 hr 140      speed follows the heart rate; "hr 140 max 9" caps it
+repeat 4          ... lines ... end</pre>
+  <p class="note">Zwift workouts (.zwo): 100 % = the threshold speed in Settings → Workout. GPX routes become incline steps along the route (your own speed).</p></details>
  </div>
 </section>
 
@@ -276,6 +383,9 @@ if(LG!=='en'){document.documentElement.lang=LG;
  <div class="card" style="grid-column:1/-1"><h2>History <span class="sp"><a href="/api/history.csv">download CSV</a></span></h2>
   <p class="note" style="margin-top:0">TCX files (time, distance, speed, heart rate) can be uploaded to Strava, Garmin Connect and others as a manual activity.</p>
   <div style="overflow-x:auto"><table class="hist" id="st-hist"></table></div></div>
+ <div class="card" id="wk-card" style="grid-column:1/-1;display:none"><h2>Workout <span id="wk-when" translate="no"></span><span class="sp"><button type="button" class="sm" id="wk-x">Close</button></span></h2>
+  <div class="wkd"><div class="wkc"><canvas id="wk-chart"></canvas><div class="note" id="wk-read">&nbsp;</div></div><div><div class="kv" id="wk-kv"></div><div id="wk-splits"></div></div></div>
+  <div class="banner" id="wkmsg"></div></div>
  <div class="card"><h2>Maintenance</h2><div class="kv" id="st-maint"></div>
   <div class="row" style="margin-top:10px"><button id="b-maint">Done: start a new interval</button></div>
   <p class="note">E.g. lubricate the belt. Interval in Settings → Workout. Home Assistant gets "Maintenance due" and a "Maintenance done" button.</p>
@@ -313,7 +423,7 @@ if(LG!=='en'){document.documentElement.lang=LG;
   </div><div class="banner" id="updmsg"></div></div>
  <div class="card"><h2>Backup</h2><div class="f">
   <label>Download</label><div><a href="/api/backup"><button type="button">Download backup</button></a></div>
-  <div class="h">Settings (with the Wi-Fi and MQTT passwords, not the admin password) and the counters. Keep the file safe.</div>
+  <div class="h">Settings (with the Wi-Fi and MQTT passwords and the upload keys, not the admin password) and the counters. Keep the file safe.</div>
   <label for="rs-file">Restore</label><input id="rs-file" type="file" accept=".json,application/json">
   <label></label><label style="color:var(--txt)"><input type="checkbox" id="rs-cnt" checked> also restore the counters (km, kcal, time, workouts)</label>
   <label></label><div><button type="button" id="b-restore">Restore from file</button></div>
@@ -332,7 +442,7 @@ if(LG!=='en'){document.documentElement.lang=LG;
 </section>
 
 <section class="page" id="p-settings">
- <nav class="snav" id="snav"><a href="#" data-s="ss-tm">Treadmill &amp; safety</a><a href="#" data-s="ss-wo">Workout</a><a href="#" data-s="ss-app">Apps &amp; watches</a><a href="#" data-s="ss-hr">Heart-rate strap</a><a href="#" data-s="ss-ha">Home Assistant</a><a href="#" data-s="ss-wifi">Wi-Fi</a><a href="#" data-s="ss-login">Web login</a><a href="#" data-s="ss-lang">Language</a></nav>
+ <nav class="snav" id="snav"><div class="sg">Treadmill</div><a href="#" data-s="ss-tm">Treadmill &amp; safety</a><a href="#" data-s="ss-wo">Workout</a><div class="sg">Connections</div><a href="#" data-s="ss-app">Apps &amp; watches</a><a href="#" data-s="ss-hr">Heart-rate strap</a><a href="#" data-s="ss-ha">Home Assistant</a><div class="sg">Uploads &amp; sharing</div><a href="#" data-s="ss-strava">Strava</a><a href="#" data-s="ss-icu" translate="no">intervals.icu</a><a href="#" data-s="ss-runalyze" translate="no">Runalyze</a><a href="#" data-s="ss-sporttracks" translate="no">SportTracks</a><a href="#" data-s="ss-smashrun" translate="no">Smashrun</a><a href="#" data-s="ss-webhook">Webhook</a><a href="#" data-s="ss-notify">Notification</a><div class="sg">System</div><a href="#" data-s="ss-wifi">Wi-Fi</a><a href="#" data-s="ss-login">Web login</a><a href="#" data-s="ss-lang">Language &amp; time</a></nav>
  <div class="scol">
  <div class="card scard" id="ss-tm"><h2>Treadmill &amp; safety</h2>
    <div class="set wide"><div class="t"><label for="s-treadmill_address">Treadmill</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span><div class="d">Empty = the first treadmill the bridge finds.</div></div><div class="c"><input id="s-treadmill_address" type="text" placeholder="first one found"><button id="b-findtm" type="button" class="sm" style="min-width:9.5em">Find</button></div></div>
@@ -350,19 +460,22 @@ if(LG!=='en'){document.documentElement.lang=LG;
    <div class="set"><div class="t"><label for="s-start_speed">Start speed</label><div class="d">Speed when you press Start.</div></div><div class="c"><div class="in"><input id="s-start_speed" type="number" step="0.1" min="1" max="18"><span>km/h</span></div></div></div>
    <div class="set"><div class="t"><label for="s-speed_presets">Speed presets</label><div class="d">Quick buttons on the dashboard, comma-separated.</div></div><div class="c"><input id="s-speed_presets" type="text" placeholder="3,5,8,10"></div></div>
    <div class="set"><div class="t"><label for="s-incline_presets">Incline presets</label></div><div class="c"><input id="s-incline_presets" type="text" placeholder="0,2,4,6"></div></div>
-   <div class="set"><div class="t"><label for="tz-pick">Time zone</label><div class="d"><span id="tz-h">For the dates in the workout history.</span></div></div><div class="c"><select id="tz-pick"></select></div></div>
-   <div class="sub hide" id="tz-cr">
-   <div class="set"><div class="t"><label for="s-timezone">POSIX rule</label><div class="d">e.g. CET-1CEST,M3.5.0,M10.5.0/3</div></div><div class="c"><input id="s-timezone" type="text" placeholder=""></div></div>
+   <div class="shd">Programs &amp; power</div>
+   <div class="set"><div class="t"><label for="s-threshold_kmh">Threshold speed</label><div class="d">Your speed at “100 %” in Zwift workout files (.zwo).</div></div><div class="c"><div class="in"><input id="s-threshold_kmh" type="number" step="0.1" min="3" max="25"><span>km/h</span></div></div></div>
+   <div class="set"><div class="t"><label for="s-run_power">Running power</label><div class="d">Estimated from speed, incline and weight. Sent to apps (FTMS) and Home Assistant.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-run_power"><span></span></label></div></div>
+   <div class="sub" data-dep="run_power">
+   <div class="set"><div class="t"><label for="s-weight_kg">Body weight</label></div><div class="c"><div class="in"><input id="s-weight_kg" type="number" step="1" min="20" max="250"><span>kg</span></div></div></div>
    </div>
    <div class="set wide"><div class="t"><label for="s-maint_km">Maintenance reminder</label><div class="d">E.g. lubricate the belt, whichever comes first. 0 = off.</div></div><div class="c"><div class="in"><input id="s-maint_km" type="number" step="1" min="0" max="5000"><span>km</span></div><div class="in"><input id="s-maint_days" type="number" step="1" min="0" max="730"><span>days</span></div></div></div>
  </div>
- <div class="card scard" id="ss-app"><h2>Apps &amp; watches</h2>
-   <div class="set"><div class="t"><label for="s-relay_enabled">App relay</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span><div class="d">Training apps connect to the bridge instead of the treadmill.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-relay_enabled"><span></span></label></div></div>
+ <div class="card scard" id="ss-app"><h2>Apps &amp; watches <span class="rsb" title="Changes here take effect after a restart; the page offers it after saving">restart</span></h2>
+   <div class="set"><div class="t"><label for="s-relay_enabled">App relay</label><div class="d">Training apps connect to the bridge instead of the treadmill.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-relay_enabled"><span></span></label></div></div>
    <div class="sub" data-dep="relay_enabled">
-   <div class="set"><div class="t"><label for="s-bridge_name">Name in apps</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span></div><div class="c"><input id="s-bridge_name" type="text" placeholder="" maxlength="29"></div></div>
-   <div class="set"><div class="t"><label for="s-ftms_mode">FTMS for apps</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span><div class="d">Auto uses the treadmill's own FTMS, or translates FitShow when it has none.</div></div><div class="c"><select id="s-ftms_mode"><option value="auto">auto</option><option value="translate">always translate</option></select></div></div>
+   <div class="set"><div class="t"><label for="s-bridge_name">Name in apps</label></div><div class="c"><input id="s-bridge_name" type="text" placeholder="" maxlength="29"></div></div>
+   <div class="set"><div class="t"><label for="s-ftms_mode">FTMS for apps</label><div class="d">Auto uses the treadmill's own FTMS, or translates FitShow when it has none.</div></div><div class="c"><select id="s-ftms_mode"><option value="auto">auto</option><option value="translate">always translate</option></select></div></div>
    </div>
-   <div class="set"><div class="t"><label for="s-footpod">Footpod for watches</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span><div class="d">Garmin, Polar, Coros and Suunto record the exact speed and distance. <a href="https://github.com/WouterJN/TreadmillBridge#6-sports-watch-optional" target="_blank" rel="noopener">How to pair</a></div></div><div class="c"><label class="sw"><input type="checkbox" id="s-footpod"><span></span></label></div></div>
+   <div class="set"><div class="t"><label for="s-footpod">Footpod for watches</label><div class="d">Garmin, Polar, Coros and Suunto record the exact speed and distance. <a href="https://github.com/WouterJN/TreadmillBridge#6-sports-watch-optional" target="_blank" rel="noopener">How to pair</a></div></div><div class="c"><label class="sw"><input type="checkbox" id="s-footpod"><span></span></label></div></div>
+   <div class="set"><div class="t"><label for="s-dircon">Zwift over Wi-Fi</label><div class="d">Zwift, Rouvy and MyWhoosh find the bridge on the network as a Wahoo device (Direct Connect), without a Bluetooth connection. Needs the app relay.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-dircon"><span></span></label></div></div>
    <div class="info">Bluetooth holds 3 connections: the treadmill, plus two of app, watch and heart-rate strap.</div>
  </div>
  <div class="card scard" id="ss-hr"><h2>Heart-rate strap</h2>
@@ -373,29 +486,105 @@ if(LG!=='en'){document.documentElement.lang=LG;
    <div class="set"><div class="t"><label for="s-hr_to_apps">Heart rate to apps</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span><div class="d">Also send it to your apps, and act as a heart-rate sensor (e.g. for Zwift).</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-hr_to_apps"><span></span></label></div></div>
    </div>
  </div>
- <div class="card scard" id="ss-ha"><h2>Home Assistant</h2>
-   <div class="set"><div class="t"><label for="s-mqtt_host">MQTT broker</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span><div class="d">Empty = off. Home Assistant finds the bridge by itself.</div></div><div class="c"><input id="s-mqtt_host" type="text" placeholder="e.g. 192.168.1.10"></div></div>
-   <div class="set"><div class="t"><label for="s-mqtt_port">Port</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span></div><div class="c"><input id="s-mqtt_port" type="number" min="1" max="65535"></div></div>
-   <div class="set"><div class="t"><label for="s-mqtt_user">User</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span></div><div class="c"><input id="s-mqtt_user" type="text" placeholder=""></div></div>
-   <div class="set"><div class="t"><label for="s-mqtt_password">Password</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span></div><div class="c"><input id="s-mqtt_password" type="password" placeholder="unchanged" autocomplete="new-password"></div></div>
+ <div class="card scard" id="ss-ha"><h2>Home Assistant <span class="rsb" title="Changes here take effect after a restart; the page offers it after saving">restart</span></h2>
+   <div class="set"><div class="t"><label for="s-mqtt_host">MQTT broker</label><div class="d">Empty = off. Home Assistant finds the bridge by itself.</div></div><div class="c"><input id="s-mqtt_host" type="text" placeholder="e.g. 192.168.1.10"></div></div>
+   <div class="set"><div class="t"><label for="s-mqtt_port">Port</label></div><div class="c"><input id="s-mqtt_port" type="number" min="1" max="65535"></div></div>
+   <div class="set"><div class="t"><label for="s-mqtt_user">User</label></div><div class="c"><input id="s-mqtt_user" type="text" placeholder=""></div></div>
+   <div class="set"><div class="t"><label for="s-mqtt_password">Password</label></div><div class="c"><input id="s-mqtt_password" type="password" placeholder="unchanged" autocomplete="new-password"></div></div>
  </div>
- <div class="card scard" id="ss-wifi"><h2>Wi-Fi</h2>
-   <div class="set"><div class="t"><label for="s-wifi_ssid">Network</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span><div class="d">Easier: the <a href="/setup">Wi-Fi setup page</a>, which searches networks.</div></div><div class="c"><input id="s-wifi_ssid" type="text" placeholder="stored network"></div></div>
-   <div class="set"><div class="t"><label for="s-wifi_password">Password</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span></div><div class="c"><input id="s-wifi_password" type="password" placeholder="unchanged" autocomplete="new-password"></div></div>
+ <div class="card scard svc" id="ss-strava"><h2>Strava</h2>
+   <div class="info" id="stv-help">Your own Strava API app (free, once): <a href="https://www.strava.com/settings/api" target="_blank" rel="noopener">strava.com/settings/api</a>. Any name and website, category "Data Importer", and as <b>Authorization Callback Domain</b>: <b id="stv-dom" translate="no"></b>. Copy the Client ID and Client Secret below, save, then click Connect.</div>
+   <div class="set"><div class="t"><label for="s-strava_client_id">Client ID</label></div><div class="c"><input id="s-strava_client_id" type="text" inputmode="numeric" placeholder="e.g. 123456" autocomplete="off"></div></div>
+   <div class="set"><div class="t"><label for="s-strava_client_secret">Client Secret</label></div><div class="c"><input id="s-strava_client_secret" type="password" placeholder="unchanged" autocomplete="new-password"></div></div>
+   <div class="set"><div class="t"><label for="s-strava_auto">Upload every workout</label><div class="d">Workouts of 1 minute or longer, 2 minutes after the belt stops. Off: upload by hand in Stats → History.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-strava_auto"><span></span></label></div></div>
+   <div class="set wide"><div class="t"><span>Status</span><div class="d">Uploading restarts the bridge for about 30 s without Bluetooth, only while the belt is idle and no app is connected.</div></div><div class="c"><span id="stv-st" class="fixed">–</span></div></div>
+   <div class="row" style="margin-top:8px"><button type="button" class="prim" id="b-stvcon" style="flex:0 0 auto">Connect</button><button type="button" id="b-stvoff" style="flex:0 0 auto;display:none">Disconnect</button></div>
+   <details style="margin-top:10px"><summary class="note">Strava says "invalid redirect_uri"?</summary>
+    <p class="note">Set the Authorization Callback Domain to <b translate="no">localhost</b>, then click <a href="#" id="b-stvlh">Connect via localhost</a> and allow. The browser then shows an error page: copy its whole address and paste it here.</p>
+    <div class="row"><input type="text" id="stv-paste" placeholder="http://localhost/strava?state=…&amp;code=…" style="flex:3"><button type="button" id="b-stvpaste" style="flex:0 0 auto">Use</button></div></details>
+   <div class="banner" id="stvmsg" style="margin-top:8px"></div>
+ </div>
+ <div class="card scard svc" id="ss-icu"><h2 translate="no">intervals.icu</h2>
+   <div class="info">Your API key is at <a href="https://intervals.icu/settings" target="_blank" rel="noopener">intervals.icu/settings</a> → Developer Settings. Paste it below and save.</div>
+   <div class="set"><div class="t"><label for="s-icu_api_key">API key</label></div><div class="c"><input id="s-icu_api_key" type="password" placeholder="not set" autocomplete="new-password"></div></div>
+   <div class="set"><div class="t"><label for="s-icu_auto">Upload every workout</label><div class="d">Workouts of 1 minute or longer, 2 minutes after the belt stops. Off: upload by hand in Stats → History.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-icu_auto"><span></span></label></div></div>
+   <div class="set wide"><div class="t"><span>Status</span><div class="d">Uploads while the bridge keeps running. Only when it is short on memory does it restart for about 30 s without Bluetooth. Only while the belt is idle and no app is connected.</div></div><div class="c"><span id="icu-st" class="fixed">–</span></div></div>
+   <div class="row" style="margin-top:8px"><button type="button" id="b-icuoff" style="flex:0 0 auto;display:none">Remove API key</button></div>
+   <div class="banner" id="icumsg" style="margin-top:8px"></div>
+ </div>
+ <div class="card scard svc" id="ss-runalyze"><h2 translate="no">Runalyze</h2>
+   <div class="info">Create a personal API token at <a href="https://runalyze.com/settings/personal-api" target="_blank" rel="noopener">runalyze.com/settings/personal-api</a> (with an expiry date of your choice). Paste it below and save.</div>
+   <div class="set"><div class="t"><label for="s-runalyze_token">API token</label></div><div class="c"><input id="s-runalyze_token" type="password" placeholder="not set" autocomplete="new-password"></div></div>
+   <div class="set"><div class="t"><label for="s-runalyze_auto">Upload every workout</label><div class="d">Workouts of 1 minute or longer, 2 minutes after the belt stops. Off: upload by hand in Stats → History.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-runalyze_auto"><span></span></label></div></div>
+   <div class="set wide"><div class="t"><span>Status</span><div class="d">Uploads while the bridge keeps running. Only when it is short on memory does it restart for about 30 s without Bluetooth. Only while the belt is idle and no app is connected.</div></div><div class="c"><span id="runalyze-st" class="fixed">–</span></div></div>
+   <div class="row" style="margin-top:8px"><button type="button" id="b-rnzoff" style="flex:0 0 auto;display:none">Remove API token</button></div>
+   <div class="banner" id="runalyzemsg" style="margin-top:8px"></div>
+ </div>
+ <div class="card scard svc" id="ss-sporttracks"><h2 translate="no">SportTracks</h2>
+   <div class="info">SportTracks gives API access on request: e-mail <a href="mailto:api@sporttracks.mobi">api@sporttracks.mobi</a> for a client id and secret, with <b class="oauth-cb" translate="no"></b> as the redirect address. Fill them in below, save, then click Connect.</div>
+   <div class="set"><div class="t"><label for="s-sporttracks_client_id">Client ID</label></div><div class="c"><input id="s-sporttracks_client_id" type="text" autocomplete="off"></div></div>
+   <div class="set"><div class="t"><label for="s-sporttracks_client_secret">Client Secret</label></div><div class="c"><input id="s-sporttracks_client_secret" type="password" placeholder="unchanged" autocomplete="new-password"></div></div>
+   <div class="set"><div class="t"><label for="s-sporttracks_auto">Upload every workout</label><div class="d">Workouts of 1 minute or longer, 2 minutes after the belt stops. Off: upload by hand in Stats → History.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-sporttracks_auto"><span></span></label></div></div>
+   <div class="set wide"><div class="t"><span>Status</span><div class="d">Uploading restarts the bridge for about 30 s without Bluetooth, only while the belt is idle and no app is connected.</div></div><div class="c"><span id="sporttracks-st" class="fixed">–</span></div></div>
+   <div class="row" style="margin-top:8px"><button type="button" class="prim" data-con="sporttracks" style="flex:0 0 auto">Connect</button><button type="button" data-off="sporttracks" style="flex:0 0 auto;display:none">Disconnect</button></div>
+   <details style="margin-top:10px"><summary class="note">The browser does not come back to the bridge?</summary>
+    <p class="note">Copy the whole address the browser shows after allowing, and paste it here.</p>
+    <div class="row"><input type="text" id="sporttracks-paste" placeholder="…/oauth?code=…&amp;state=…" style="flex:3"><button type="button" data-paste="sporttracks" style="flex:0 0 auto">Use</button></div></details>
+   <div class="banner" id="sporttracksmsg" style="margin-top:8px"></div>
+ </div>
+ <div class="card scard svc" id="ss-smashrun"><h2 translate="no">Smashrun</h2>
+   <div class="info">Request an API key at <a href="https://api.smashrun.com/register" target="_blank" rel="noopener">api.smashrun.com/register</a> (client id and secret), with <b class="oauth-cb" translate="no"></b> as the redirect address. Fill them in below, save, then click Connect. Smashrun only takes runs: walks are skipped.</div>
+   <div class="set"><div class="t"><label for="s-smashrun_client_id">Client ID</label></div><div class="c"><input id="s-smashrun_client_id" type="text" autocomplete="off"></div></div>
+   <div class="set"><div class="t"><label for="s-smashrun_client_secret">Client Secret</label></div><div class="c"><input id="s-smashrun_client_secret" type="password" placeholder="unchanged" autocomplete="new-password"></div></div>
+   <div class="set"><div class="t"><label for="s-smashrun_auto">Upload every workout</label><div class="d">Workouts of 1 minute or longer, 2 minutes after the belt stops. Off: upload by hand in Stats → History.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-smashrun_auto"><span></span></label></div></div>
+   <div class="set wide"><div class="t"><span>Status</span><div class="d">Uploading restarts the bridge for about 30 s without Bluetooth, only while the belt is idle and no app is connected.</div></div><div class="c"><span id="smashrun-st" class="fixed">–</span></div></div>
+   <div class="row" style="margin-top:8px"><button type="button" class="prim" data-con="smashrun" style="flex:0 0 auto">Connect</button><button type="button" data-off="smashrun" style="flex:0 0 auto;display:none">Disconnect</button></div>
+   <details style="margin-top:10px"><summary class="note">The browser does not come back to the bridge?</summary>
+    <p class="note">Copy the whole address the browser shows after allowing, and paste it here.</p>
+    <div class="row"><input type="text" id="smashrun-paste" placeholder="…/oauth?code=…&amp;state=…" style="flex:3"><button type="button" data-paste="smashrun" style="flex:0 0 auto">Use</button></div></details>
+   <div class="banner" id="smashrunmsg" style="margin-top:8px"></div>
+ </div>
+ <div class="card scard svc" id="ss-webhook"><h2>Webhook</h2>
+   <div class="info">After every workout the bridge sends a summary as JSON (time, distance, speed, kcal, heart rate and links to the TCX and FIT files) to this address, for example a Home Assistant webhook, Node-RED or n8n. Empty = off.</div>
+   <div class="set wide"><div class="t"><label for="s-webhook_url">Address</label><div class="d">http:// on your own network is sent right away; https:// goes in the short upload mode (the bridge restarts for about 30 s without Bluetooth).</div></div><div class="c"><input id="s-webhook_url" type="url" placeholder="http://homeassistant.local:8123/api/webhook/treadmill" style="min-width:18em"></div></div>
+   <div class="set wide"><div class="t"><span>Status</span></div><div class="c"><span id="webhook-st" class="fixed">–</span></div></div>
+   <div class="row" style="margin-top:8px"><button type="button" data-test="webhook" style="flex:0 0 auto">Send the last workout now</button></div>
+   <div class="banner" id="webhookmsg" style="margin-top:8px"></div>
+ </div>
+ <div class="card scard svc" id="ss-notify"><h2>Notification</h2>
+   <div class="info">A message on your phone after every workout, for example: “Treadmill run: 5.02 km in 30:12 · 10.0 km/h · 6:01 /km · 320 kcal”.</div>
+   <div class="set"><div class="t"><label for="s-notify_type">Send with</label></div><div class="c"><select id="s-notify_type"><option value="">off</option><option value="ntfy" translate="no">ntfy</option><option value="pushover" translate="no">Pushover</option><option value="telegram" translate="no">Telegram</option></select></div></div>
+   <div class="note" id="ntf-help" style="margin:6px 0"></div>
+   <div class="set wide" id="ntf-url-row"><div class="t"><label for="s-notify_url">Topic address</label><div class="d">The ntfy app subscribes to the same topic. Pick a name that is hard to guess.</div></div><div class="c"><input id="s-notify_url" type="url" placeholder="https://ntfy.sh/my-treadmill-x7k2" style="min-width:18em"></div></div>
+   <div class="set" id="ntf-tok-row"><div class="t"><label for="s-notify_token" id="ntf-tok-l">Token</label></div><div class="c"><input id="s-notify_token" type="password" placeholder="not set" autocomplete="new-password"></div></div>
+   <div class="set" id="ntf-user-row"><div class="t"><label for="s-notify_user" id="ntf-user-l">User</label></div><div class="c"><input id="s-notify_user" type="text" autocomplete="off"></div></div>
+   <div class="set wide"><div class="t"><span>Status</span><div class="d" id="ntf-where"></div></div><div class="c"><span id="notify-st" class="fixed">–</span></div></div>
+   <div class="row" style="margin-top:8px"><button type="button" data-test="notify" style="flex:0 0 auto">Send the last workout now</button></div>
+   <div class="banner" id="notifymsg" style="margin-top:8px"></div>
+ </div>
+ <div class="card scard" id="ss-wifi"><h2>Wi-Fi <span class="rsb" title="Changes here take effect after a restart; the page offers it after saving">restart</span></h2>
+   <div class="set"><div class="t"><label for="s-wifi_ssid">Network</label><div class="d">Easier: the <a href="/setup">Wi-Fi setup page</a>, which searches networks.</div></div><div class="c"><input id="s-wifi_ssid" type="text" placeholder="stored network"></div></div>
+   <div class="set"><div class="t"><label for="s-wifi_password">Password</label></div><div class="c"><input id="s-wifi_password" type="password" placeholder="unchanged" autocomplete="new-password"></div></div>
  </div>
  <div class="card scard" id="ss-login"><h2>Web login</h2>
+   <div class="set"><div class="t"><label for="s-web_login">Ask for the password</label><div class="d">Off: anyone on your network can open these pages and control the treadmill, without a password. The password stays needed for firmware uploads over Wi-Fi.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-web_login"><span></span></label></div></div>
    <div class="set"><div class="t"><span>User</span></div><div class="c"><span class="fixed">admin</span></div></div>
    <div class="set"><div class="t"><label for="s-admin_password">New password</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span><div class="d">At least 8 characters. Also used for firmware updates over Wi-Fi.</div></div><div class="c"><input id="s-admin_password" type="password" placeholder="unchanged" autocomplete="new-password"></div></div>
    <div class="set"><div class="t"><label for="s-admin_password2">Repeat</label></div><div class="c"><input id="s-admin_password2" type="password" placeholder="unchanged" autocomplete="new-password"></div></div>
  </div>
- <div class="card scard" id="ss-lang"><h2>Language</h2>
+ <div class="card scard" id="ss-lang"><h2>Language &amp; time</h2>
    <div class="set"><div class="t"><label for="lang-pick">Language</label><div class="d">For this browser only. Automatic follows the language of the device.</div></div><div class="c"><select id="lang-pick"><option value="auto">Automatic</option><option value="en" translate="no">English</option><option value="nl" translate="no">Nederlands</option><option value="de" translate="no">Deutsch</option></select></div></div>
+   <div class="set"><div class="t"><label for="tz-pick">Time zone</label><div class="d"><span id="tz-h">For the dates in the workout history.</span></div></div><div class="c"><select id="tz-pick"></select></div></div>
+   <div class="sub hide" id="tz-cr">
+   <div class="set"><div class="t"><label for="s-timezone">POSIX rule</label><div class="d">e.g. CET-1CEST,M3.5.0,M10.5.0/3</div></div><div class="c"><input id="s-timezone" type="text" placeholder=""></div></div>
+   </div>
  </div>
  <div class="actions" id="sbar"><span class="note" id="dirty"></span><div class="banner" id="smsg"></div>
   <button id="b-restart2" style="display:none">Restart now</button><button id="b-reload">Undo</button><button class="prim" id="b-save">Save</button></div>
  <div class="sfoot"><button id="b-defaults" class="lnk dng">Reset all settings to defaults…</button></div>
  </div>
 </section>
+<button class="fstop" id="b-fstop" type="button">STOP</button>
 <div id="tm">
  <div class="top"><span class="clock" id="tm-clock"></span><span id="tm-name"></span><span id="tm-msg"></span><button id="tm-x" type="button">✕ Exit</button></div>
  <div class="main">
@@ -410,6 +599,7 @@ if(LG!=='en'){document.documentElement.lang=LG;
    <div class="t"><div class="l">Steps</div><div class="v" id="tm-steps">0</div></div>
   </div>
  </div>
+ <div class="tprg" id="tm-prg"><canvas id="tm-pchart"></canvas><div class="pi"><div class="pn" id="tm-pnow"></div><div class="pl" id="tm-pnext"></div></div></div>
  <div class="ctl">
   <button type="button" data-tsp="-0.5">−0.5</button><button type="button" data-tsp="-0.1">−0.1</button>
   <div class="mid"><button type="button" class="stp" id="tm-stop">STOP</button><button type="button" class="pz" id="tm-pz" hidden>Pause</button></div>
@@ -432,9 +622,9 @@ async function api(u,body){try{const r=await fetch(u,{method:'POST',body});const
  if(!r.ok)return{ok:false,error:T(j.error||t||('HTTP '+r.status))};return Object.assign({ok:true},j)}catch(e){return{ok:false,error:T('No connection')+': '+e}}}
 async function post(u){const r=await api(u);banner($('msg'),r.ok?'':r.error);return r.ok}
 // tabs
-function show(p){if(!$('p-'+p))p='workout';tab=p;document.querySelectorAll('.page').forEach(e=>e.classList.toggle('act',e.id==='p-'+p));
+function show(p){if(!$('p-'+p))p='workout';tab=p;document.body.classList.toggle('wk',p==='workout');document.querySelectorAll('.page').forEach(e=>e.classList.toggle('act',e.id==='p-'+p));
  document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('act',b.dataset.p===p));history.replaceState(null,'','#'+p);
- if(p==='graph')draw();if(p==='log')renderLog();if(p==='settings')loadSettings();if(p==='stats')loadHist();if(p==='workout')spark()}
+ if(p==='graph')draw();if(p==='log')renderLog();if(p==='settings'){loadSettings();loadStv()}if(p==='stats')loadHist();if(p==='programs')loadProgs();if(p==='workout')spark()}
 document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>show(b.dataset.p));
 // control
 const running=()=>S&&S.control&&(S.control.phase==='running'||S.control.phase==='starting');
@@ -470,14 +660,14 @@ function metrics(j){const m=metrics0(j),c=j.stats&&j.stats.active&&j.stats.curre
  if(c){m.secs=Math.max(m.secs,c.time_s||0);m.dist=Math.max(m.dist,Math.round((c.km||0)*1000));m.kcal=Math.max(m.kcal,c.kcal||0)}return m}
 function metrics0(j){const f=j.ftms_data||{},s=j.fitshow_status||{},fr=o=>o.age_ms!==undefined&&o.age_ms<5000,F=fr(f)?f:{},X=fr(s)?s:{};
  return{speed:F.kmh??X.kmh??0,inc:F.incline_pct??X.incline??0,dist:F.distance_m??X.distance_raw??0,secs:F.seconds??X.seconds??0,
- kcal:F.kcal??0,hr:(j.hr_strap&&j.hr_strap.bpm)||F.hr||X.hr||0,steps:X.steps??0,state:X.state||(F.kmh>0?'running':'–'),src:[fr(f)?'FTMS':null,fr(s)?'FitShow':null].filter(Boolean).join(' + ')}}
+ kcal:F.kcal??0,hr:(j.hr_strap&&j.hr_strap.bpm)||F.hr||X.hr||0,steps:X.steps??0,state:X.state||(F.kmh>0?'running':'–'),src:[fr(f)?'FTMS':null,fr(s)?(j.brand||'FitShow'):null].filter(Boolean).join(' + ')}}
 function render(j){S=j;renderTablet(j);const c=j.control,m=metrics(j);lim=c.limits||lim;chips();
  if(!render.done){render.done=1;tSpeed=clampSp(lim.start_kmh||c.target_kmh||2);showTargets()}
- $('ver').textContent='v'+j.version+(j.update&&j.update.available?' · '+T('update')+' '+j.update.latest:'');$('tmname').textContent=j.connected?(j.treadmill||'').replace(/^connected to /,''):'';$('hbs').textContent=lim.heartbeat_s;$('hbhint').style.display=lim.auto_stop===false?'none':'';
+ $('ver').textContent='v'+j.version+(j.update&&j.update.available?' · '+T('update')+' '+j.update.latest:'');{const tn=j.connected?(j.treadmill||'').replace(/^connected to /,''):'',mm=tn.match(/^'([^']*)'/);$('tmname').textContent=mm?mm[1]:tn;$('tmname').title=tn}$('hbs').textContent=lim.heartbeat_s;$('hbhint').style.display=lim.auto_stop===false?'none':'';
  pill('p-tm',j.connected?'on':'off');pill('p-app',j.app_connected?'on':'');
  pill('p-mqtt',(j.mqtt||'').startsWith('connected')?'on':(j.mqtt==='disabled'?'':'off'));
  pill('p-wifi',j.rssi>-70?'on':j.rssi>-82?'warn':'off');$('wifit').textContent=j.rssi+' dBm';
- $('speed').innerHTML=m.speed.toFixed(1)+'<small>km/h</small>';
+ $('speed').innerHTML=m.speed.toFixed(1)+'<small>km/h</small>';$('speed').classList.toggle('run',m.speed>0);
  const st=$('state');st.textContent=j.connected?m.state:'not connected';st.className='state'+(m.state==='running'?' run':(m.state==='stop'||m.state==='start'||m.state==='paused')?' wait':'');
  const pb2=$('b-pause');pb2.textContent=T(paused()?'Resume':'Pause');pb2.classList.toggle('prim',paused());
  $('phase').textContent=T('control')+': '+T(c.phase)+(c.protocol!=='none'?' ('+c.protocol+')':'');
@@ -485,10 +675,10 @@ function render(j){S=j;renderTablet(j);const c=j.control,m=metrics(j);lim=c.limi
  $('t-time').textContent=fmtT(m.secs);$('t-pace').innerHTML=fmtPace(m.speed)+'<small>/km</small>';
  $('t-kcal').innerHTML=m.kcal+'<small>kcal</small>';$('t-hr').innerHTML=(m.hr||'–')+'<small>bpm</small>';$('t-steps').textContent=m.steps;
  $('t-avg').innerHTML=(m.secs>5&&m.dist?(m.dist/m.secs*3.6).toFixed(1):'–')+'<small>km/h</small>';
- const f=j.ftms_data||{},X=[['Elevation',f.elev_m,'m'],['Power',f.power_w,'W'],['MET',f.met,''],['kcal/h',f.kcal_h,''],
+ const f=j.ftms_data||{},X=[['Elevation',f.elev_m,'m'],[f.power_w!==undefined?'Power':'Power (est.)',f.power_w!==undefined?f.power_w:j.power_w,'W'],['MET',f.met,''],['kcal/h',f.kcal_h,''],
   ['Remaining',f.remaining_s!==undefined?fmtT(f.remaining_s):undefined,''],['Training',j.ftms_status&&j.ftms_status.training,'']].filter(x=>x[1]!==undefined&&x[1]!=='');
  $('xtiles').style.display=X.length?'':'none';
- $('xtiles').innerHTML=X.map(x=>'<div class="tile"><div class="l">'+x[0]+'</div><div class="v">'+String(x[1]).replace(/</g,'&lt;')+'<small>'+x[2]+'</small></div></div>').join('');
+ $('xtiles').innerHTML=X.map(x=>'<div class="tile"><div class="l">'+x[0]+'</div><div class="v'+(/[a-z]{3}/i.test(x[1])?' txt':'')+'">'+String(x[1]).replace(/</g,'&lt;')+'<small>'+x[2]+'</small></div></div>').join('');
  const fs=j.fitshow_status||{},pb=$('prob');
  if(j.connected&&(fs.state_code===5||fs.state_code===6))banner(pb,fs.state_code===5?T('Treadmill FAULT{c}: check the console.',{c:fs.code!==undefined?' ('+T('code')+' '+fs.code+')':''}):'Safety key removed or treadmill in sleep mode.');
  else banner(pb,'');
@@ -500,7 +690,7 @@ function render(j){S=j;renderTablet(j);const c=j.control,m=metrics(j);lim=c.limi
  const msg=$('msg');if(j.app_connected&&!running())banner(msg,T(appRun()?'FitShow app workout: speed and incline changes here are sent to the treadmill too.':'The FitShow app is connected: start the workout in the app.')+' '+T('STOP here always works.'),'info');
  else if(msg.classList.contains('info'))banner(msg,'');
  if(!j._cached&&running())fetch('/api/control/heartbeat',{method:'POST'});
- const kv=[['Treadmill',j.treadmill],['FitShow relay',j.relay],['Home Assistant',j.mqtt],['IP address',j.ip],['Wi-Fi signal',j.rssi+' dBm'],
+ const kv=[['Treadmill',j.treadmill],['FitShow relay',j.relay],['Home Assistant',j.mqtt],['Zwift over Wi-Fi',j.dircon],['IP address',j.ip],['Wi-Fi signal',j.rssi+' dBm'],
   ['Uptime',fmtT(j.uptime_s)],['Free memory',Math.round(j.heap/1024)+' kB'],['Firmware',j.version+' ('+j.build+')'],['Last control event',c.last_event],
   ['Limits',lim.max_kmh+' km/h · '+T('incline')+' '+lim.max_incline+' · '+(lim.max_run_s?lim.max_run_s/60+' min':T('no time limit'))+' · '+T('auto-stop')+' '+(lim.auto_stop===false?T('off'):lim.heartbeat_s+' s')]];
  $('sys').innerHTML=kv.map(([k,v])=>'<div>'+k+'</div><div>'+String(v??'–').replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</div>').join('');
@@ -511,7 +701,7 @@ function render(j){S=j;renderTablet(j);const c=j.control,m=metrics(j);lim=c.limi
   $('st-cur').innerHTML=ST.active&&ST.current?kvs(ST.current,[['Distance',ST.current.km.toFixed(2)+' km'],['Time',fmtT(ST.current.time_s)],['Calories',ST.current.kcal+' kcal'],['Max speed',ST.current.max_kmh+' km/h']]):'<div>–</div><div>no workout running</div>';
   const L=ST.last;$('st-last').innerHTML=L?kvs(L,[['Distance',L.km.toFixed(2)+' km'],['Time',fmtT(L.time_s)],['Calories',L.kcal+' kcal'],['Steps',L.steps],
    ['Average speed',L.avg_kmh+' km/h'],['Max speed',L.max_kmh+' km/h'],['Ended',L.ended_s_ago!==undefined?T('{t} ago',{t:fmtT(L.ended_s_ago)}):'before the last restart']]):'<div>–</div><div>none yet</div>'}
- renderMaint(j.maint);renderUpd(j.update);
+ renderMaint(j.maint);renderUpd(j.update);renderProg(j.program);
  const now=Date.now();hist.push([now,m.speed,+m.inc,m.hr]);while(hist.length&&now-hist[0][0]>3600000)hist.shift();
  if(tab==='workout')spark();if(tab==='graph')draw()}
 async function refresh(){try{const r=await fetch('/api/status',{cache:'no-store'}),j=await r.json();render(j);okAt=Date.now();
@@ -578,15 +768,19 @@ async function restart(){if(!confirm(T('Restart the bridge? The page reconnects 
  toast(r.ok?'Restarting…':r.error)}
 $('b-restart').onclick=restart;$('b-restart2').onclick=restart;
 // settings
-const SK=['require_arm','auto_stop','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','footpod','maint_km','maint_days','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid'];
-const PW=['mqtt_password','wifi_password','admin_password','admin_password2'];
+const SK=['weight_kg','run_power','threshold_kmh','dircon','require_arm','auto_stop','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','footpod','maint_km','maint_days','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid','web_login','strava_client_id','strava_auto','icu_auto','runalyze_auto','sporttracks_client_id','sporttracks_auto','smashrun_client_id','smashrun_auto','webhook_url','notify_type','notify_url','notify_user'];
+const PW=['mqtt_password','wifi_password','admin_password','admin_password2','strava_client_secret','icu_api_key','runalyze_token','sporttracks_client_secret','smashrun_client_secret','notify_token'];
 const gv=k=>{const e=$('s-'+k);return e.type==='checkbox'?(e.checked?'1':'0'):e.value};
 const sv=(k,v)=>{const e=$('s-'+k);if(e.type==='checkbox')e.checked=!!v;else e.value=v};
 let snap={};
 function unsaved(){const n=SK.filter(k=>gv(k)!==snap[k]).length+PW.filter(k=>k!=='admin_password2'&&$('s-'+k).value).length;
  $('dirty').textContent=n?T(n>1?'{n} unsaved changes':'{n} unsaved change',{n}):T('No changes');$('sbar').classList.toggle('dirty',n>0);$('b-save').disabled=!n;$('b-reload').disabled=!n;return n}
 function deps(){document.querySelectorAll('[data-dep]').forEach(r=>r.classList.toggle('off',!$('s-'+r.dataset.dep).checked))}
-document.querySelectorAll('#snav a').forEach(a=>a.onclick=e=>{e.preventDefault();$(a.dataset.s).scrollIntoView({behavior:'smooth',block:'start'})});
+document.querySelectorAll('#snav a').forEach(a=>{a.appendChild(document.createElement('i'));a.onclick=e=>{e.preventDefault();const c=$(a.dataset.s);c.classList.add('open');c.scrollIntoView({behavior:'smooth',block:'start'})}});
+document.querySelectorAll('.scard.svc>h2').forEach(h=>{const sp=document.createElement('span');sp.className='sp';h.appendChild(sp);h.onclick=e=>{if(e.target.closest('a,button,input'))return;h.parentNode.classList.toggle('open');snavMark()}});
+// status of an upload service: dot in the menu + text in its folded header; open the ones that are set up (once)
+function svcMark(id,cls,txt){const c=$(id);if(!c)return;const sp=c.querySelector('h2>.sp');if(sp){sp.textContent=txt;sp.className='sp '+cls}
+ const d=document.querySelector('#snav a[data-s="'+id+'"] i');if(d)d.className=cls;if(!svcMark.seen)svcMark.seen={};if(!svcMark.seen[id]){svcMark.seen[id]=1;if(cls)c.classList.add('open')}}
 function snavMark(){const ps=$('p-settings'),cards=[...document.querySelectorAll('.scard')];let cur=cards[0];
  for(const c of cards)if(c.getBoundingClientRect().top-ps.getBoundingClientRect().top<80)cur=c;
  if(ps.scrollTop+ps.clientHeight>=ps.scrollHeight-4)cur=cards[cards.length-1];
@@ -616,7 +810,7 @@ $('s-timezone').addEventListener('input',()=>{const i=TZ.findIndex(t=>t[1]===$('
 async function loadSettings(force){if(loadSettings.done&&!force&&!unsaved())return;try{const j=await (await fetch('/api/settings',{cache:'no-store'})).json();
  SK.forEach(k=>sv(k,j[k]));snap={};SK.forEach(k=>snap[k]=gv(k));
  $('s-mqtt_password').placeholder=T(j.mqtt_password_set?'unchanged (set)':'not set');
- PW.forEach(k=>$('s-'+k).value='');$('s-wifi_password').placeholder=T(j.wifi_password_set?'unchanged (set)':'unchanged');
+ PW.forEach(k=>$('s-'+k).value='');$('s-strava_client_secret').placeholder=T(j.strava_secret_set?'unchanged (set)':'not set');$('s-icu_api_key').placeholder=T(j.icu_key_set?'unchanged (set)':'not set');$('s-runalyze_token').placeholder=T(j.runalyze_token_set?'unchanged (set)':'not set');$('s-sporttracks_client_secret').placeholder=T(j.sporttracks_secret_set?'unchanged (set)':'not set');$('s-smashrun_client_secret').placeholder=T(j.smashrun_secret_set?'unchanged (set)':'not set');$('s-notify_token').placeholder=T(j.notify_token_set?'unchanged (set)':'not set');ntfForm();$('s-wifi_password').placeholder=T(j.wifi_password_set?'unchanged (set)':'unchanged');
  loadSettings.done=1;deps();tzSync();unsaved();snavMark();banner($('smsg'),'')}catch(e){banner($('smsg'),'Could not load settings')}}
 $('p-settings').addEventListener('input',()=>{deps();unsaved()});$('p-settings').addEventListener('change',()=>{deps();unsaved()});
 window.addEventListener('beforeunload',e=>{if(loadSettings.done&&unsaved()){e.preventDefault();e.returnValue=''}});
@@ -626,10 +820,65 @@ $('lang-pick').value=LGSET;$('lang-pick').onchange=e=>{e.stopPropagation();try{l
 async function saveUpd(){const r=await api('/api/settings',new URLSearchParams({update_check:$('s-update_check').checked?'1':'0',update_beta:$('s-update_beta').value}));
  banner($('updmsg'),r.ok?'Saved.':r.error,r.ok?'okb':'err');refresh()}
 $('s-update_check').onchange=saveUpd;$('s-update_beta').onchange=saveUpd;
-async function loadHist(){try{if(!$('st-hist').innerHTML){const c=localStorage.getItem('tb-hist');if(c)histTable(JSON.parse(c))}}catch(e){}
+async function loadHist(){await loadStv();try{if(!$('st-hist').innerHTML){const c=localStorage.getItem('tb-hist');if(c)histTable(JSON.parse(c))}}catch(e){}
  try{const l=await (await fetch('/api/history',{cache:'no-store'})).json();try{localStorage.setItem('tb-hist',JSON.stringify(l))}catch(e){}histTable(l)}catch(e){}}
-function histTable(l){
- $('st-hist').innerHTML=l.length?'<tr><th>Start</th><th>Time</th><th>km</th><th>kcal</th><th>Steps</th><th>Avg</th><th>Max</th><th>Export</th></tr>'+l.map(w=>'<tr><td>'+(w.start?w.start.slice(0,16).replace('T',' '):'?')+'</td><td>'+fmtT(w.time_s)+'</td><td>'+w.km.toFixed(2)+'</td><td>'+w.kcal+'</td><td>'+w.steps+'</td><td>'+w.avg_kmh.toFixed(1)+'</td><td>'+w.max_kmh.toFixed(1)+'</td><td>'+(w.tcx?'<a href="/api/workout.tcx?start='+w.id+'">TCX</a>':'–')+'</td></tr>').join(''):'<tr><td class="note">No workouts yet.</td></tr>'}
+let lastHist=null;
+// upload services with a history column: key, name, address of an activity (id) or of the service
+const UPS=[['strava','Strava',i=>'https://www.strava.com/activities/'+i],['icu','intervals.icu',i=>'https://intervals.icu/activities/'+i],
+ ['runalyze','Runalyze',()=>'https://runalyze.com/dashboard'],['sporttracks','SportTracks',()=>'https://sporttracks.mobi/'],['smashrun','Smashrun',()=>'https://smashrun.com/']];
+const svc=k=>!STV?null:k==='strava'?STV:STV[k];
+const upOn=k=>{const o=svc(k);return!!(o&&o.configured)};
+function upCell(w,to){const s=w[to],o=svc(to),ok=o&&o.configured&&o.connected,u=UPS.find(x=>x[0]===to);
+ if(s&&/^(i?\d+|ok)$/.test(s))return'<a href="'+u[2](s)+'" target="_blank" rel="noopener">'+(s==='ok'?'✓':T('view'))+'</a>';
+ if(s==='queued')return T('waiting…');if(s==='skipped')return'<span title="'+T('Smashrun only takes runs')+'">–</span>';if(!ok||!w.tcx||!w.id)return'–';
+ return'<button type="button" class="sm" data-up="'+w.id+'" data-to="'+to+'">'+T(s==='failed'?'Retry':'Upload')+'</button>'}
+$('st-hist').onclick=async e=>{const b=e.target.closest('[data-up]');if(!b)return;const o=svc(b.dataset.to),n=UPS.find(x=>x[0]===b.dataset.to)[1];
+ if(!confirm(o&&o.in_place?T('Upload this workout to {s}?',{s:n}):T('Upload this workout to {s}? The bridge restarts for about 30 s without Bluetooth.',{s:n})))return;
+ const r=await api('/api/strava/upload',new URLSearchParams({start:b.dataset.up,to:b.dataset.to}));banner($('stmsg'),r.ok?(o&&o.in_place?'Uploading…':'Uploading… the bridge is back in about 30 s.'):r.error,r.ok?'info':'err');loadHist()};
+function histTable(l){lastHist=l;const on=UPS.filter(u=>upOn(u[0]));
+ $('st-hist').innerHTML=l.length?'<tr><th></th><th>Start</th><th>Time</th><th>km</th><th>kcal</th><th>Steps</th><th>Avg</th><th>Max</th><th>Export</th>'+on.map(u=>'<th translate="no">'+u[1]+'</th>').join('')+'<th></th></tr>'+l.map(w=>'<tr data-w="'+w.id+'"'+(wkOpen.id==w.id?' class="sel"':'')+'><td>'+(w.tcx?'<button type="button" class="ic2" data-wk="'+w.id+'" title="'+T('Chart')+'" aria-label="'+T('Chart')+'"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width:17px;height:17px"><path d="M3 20h18M4 16l5-6 4 3 7-8"/></svg></button>':'')+'</td><td>'+(w.start?w.start.slice(0,16).replace('T',' '):'?')+'</td><td>'+fmtT(w.time_s)+'</td><td>'+w.km.toFixed(2)+'</td><td>'+w.kcal+'</td><td>'+w.steps+'</td><td>'+w.avg_kmh.toFixed(1)+'</td><td>'+w.max_kmh.toFixed(1)+'</td><td>'+(w.tcx?'<a href="/api/workout.tcx?start='+w.id+'">TCX</a> · <a href="/api/workout.fit?start='+w.id+'">FIT</a>':'–')+'</td>'+on.map(u=>'<td>'+upCell(w,u[0])+'</td>').join('')+'<td>'+(w.id?'<button type="button" class="ic2 dl" data-del="'+w.id+'" title="'+T('Delete')+'">✕</button>':'')+'</td></tr>').join(''):'<tr><td class="note">No workouts yet.</td></tr>';
+ $('st-hist').querySelectorAll('[data-wk]').forEach(b=>b.onclick=()=>wkOpen(+b.dataset.wk));
+ $('st-hist').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>wkDelete(+b.dataset.del))}
+// one past workout: chart (speed, incline, heart rate), summary and splits per km
+let WK=null;
+async function wkOpen(id){wkOpen.id=id;document.querySelectorAll('#st-hist tr').forEach(r=>r.classList.toggle('sel',+r.dataset.w===id));
+ const c=$('wk-card');c.style.display='';banner($('wkmsg'),'');$('wk-kv').innerHTML='';$('wk-splits').innerHTML='';
+ try{const r=await fetch('/api/workout.json?start='+id,{cache:'no-store'});if(!r.ok)throw 0;WK=await r.json()}catch(e){WK=null;banner($('wkmsg'),'Could not load this workout');return}
+ $('wk-when').textContent=WK.start?WK.start.slice(0,16).replace('T',' '):'';
+ const S=WK.s,hrs=S.map(p=>p[3]).filter(h=>h>0);let up=0;for(let i=1;i<S.length;i++)if(S[i][2]>0)up+=S[i][2]/100*Math.max(0,S[i][4]-S[i-1][4]);
+ const r=[['Time',fmtT(WK.time_s)],['Distance',(WK.dist_m/1000).toFixed(2)+' km'],['Avg speed',WK.avg_kmh.toFixed(1)+' km/h · '+fmtPace(WK.avg_kmh)+' /km'],
+  ['Max speed',WK.max_kmh.toFixed(1)+' km/h'],['Calories',WK.kcal+' kcal'],['Steps',WK.steps]];
+ if(hrs.length)r.push(['Heart rate',T('avg {a} · max {m} bpm',{a:Math.round(hrs.reduce((a,b)=>a+b,0)/hrs.length),m:Math.max(...hrs)})]);
+ if(up>=1)r.push(['Climbed',Math.round(up)+' m']);
+ $('wk-kv').innerHTML=kvh(r.map(x=>[x[0],E(String(x[1]))]));
+ const sp=[];let k=1,t0=0,i0=0;for(let i=1;i<S.length;i++)if(S[i][4]>=k*1000){const f=(k*1000-S[i-1][4])/Math.max(1,S[i][4]-S[i-1][4]),t=S[i-1][0]+f*(S[i][0]-S[i-1][0]);
+  const h=S.slice(i0,i+1).map(p=>p[3]).filter(x=>x>0);sp.push([k,t-t0,t,h.length?Math.round(h.reduce((a,b)=>a+b,0)/h.length):0]);t0=t;i0=i;k++}
+ $('wk-splits').innerHTML=sp.length?'<table><tr><th>km</th><th>'+T('Pace')+'</th><th>'+T('Time')+'</th><th>bpm</th></tr>'+sp.map(x=>'<tr><td>'+x[0]+'</td><td>'+fmtPace(3600/x[1])+'</td><td>'+fmtT(Math.round(x[2]))+'</td><td>'+(x[3]||'–')+'</td></tr>').join('')+'</table>':'';
+ wkDraw();if(innerWidth<=820)c.scrollIntoView({behavior:'smooth',block:'start'})}
+function wkDraw(hx){const cv=$('wk-chart');if(!WK||!cv.clientWidth)return;const dpr=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;cv.width=w*dpr;cv.height=h*dpr;
+ const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);const S=WK.s;if(S.length<2){c.fillStyle='#8a94a3';c.fillText(T('No samples stored for this workout.'),12,20);return}
+ const L=36,R=34,Tp=8,B=18,W=w-L-R,H=h-Tp-B,tmax=Math.max(1,S[S.length-1][0]),smax=Math.max(6,Math.ceil(Math.max(...S.map(p=>p[1]))*1.1)),
+  imax=Math.max(5,...S.map(p=>p[2])),hr=S.map(p=>p[3]).filter(x=>x>0),hmin=hr.length?Math.min(...hr)-5:0,hmax=hr.length?Math.max(...hr)+5:1;
+ const X=t=>L+t/tmax*W,Ys=v=>Tp+H-v/smax*H,Yi=v=>Tp+H-v/imax*H*.45,Yh=v=>Tp+H-(v-hmin)/(hmax-hmin)*H;
+ c.strokeStyle='#2a313b';c.lineWidth=1;c.fillStyle='#8a94a3';c.font='11px system-ui';
+ for(let v=0;v<smax;v+=smax>12?4:2){c.beginPath();c.moveTo(L,Ys(v));c.lineTo(L+W,Ys(v));c.stroke();c.textAlign='right';c.fillText(v,L-5,Ys(v)+4)}
+ const st=tmax>3600?900:tmax>1200?300:tmax>300?60:30;c.textAlign='center';
+ for(let t=0;t<=tmax;t+=st)c.fillText(fmtT(t),X(t),h-4);
+ c.fillStyle='#4cc2ff55';c.strokeStyle='#4cc2ff';c.lineWidth=2;c.beginPath();c.moveTo(X(S[0][0]),Tp+H);S.forEach(p=>c.lineTo(X(p[0]),Ys(p[1])));c.lineTo(X(S[S.length-1][0]),Tp+H);c.closePath();c.fill();
+ c.beginPath();S.forEach((p,i)=>i?c.lineTo(X(p[0]),Ys(p[1])):c.moveTo(X(p[0]),Ys(p[1])));c.stroke();
+ if(S.some(p=>p[2])){c.strokeStyle='#f5b942';c.beginPath();S.forEach((p,i)=>i?c.lineTo(X(p[0]),Yi(p[2])):c.moveTo(X(p[0]),Yi(p[2])));c.stroke()}
+ if(hr.length){c.strokeStyle='#ff7a85';c.lineWidth=1.5;c.beginPath();let on=0;S.forEach(p=>{if(!p[3]){on=0;return}on?c.lineTo(X(p[0]),Yh(p[3])):c.moveTo(X(p[0]),Yh(p[3]));on=1});c.stroke();
+  c.fillStyle='#ff9aa3';c.textAlign='left';c.fillText(Math.round(hmax-5),L+W+4,Yh(hmax-5)+4);c.fillText(Math.round(hmin+5),L+W+4,Yh(hmin+5)+4)}
+ let rd='';if(hx!=null&&hx>=L&&hx<=L+W){const t=(hx-L)/W*tmax;let p=S[0];for(const q of S){if(q[0]>t)break;p=q}c.strokeStyle='#fff';c.lineWidth=1;c.beginPath();c.moveTo(X(p[0]),Tp);c.lineTo(X(p[0]),Tp+H);c.stroke();
+  rd=fmtT(p[0])+' · '+p[1].toFixed(1)+' km/h · '+p[2]+' % · '+(p[4]/1000).toFixed(2)+' km'+(p[3]?' · ♥ '+p[3]:'')}
+ $('wk-read').textContent=rd||T('Speed (blue), incline (orange), heart rate (red). Point at the chart for the values.')}
+$('wk-chart').addEventListener('mousemove',e=>wkDraw(e.offsetX));$('wk-chart').addEventListener('mouseleave',()=>wkDraw());
+$('wk-chart').addEventListener('touchmove',e=>{const r=$('wk-chart').getBoundingClientRect();wkDraw(e.touches[0].clientX-r.left);e.preventDefault()},{passive:false});
+window.addEventListener('resize',()=>{if(WK&&$('wk-card').style.display!=='none')wkDraw()});
+$('wk-x').onclick=()=>{$('wk-card').style.display='none';wkOpen.id=0;WK=null;document.querySelectorAll('#st-hist tr.sel').forEach(r=>r.classList.remove('sel'))};
+async function wkDelete(id){const w=(lastHist||[]).find(x=>x.id===id),d=w&&w.start?w.start.slice(0,16).replace('T',' '):'';
+ if(!confirm(T('Delete the workout of {d} from the history? Its track and export files go too. The totals stay as they are (adjust them below if needed).',{d})))return;
+ const r=await api('/api/history/delete?start='+id);if(!r.ok)return toast(r.error||T('Could not delete'));if(wkOpen.id===id)$('wk-x').click();toast(T('Workout deleted'));loadHist()}
 $('b-stset').onclick=async()=>{const fd=new URLSearchParams({km:$('sx-km').value,kcal:$('sx-kcal').value,hours:$('sx-h').value});  // empty = keep
  if(!$('sx-km').value&&!$('sx-kcal').value&&!$('sx-h').value)return banner($('stmsg'),'Fill in at least one total');
  const r=await api('/api/stats/set',fd);banner($('stmsg'),r.ok?'Totals set.':r.error,r.ok?'okb':'err');
@@ -648,21 +897,79 @@ $('b-findtm').onclick=async()=>{const B=$('b-findtm'),L=$('tmlist');if(B.disable
  L.innerHTML='<span class="note">'+T('Searching for treadmills nearby… Switch the treadmill on; it must not be connected to another app.')+'</span>';
  const draw=l=>{if(!l.length)return;n=l.length;L.innerHTML='';const cur=$('s-treadmill_address').value;
   l.sort((a,b)=>b.rssi-a.rssi).forEach(t=>{const b=document.createElement('button');b.type='button';b.translate=false;
-   b.textContent=(t.name||'?')+' · '+t.address+' · '+t.rssi+' dBm'+(t.fitshow?' · FitShow':'')+(t.ftms?' · FTMS':'')+(t.walkingpad?' · WalkingPad':'');
+   b.textContent=(t.name||'?')+' · '+t.address+' · '+t.rssi+' dBm'+(t.fitshow?' · FitShow':'')+(t.ftms?' · FTMS':'')+(t.walkingpad?' · WalkingPad':'')+(t.brand?' · '+t.brand:'');
    b.classList.toggle('sel',t.address===cur);b.onclick=()=>{$('s-treadmill_address').value=t.address;L.querySelectorAll('button').forEach(x=>x.classList.toggle('sel',x===b));unsaved()};L.appendChild(b)})};
  for(let i=12;i>0;i--){busyBtn(B,true,T('Searching… {s} s',{s:i}));try{draw(await (await fetch('/api/treadmills',{cache:'no-store'})).json())}catch(e){}
   await new Promise(r=>setTimeout(r,1000))}
  busyBtn(B,false,T('Find again'));
- if(!n)L.innerHTML='<span class="note">'+T('No treadmill found. Is it switched on, and not connected to another app or phone? Not a FitShow, FTMS or WalkingPad treadmill? Make a treadmill report on the Bridge tab.')+'</span>'};
+ if(!n)L.innerHTML='<span class="note">'+T('No treadmill found. Is it switched on, and not connected to another app or phone? If it still does not show up, make a treadmill report on the Bridge tab.')+'</span>'};
 $('b-save').onclick=async()=>{const p1=$('s-admin_password').value,p2=$('s-admin_password2').value;
  if(p1!==p2)return banner($('smsg'),'The two passwords are not the same');
  const fd=new URLSearchParams();SK.forEach(k=>fd.append(k,gv(k)));
- if($('s-mqtt_password').value)fd.append('mqtt_password',$('s-mqtt_password').value);if($('s-wifi_password').value)fd.append('wifi_password',$('s-wifi_password').value);if(p1)fd.append('admin_password',p1);
+ if($('s-mqtt_password').value)fd.append('mqtt_password',$('s-mqtt_password').value);if($('s-wifi_password').value)fd.append('wifi_password',$('s-wifi_password').value);if(p1)fd.append('admin_password',p1);if($('s-strava_client_secret').value)fd.append('strava_client_secret',$('s-strava_client_secret').value);['icu_api_key','runalyze_token','sporttracks_client_secret','smashrun_client_secret','notify_token'].forEach(k=>{if($('s-'+k).value)fd.append(k,$('s-'+k).value)});
+ if(snap.web_login==='1'&&gv('web_login')==='0'&&!confirm(T('Turn the password off? Anyone on your network can then control the treadmill.')))return;
  const r=await api('/api/settings',fd);if(!r.ok)return banner($('smsg'),r.error);
  banner($('smsg'),r.restart_needed?'Saved. Some changes take effect after a restart.':'Saved.','okb');$('b-restart2').style.display=r.restart_needed?'':'none';
  presetKey='';loadSettings(true);refresh()};
 $('b-defaults').onclick=async()=>{if(!confirm(T('Reset all settings to the firmware defaults?')))return;const r=await api('/api/settings/reset');
  if(r.ok){banner($('smsg'),'Defaults restored. Restart to apply everything.','okb');$('b-restart2').style.display='';loadSettings(true)}else banner($('smsg'),r.error)};
+// Strava
+let STV=null;
+const OAUTH={strava:'Strava',sporttracks:'SportTracks',smashrun:'Smashrun'};
+function stText(o,oauth){if(!o.configured)return T(oauth?'fill in the Client ID and Secret, then save':'not set up');
+ if(STV.busy&&!o.in_place)return T('busy… the bridge restarts for about 30 s');
+ let t=oauth&&!o.connected?T('not connected'):oauth?T('connected')+(o.athlete?' ('+o.athlete+')':''):T('ready');
+ if(o.queued)t+=' · '+T('{n} waiting',{n:o.queued});if(o.state&&o.state!=='connected')t+=' · '+T('last:')+' '+o.state;return t}
+async function loadStv(){try{STV=await (await fetch('/api/strava',{cache:'no-store'})).json()}catch(e){return}
+ $('stv-dom').textContent=location.hostname;document.querySelectorAll('.oauth-cb').forEach(e=>e.textContent=location.origin+'/oauth');
+ $('stv-st').textContent=stText(STV,true);$('b-stvcon').textContent=T(STV.connected?'Connect again':'Connect');$('b-stvoff').style.display=STV.connected?'':'none';
+ $('icu-st').textContent=stText(STV.icu||{});$('b-icuoff').style.display=STV.icu&&STV.icu.configured?'':'none';
+ $('runalyze-st').textContent=stText(STV.runalyze||{});$('b-rnzoff').style.display=STV.runalyze&&STV.runalyze.configured?'':'none';
+ for(const k of ['sporttracks','smashrun']){const o=STV[k]||{};$(k+'-st').textContent=stText(o,true);
+  document.querySelector('[data-con="'+k+'"]').textContent=T(o.connected?'Connect again':'Connect');document.querySelector('[data-off="'+k+'"]').style.display=o.connected?'':'none'}
+ for(const k of ['webhook','notify']){const o=STV[k]||{};$(k+'-st').textContent=stText(o);document.querySelector('[data-test="'+k+'"]').disabled=!o.configured}
+ $('ntf-where').textContent=STV.notify&&STV.notify.configured?T(STV.notify.in_place?'Sent while the bridge keeps running.':'Sent in the short upload mode: the bridge restarts for about 30 s without Bluetooth.'):'';
+ for(const [k,oa] of [['strava',1],['icu',0],['runalyze',0],['sporttracks',1],['smashrun',1],['webhook',0],['notify',0]]){const o=(k==='strava'?STV:STV[k])||{};
+  svcMark('ss-'+k,!o.configured?'':oa&&!o.connected?'warn':'on',T(!o.configured?'off':oa&&!o.connected?'not connected':oa?'connected':'on'))}
+ const k=JSON.stringify(UPS.map(u=>[upOn(u[0]),!!(svc(u[0])||{}).connected]));if(lastHist&&loadStv.k!==k)histTable(lastHist);loadStv.k=k}
+async function removeKey(field,msg,q){if(!confirm(T(q)))return;
+ const r=await api('/api/settings',new URLSearchParams({[field]:'-'}));banner($(msg),r.ok?'Removed.':r.error,r.ok?'okb':'err');loadSettings(true);loadStv()}
+$('b-icuoff').onclick=()=>removeKey('icu_api_key','icumsg','Remove the intervals.icu API key? Workouts are no longer uploaded there.');
+$('b-rnzoff').onclick=()=>removeKey('runalyze_token','runalyzemsg','Remove the Runalyze token? Workouts are no longer uploaded there.');
+async function oaConnect(to,redir){const m=to==='strava'?'stvmsg':to+'msg';if(unsaved())return banner($(m),'Save the settings first');
+ const r=await api('/api/strava/connect',new URLSearchParams({to,redirect:redir}));if(!r.ok)return banner($(m),r.error);location.href=r.url}
+async function oaPaste(to,inp,m){const r=await api('/api/strava/code',new URLSearchParams({to,code:$(inp).value}));
+ banner($(m),r.ok?'Connecting… the bridge restarts for about 30 s.':r.error,r.ok?'info':'err');if(r.ok)$(inp).value='';loadStv()}
+async function oaOff(to,m){if(!confirm(T('Disconnect {s}? Workouts are no longer uploaded there.',{s:OAUTH[to]})))return;
+ const r=await api('/api/strava/disconnect',new URLSearchParams({to}));banner($(m),r.ok?'Disconnected.':r.error,r.ok?'okb':'err');loadStv()}
+$('b-stvcon').onclick=()=>oaConnect('strava',location.origin+'/strava');
+$('b-stvlh').onclick=e=>{e.preventDefault();oaConnect('strava','http://localhost/strava')};
+$('b-stvpaste').onclick=()=>oaPaste('strava','stv-paste','stvmsg');
+$('b-stvoff').onclick=()=>oaOff('strava','stvmsg');
+document.querySelectorAll('[data-con]').forEach(b=>b.onclick=()=>oaConnect(b.dataset.con,location.origin+'/oauth'));
+document.querySelectorAll('[data-off]').forEach(b=>b.onclick=()=>oaOff(b.dataset.off,b.dataset.off+'msg'));
+document.querySelectorAll('[data-paste]').forEach(b=>b.onclick=()=>oaPaste(b.dataset.paste,b.dataset.paste+'-paste',b.dataset.paste+'msg'));
+document.querySelectorAll('[data-test]').forEach(b=>b.onclick=async()=>{const to=b.dataset.test,m=to+'msg';if(unsaved())return banner($(m),'Save the settings first');
+ let l=lastHist;if(!l)try{l=await (await fetch('/api/history',{cache:'no-store'})).json()}catch(e){}
+ const w=(l||[]).find(x=>x.id);if(!w)return banner($(m),'No workouts yet.');
+ const r=await api('/api/strava/upload',new URLSearchParams({start:w.id,to}));const o=STV[to]||{};
+ banner($(m),r.ok?(o.in_place?'Sending…':'Sending… the bridge restarts for about 30 s.'):r.error,r.ok?'info':'err');loadStv()});
+function ntfForm(){const t=$('s-notify_type').value;$('ntf-url-row').style.display=t==='ntfy'?'':'none';$('ntf-tok-row').style.display=t?'':'none';$('ntf-user-row').style.display=t&&t!=='ntfy'?'':'none';
+ $('ntf-tok-l').textContent=T(t==='ntfy'?'Access token (optional)':t==='pushover'?'App token':'Bot token');$('ntf-user-l').textContent=T(t==='pushover'?'User key':'Chat ID');
+ $('ntf-help').innerHTML=t==='ntfy'?T('Free, no account needed: install the ntfy app, subscribe to a topic and enter its address. Your own ntfy server works too.'):
+  t==='pushover'?T('Create an application at pushover.net/apps/build for the app token; your user key is on the pushover.net start page.'):
+  t==='telegram'?T('Create a bot with @BotFather for the bot token. Send your bot a message, then open api.telegram.org/bot&lt;token&gt;/getUpdates: the chat id is at "chat":{"id":…}.'):''}
+$('s-notify_type').addEventListener('change',ntfForm);
+setInterval(()=>{if(tab==='settings'||(tab==='stats'&&STV&&(STV.busy||UPS.some(u=>(svc(u[0])||{}).queued))))loadStv()},5000);
+{const p=new URLSearchParams(location.search),to=p.get('connected')||(p.get('strava')!==null?'strava':null);if(to&&OAUTH[to]){history.replaceState(null,'','/#settings');
+ const err=p.get('error')||(p.get('strava')&&p.get('strava')!=='ok'?p.get('strava'):null),m=to==='strava'?'stvmsg':to+'msg';
+ setTimeout(()=>{$('ss-'+to).scrollIntoView();banner($(m),err?T(err):'Connecting… the bridge restarts for about 30 s.',err?'err':'info')},400)}}
+// graph: fill in the current workout from the bridge (page opened mid-workout, or the phone was asleep)
+async function fillTrack(){try{const j=await (await fetch('/api/track',{cache:'no-store'})).json();if(!j.active||!j.s.length)return;
+ const now=Date.now(),add=[];for(const[a,sp,inc,hr]of j.s){const t=now-a*1000;if(now-t>3600000)continue;
+  if(!hist.some(p=>Math.abs(p[0]-t)<4000))add.push([t,sp,inc,hr])}
+ if(add.length){hist=hist.concat(add).sort((x,y)=>x[0]-y[0]);if(tab==='workout')spark();if(tab==='graph')draw()}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)fillTrack()});
 // maintenance, firmware, backup
 const E=s=>String(s??'–').replace(/&/g,'&amp;').replace(/</g,'&lt;');
 const kvh=rows=>rows.map(([k,v])=>'<div>'+k+'</div><div>'+v+'</div>').join('');
@@ -673,6 +980,105 @@ function renderMaint(M){if(!M)return;const b=$('b-maint');
  if(M.km_left!==undefined)r.push(['Distance left',M.km_left>=0?M.km_left.toFixed(1)+' km':T('overdue by {v}',{v:(-M.km_left).toFixed(1)+' km'})]);
  if(M.days_left!==undefined)r.push(['Days left',M.days_left>=0?M.days_left:T('overdue by {v}',{v:(-M.days_left)+' '+T('days')})]);
  r.push(['Since last time',M.km_since.toFixed(1)+' km'+(M.last?' · '+E(M.last.slice(0,10)):'')]);$('st-maint').innerHTML=kvh(r)}
+// programs (run by the bridge)
+const fmtLen=p=>[p.total_s?fmtT(p.total_s):'',p.total_m?(p.total_m>=1000?(p.total_m/1000).toFixed(1)+' km':p.total_m+' m'):''].filter(x=>x).join(' + ');
+const escH=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+let PROGS=[];
+// Program profile: the plan as segments on one axis (time; distance when every step is a distance), for the charts.
+function planOf(J,sp0){const S=J.steps||[],m=S.length>0&&S.every(t=>t[1]>0),seg=[];let sp=sp0||5,inc=0,x=0;
+ for(const t of S){const hr=t[6],s0=hr?null:(t[2]??sp),s1=hr?null:(t[3]??s0),i0=t[4]??inc,i1=t[5]??i0,v=Math.max(1,hr?(t[7]||sp):(s0+s1)/2);
+  const len=m?(t[1]||t[0]*v/3.6):(t[0]||t[1]/v*3.6);seg.push({x,len,s0,s1,i0,i1,hr,hm:t[7],dur:t[0],dist:t[1]});x+=len;if(s1!=null)sp=s1;inc=i1}
+ return{seg,total:x,unit:m?'m':'s',name:J.name}}
+const fmtU=(v,u)=>u==='m'?(v>=1000?(v/1000).toFixed(v>=10000?0:1)+' km':Math.round(v)+' m'):fmtT(Math.round(v));
+function stepTxt(g){const l=g.dur?fmtT(g.dur):fmtU(g.dist,'m');
+ if(g.hr)return[l,'♥ '+g.hr+(g.hm?' · max '+g.hm.toFixed(1):'')];
+ const sp=g.s0===g.s1?g.s0.toFixed(1):g.s0.toFixed(1)+'→'+g.s1.toFixed(1),ic=g.i0===g.i1?Math.round(g.i0):Math.round(g.i0)+'→'+Math.round(g.i1);
+ return[l,sp+' km/h · '+ic+' %']}
+// draws a plan: speed (blue, ramps), incline (orange, own scale), heart-rate steps (pink band), done part dimmed + actual speed (white)
+function drawPlan(cv,P,pos,act,mini){if(!cv||!P)return;const dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;
+ cv.width=w*dpr;cv.height=h*dpr;const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
+ const L=mini?0:36,B=mini?0:16,Tp=mini?1:6,W=w-L-(mini?0:4),H=h-B-Tp,tot=P.total||1;
+ let smax=6,imax=5;for(const g of P.seg){if(g.s0!=null)smax=Math.max(smax,g.s0,g.s1);if(g.hm)smax=Math.max(smax,g.hm);imax=Math.max(imax,g.i0,g.i1)}
+ if(act)for(const p of act)smax=Math.max(smax,p[1]);smax=Math.ceil(smax*1.1);
+ const X=v=>L+v/tot*W,Ys=v=>Tp+H-v/smax*H,Yi=v=>Tp+H-v/imax*H*.45;
+ for(const g of P.seg){const x0=X(g.x),x1=X(g.x+g.len);
+  if(g.hr){c.fillStyle='#ff7a8540';c.fillRect(x0,Tp,x1-x0,H);if(!mini&&x1-x0>34){c.fillStyle='#ff9aa3';c.font='11px system-ui';c.fillText('♥'+g.hr,x0+4,Tp+13)}continue}
+  c.fillStyle='#4cc2ff99';c.beginPath();c.moveTo(x0,Tp+H);c.lineTo(x0,Ys(g.s0));c.lineTo(x1,Ys(g.s1));c.lineTo(x1,Tp+H);c.closePath();c.fill()}
+ c.strokeStyle='#f5b942';c.lineWidth=mini?1:2;c.beginPath();P.seg.forEach((g,i)=>{const x0=X(g.x),x1=X(g.x+g.len);i?c.lineTo(x0,Yi(g.i0)):c.moveTo(x0,Yi(g.i0));c.lineTo(x1,Yi(g.i1))});c.stroke();
+ if(pos!=null){const xp=X(Math.min(tot,pos));c.fillStyle='#0b0d10a8';c.fillRect(L,Tp,xp-L,H);
+  if(act&&act.length>1){c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();act.forEach((p,i)=>i?c.lineTo(X(p[0]),Ys(p[1])):c.moveTo(X(p[0]),Ys(p[1])));c.stroke()}
+  c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.moveTo(xp,Tp);c.lineTo(xp,Tp+H);c.stroke()}
+ if(!mini){c.fillStyle='#8a94a3';c.font='11px system-ui';c.textAlign='right';c.fillText(smax,L-5,Tp+9);c.fillText('km/h',L-5,Tp+21);c.fillText('0',L-5,Tp+H);
+  c.textAlign='left';c.fillText('0',L,h-3);c.textAlign='right';c.fillText(fmtU(tot,P.unit),L+W,h-3);
+  if(pos!=null&&pos>tot*.08&&pos<tot*.9){c.textAlign='center';c.fillStyle='#e7ebf0';c.fillText(fmtU(pos,P.unit),X(pos),h-3)}c.textAlign='left'}}
+let PLAN=null,PACT=[],PPOS=null;
+async function planLoad(P){const k=P.id+'|'+P.name+'|'+P.steps;if(planLoad.k===k)return;planLoad.k=k;PLAN=null;PACT=[];
+ try{const r=await fetch('/api/program/steps',{cache:'no-store'});if(r.ok)PLAN=planOf(await r.json(),P.target_kmh)}catch(e){}}
+function renderProg(P){const b=$('prg'),on=!!(P&&P.active);$('pchart').style.display=on?'':'none';$('spark').style.display=on?'none':'';$('tm-prg').classList.toggle('on',on);
+ if(!on){b.style.display='none';planLoad.k='';$('pline').classList.remove('on');
+  if(P&&P.last!==renderProg.last){if(renderProg.last!==undefined&&P.last)toast(T('Program')+': '+P.last);renderProg.last=P.last}return}
+ renderProg.last=P.last;b.style.display='';$('prg-name').textContent=P.name;$('prg-step').textContent=T('step {a} of {b}',{a:P.step,b:P.steps});
+ const now=(P.hr_target?'♥ '+P.hr_target+' · ':'')+P.target_kmh.toFixed(1)+' km/h · '+P.target_incline+' %'+
+  (P.left_s?' · '+T('{t} left',{t:fmtT(P.left_s)}):P.left_m?' · '+T('{t} left',{t:P.left_m+' m'}):'');$('prg-now').textContent=now;
+ planLoad(P);let nx=[];
+ if(PLAN&&PLAN.seg[P.step-1]){const g=PLAN.seg[P.step-1],f=g.dur?P.left_s/g.dur:g.dist?P.left_m/g.dist:0;PPOS=g.x+g.len*(1-Math.min(1,Math.max(0,f)));
+  const sp=S?metrics(S).speed:null;if(sp!=null&&(!PACT.length||PPOS>PACT[PACT.length-1][0])){PACT.push([PPOS,sp]);if(PACT.length>3000)PACT=PACT.filter((_,i)=>i%2)}
+  const left=PLAN.total-PPOS;$('prg-left').textContent=T('program: {t} left',{t:(PLAN.unit==='s'?'~':'')+fmtU(left,PLAN.unit)});
+  nx=PLAN.seg.slice(P.step,P.step+3).map(stepTxt);
+  if(tab==='workout')drawPlan($('pchart'),PLAN,PPOS,PACT);if($('tm').classList.contains('open'))drawPlan($('tm-pchart'),PLAN,PPOS,PACT)}
+ else $('prg-left').textContent='';
+ $('prg-next').innerHTML=nx.length?nx.map((t,i)=>'<span>'+(i?'':T('Next'))+'</span><span><b>'+t[0]+'</b> · '+t[1]+'</span>').join(''):'<span>'+T('Last step')+'</span><span></span>';
+ $('pline').classList.add('on');$('pline').innerHTML='<b>'+escH(now)+'</b><br><span>'+escH(T('step {a} of {b}',{a:P.step,b:P.steps})+(nx.length?' · '+T('Next')+': '+nx[0][0]+' · '+nx[0][1]:' · '+T('Last step')))+'</span>';
+ $('tm-pnow').textContent=T('step {a} of {b}',{a:P.step,b:P.steps})+' · '+now;$('tm-pnext').textContent=nx.length?T('Next')+': '+nx[0][0]+' · '+nx[0][1]:T('Last step')}
+// mini profiles in the program list, and a live preview in the editor
+const PV={};
+async function progMinis(){for(const p of PROGS){const cv=document.querySelector('canvas[data-pv="'+p.id+'"]');if(!cv||p.error)continue;const k=p.steps+'|'+p.total_s+'|'+p.total_m+'|'+p.name;
+ if(!PV[p.id]||PV[p.id].k!==k)try{const r=await fetch('/api/program/steps?id='+encodeURIComponent(p.id),{cache:'no-store'});if(!r.ok)continue;PV[p.id]={k,P:planOf(await r.json())}}catch(e){continue}
+ drawPlan(cv,PV[p.id].P,null,null,true)}}
+let pgT=0;function pgCheck(){clearTimeout(pgT);pgT=setTimeout(async()=>{const t=$('pg-text').value;if(!t.trim()){$('pg-chk').textContent='';pgCheck.P=null;drawPlan($('pg-chart'),null);return}
+ const r=await api('/api/program/check',new URLSearchParams({text:t}));
+ if(!r.ok){$('pg-chk').innerHTML='<span style="color:var(--bad)">'+escH(r.error||'')+'</span>';return}
+ pgCheck.P=planOf(r);$('pg-chk').textContent=(r.name?r.name+' · ':'')+T('{n} steps',{n:r.steps.length})+' · '+(pgCheck.P.unit==='s'?'~':'')+fmtU(pgCheck.P.total,pgCheck.P.unit);
+ drawPlan($('pg-chart'),pgCheck.P,null,null)},600)}
+$('pg-text').addEventListener('input',pgCheck);
+window.addEventListener('resize',()=>{if(pgCheck.P)drawPlan($('pg-chart'),pgCheck.P);if(PLAN&&PPOS!=null){drawPlan($('pchart'),PLAN,PPOS,PACT);drawPlan($('tm-pchart'),PLAN,PPOS,PACT)}});
+async function loadProgs(){try{const j=await (await fetch('/api/programs',{cache:'no-store'})).json();PROGS=j.programs||[];
+ PROGS.sort((a,b)=>a.name.localeCompare(b.name));
+ $('plist').innerHTML=PROGS.length?PROGS.map(p=>'<div class="pi"><canvas class="pmini" data-pv="'+p.id+'"></canvas><div class="n"><span translate="no">'+escH(p.name)+'</span><small>'+
+  (p.error?'<span style="color:var(--bad)">'+escH(p.error)+'</span>':escH(T('{n} steps',{n:p.steps})+(fmtLen(p)?' · '+fmtLen(p):'')))+'</small></div>'+
+  '<button class="sm prim" data-go="'+p.id+'"'+(p.error?' disabled':'')+'>'+T('Start')+'</button><button class="sm" data-ed="'+p.id+'">'+T('Edit')+'</button><button class="sm" data-del="'+p.id+'">'+T('Delete')+'</button></div>').join(''):'<div class="note">'+T('No programs yet.')+'</div>';
+ $('plist').querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>progStart('id='+b.dataset.go));
+ $('plist').querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>progEdit(b.dataset.ed));
+ $('plist').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>progDel(b.dataset.del));progMinis()}catch(e){banner($('pmsg'),'Could not load the programs')}}
+async function progStart(q){const r=await api('/api/program/start?'+q);if(!r.ok)return banner($('pmsg'),r.error);banner($('pmsg'),'');show('workout');refresh()}
+async function progEdit(id){try{const r=await fetch('/api/program?id='+encodeURIComponent(id),{cache:'no-store'});if(!r.ok)throw 0;
+ $('pg-text').value=await r.text();pgCheck();$('pg-id').textContent=id;progEdit.id=id;banner($('pgmsg'),'');$('pg-sum').textContent='';
+ $('pg-text').scrollIntoView({behavior:'smooth',block:'center'})}catch(e){banner($('pgmsg'),'Could not load the program')}}
+async function progDel(id){const p=PROGS.find(x=>x.id===id);if(!confirm(T('Delete “{n}”?',{n:p?p.name:id})))return;
+ const r=await api('/api/program/delete?id='+encodeURIComponent(id));banner($('pmsg'),r.ok?'':r.error);if(progEdit.id===id){progEdit.id='';$('pg-id').textContent=''}loadProgs()}
+$('b-pnew').onclick=()=>{progEdit.id='';$('pg-id').textContent='';$('pg-text').value='name: '+T('My program')+'\n5:00 5\n10:00 7 1\n5:00 4.5 0\n';pgCheck();$('pg-sum').textContent='';banner($('pgmsg'),'');$('pg-text').focus()};
+$('b-psave').onclick=async()=>{const body=new URLSearchParams({text:$('pg-text').value});if(progEdit.id)body.set('id',progEdit.id);
+ const r=await api('/api/program',body);if(!r.ok)return banner($('pgmsg'),r.error);const p=r.program;progEdit.id=p.id;$('pg-id').textContent=p.id;
+ banner($('pgmsg'),'Saved.','okb');$('pg-sum').textContent=T('{n} steps',{n:p.steps})+(fmtLen(p)?' · '+fmtLen(p):'');loadProgs()};
+$('b-hrgo').onclick=()=>progStart('hr='+(+$('hr-t').value)+($('hr-m').value?'&max='+(+$('hr-m').value):''));
+$('b-pskip').onclick=()=>api('/api/program/skip').then(refresh);
+$('b-pend').onclick=()=>api('/api/program/end').then(refresh);
+// GPX route -> incline steps (the speed stays yours): elevation smoothed over ~100 m, steps of at least 100 m
+function gpxToText(xml){const d=new DOMParser().parseFromString(xml,'application/xml');
+ const P=[...d.getElementsByTagName('trkpt'),...d.getElementsByTagName('rtept')].map(p=>{const e=p.getElementsByTagName('ele')[0];return[+p.getAttribute('lat'),+p.getAttribute('lon'),e?+e.textContent:NaN]}).filter(p=>p.every(isFinite));
+ if(P.length<2)throw T('No track points with elevation in this GPX file.');
+ const nm=d.getElementsByTagName('name')[0],rad=x=>x*Math.PI/180,cum=[0];
+ for(let i=1;i<P.length;i++){const[a,b]=[P[i-1],P[i]],dl=rad(b[0]-a[0]),dn=rad(b[1]-a[1]),h=Math.sin(dl/2)**2+Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(dn/2)**2;cum.push(cum[i-1]+12742000*Math.asin(Math.min(1,Math.sqrt(h))))}
+ const tot=cum[cum.length-1];if(tot<100)throw T('The route is too short.');
+ const eleAt=x=>{let i=cum.findIndex(c=>c>=x);if(i<=0)return P[Math.max(0,i)][2];const f=(x-cum[i-1])/((cum[i]-cum[i-1])||1);return P[i-1][2]+f*(P[i][2]-P[i-1][2])};
+ const sm=x=>{let t=0;for(let k=-2;k<=2;k++)t+=eleAt(Math.min(tot,Math.max(0,x+k*25)));return t/5};
+ const seg=Math.max(100,Math.ceil(tot/400/50)*50),out=[];
+ for(let x=0;x<tot;x+=seg){const l=Math.min(seg,tot-x);if(l<20)break;const g=Math.max(0,Math.round((sm(x+l)-sm(x))/l*100));
+  if(out.length&&out[out.length-1][1]===g)out[out.length-1][0]+=l;else out.push([l,g])}
+ return 'name: '+((nm&&nm.textContent.trim())||'GPX route').slice(0,60).replace(/\n/g,' ')+'\n# '+(tot/1000).toFixed(2)+' km, from a GPX route: only the incline changes\n'+out.map(([l,g])=>Math.round(l)+'m - '+g).join('\n')+'\n'}
+$('pg-file').onchange=async e=>{const f=e.target.files[0];if(!f)return;const t=await f.text();e.target.value='';
+ try{$('pg-text').value=/\.gpx$/i.test(f.name)||/<gpx[\s>]/i.test(t.slice(0,2000))?gpxToText(t):t;pgCheck();progEdit.id='';$('pg-id').textContent='';
+  banner($('pgmsg'),'Imported: check it and press Save.','info')}catch(x){banner($('pgmsg'),String(x))}};
 function renderUpd(U){if(!U)return;
  $('upd').innerHTML=kvh([['Installed',E(U.current)],['Latest release',U.latest?E(U.latest)+(U.release_url?' · <a href="'+E(U.release_url)+'" target="_blank" rel="noopener">release notes</a>':''):'–'],
   ['Status',E(U.state)+(U.progress!==undefined?' ('+U.progress+' %)':'')],['Last check',U.checked?E(U.checked.slice(0,16).replace('T',' ')):'–'],]);
@@ -699,7 +1105,8 @@ async function tmOpen(){$('tm').classList.add('open');if(tab!=='workout')show('w
  if(S)renderTablet(S)}
 function tmClose(){$('tm').classList.remove('open');history.replaceState(null,'','#workout');
  try{if(document.fullscreenElement)document.exitFullscreen()}catch(e){}try{if(wakeLock)wakeLock.release()}catch(e){}wakeLock=null}
-$('b-tm').onclick=tmOpen;$('tm-x').onclick=tmClose;
+$('b-tm').onclick=tmOpen;$('b-tm2').onclick=tmOpen;$('b-fstop').onclick=()=>$('b-stop').click();
+if(window.IntersectionObserver)new IntersectionObserver(es=>es.forEach(e=>$('b-fstop').classList.toggle('hide',e.isIntersecting)),{rootMargin:'0px 0px -70px 0px',threshold:.9}).observe($('b-stop'));$('tm-x').onclick=tmClose;
 $('tm-stop').onclick=()=>$('b-stop').click();
 $('tm-pz').onclick=()=>$('b-pause').click();
 // +/− change the speed while the belt runs; while idle they set the start speed and the big button starts
@@ -722,6 +1129,6 @@ function renderTablet(j){if(!$('tm').classList.contains('open'))return;const m=m
 if(location.hash==='#tablet')setTimeout(tmOpen,300);
 show(location.hash==='#tablet'?'workout':(location.hash||'#workout').slice(1).replace(/[^a-z]/g,'')||'workout');
 try{const c=JSON.parse(localStorage.getItem('tb-status')||'null');if(c){c._cached=1;render(c)}}catch(e){}  // no empty page while the first answer is on its way
-refresh();pollLog();setInterval(refresh,1000);setInterval(pollLog,2000);
+refresh();pollLog();setTimeout(fillTrack,1500);setInterval(refresh,1000);setInterval(pollLog,2000);
 setInterval(()=>{if(Date.now()-okAt>4000){pill('p-tm','off');$('state').textContent='bridge not reachable'}},1000);
 </script></body></html>

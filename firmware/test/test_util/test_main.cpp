@@ -1,10 +1,15 @@
 // Run on the laptop: pio test -e native
 #include <string.h>
+
+#include <array>
+#include <vector>
 #include <unity.h>
 
 #include "bridge_json.h"
+#include "fit.h"
 #include "release_pick.h"
 #include "rsc.h"
+#include "strava_util.h"
 #include "tcx.h"
 #include "version.h"
 
@@ -157,7 +162,7 @@ void test_tcx() {
   p.distM = 98;
   p.speed100 = 540;  // 1.5 m/s
   std::string a = tcxPoint(lap, p);
-  TEST_ASSERT_NOT_NULL(strstr(a.c_str(), "<Time>2026-12-08T10:20:09Z</Time><DistanceMeters>98</DistanceMeters>"));
+  TEST_ASSERT_NOT_NULL(strstr(a.c_str(), "<Time>2026-12-08T10:20:09Z</Time><DistanceMeters>98.0</DistanceMeters>"));
   TEST_ASSERT_NULL(strstr(a.c_str(), "HeartRateBpm"));  // no heart rate in this sample
   TEST_ASSERT_NOT_NULL(strstr(a.c_str(), "<ns3:Speed>1.500</ns3:Speed>"));
   p.hr = 131;
@@ -198,6 +203,166 @@ void test_cadence() {
   TEST_ASSERT_EQUAL(0, c.update(5, 40000));  // counter went back: starts over
 }
 
+// ---------- Strava ----------
+
+void test_strava_code() {
+  std::string code, state, scope, err;
+  TEST_ASSERT_TRUE(stravaCodeFrom(" http://localhost/strava?state=ab12&code=0f9e8d7c&scope=read,activity:write ", code, state, scope, err));
+  TEST_ASSERT_EQUAL_STRING("0f9e8d7c", code.c_str());
+  TEST_ASSERT_EQUAL_STRING("ab12", state.c_str());
+  TEST_ASSERT_EQUAL_STRING("read,activity:write", scope.c_str());
+  TEST_ASSERT_TRUE(stravaCodeFrom("abc123", code, state, scope, err));
+  TEST_ASSERT_EQUAL_STRING("abc123", code.c_str());
+  TEST_ASSERT_TRUE(state.empty());
+  TEST_ASSERT_FALSE(stravaCodeFrom("http://localhost/strava?state=x&error=access_denied", code, state, scope, err));
+  TEST_ASSERT_EQUAL_STRING("access was not allowed at Strava", err.c_str());
+  TEST_ASSERT_FALSE(stravaCodeFrom("http://localhost/strava?state=x", code, state, scope, err));
+  TEST_ASSERT_FALSE(stravaCodeFrom("", code, state, scope, err));
+  TEST_ASSERT_FALSE(stravaCodeFrom("abc<script>", code, state, scope, err));
+  TEST_ASSERT_EQUAL_STRING("read,activity:write", queryParam("/x?scope=read%2Cactivity%3Awrite#f", "scope").c_str());
+  TEST_ASSERT_EQUAL_STRING("", queryParam("/x?a=1#scope=2", "scope").c_str());
+}
+
+void test_strava_misc() {
+  TEST_ASSERT_EQUAL_STRING("a%20b%26c%3D%2F-_.~", urlEncode("a b&c=/-_.~").c_str());
+  TEST_ASSERT_EQUAL_UINT64(12345678901ULL, stravaDuplicateId("treadmill.tcx duplicate of <a href='/activities/12345678901' target='_blank'>Walk</a>"));
+  TEST_ASSERT_EQUAL_UINT64(42, stravaDuplicateId("x duplicate of activity 42"));
+  TEST_ASSERT_EQUAL_UINT64(0, stravaDuplicateId("Improperly formatted data."));
+  TEST_ASSERT_EQUAL_STRING("--B\r\nContent-Disposition: form-data; name=\"n\"\r\n\r\nv\r\n", multipartField("B", "n", "v").c_str());
+  TEST_ASSERT_EQUAL_STRING("--B\r\nContent-Disposition: form-data; name=\"file\"; filename=\"w.tcx\"\r\nContent-Type: application/xml\r\n\r\n",
+                           multipartFileHead("B", "file", "w.tcx", "application/xml").c_str());
+  TEST_ASSERT_EQUAL_STRING("\r\n--B--\r\n", multipartEnd("B").c_str());
+  TEST_ASSERT_EQUAL_STRING("Walk", stravaSportType(5.5f));
+  TEST_ASSERT_EQUAL_STRING("Run", stravaSportType(9.0f));
+}
+
+
+// Decodes a FIT file with its own definitions: every message, field values by (global, field) for checks.
+struct FitMsg { uint16_t global; std::vector<std::pair<uint8_t, uint32_t>> f; };
+static bool fitDecode(const std::vector<uint8_t>& b, std::vector<FitMsg>& out) {
+  if (b.size() < 16 || b[0] != 14 || memcmp(&b[8], ".FIT", 4) != 0) return false;
+  uint32_t ds = b[4] | b[5] << 8 | b[6] << 16 | (uint32_t)b[7] << 24;
+  if (14 + ds + 2 != b.size()) return false;
+  if (bridge::fitCrc(0, b.data(), 12) != (uint16_t)(b[12] | b[13] << 8)) return false;
+  if (bridge::fitCrc(0, b.data(), b.size()) != 0) return false;  // CRC over everything incl. the CRC = 0
+  struct Def { uint16_t global; std::vector<std::array<uint8_t, 3>> f; } defs[16];
+  size_t i = 14, end = 14 + ds;
+  while (i < end) {
+    uint8_t h = b[i++];
+    if (h & 0x80) return false;  // no compressed timestamps
+    uint8_t local = h & 0x0F;
+    if (h & 0x40) {
+      Def& d = defs[local];
+      d.global = b[i + 2] | b[i + 3] << 8;
+      uint8_t n = b[i + 4];
+      i += 5;
+      d.f.clear();
+      for (int k = 0; k < n; k++, i += 3) d.f.push_back({b[i], b[i + 1], b[i + 2]});
+    } else {
+      Def& d = defs[local];
+      FitMsg m{d.global, {}};
+      for (auto& f : d.f) {
+        uint32_t v = 0;
+        for (int k = f[1] - 1; k >= 0; k--) v = v << 8 | b[i + k];
+        m.f.push_back({f[0], v});
+        i += f[1];
+      }
+      out.push_back(m);
+    }
+  }
+  return i == end;
+}
+static uint32_t fitField(const FitMsg& m, uint8_t num) {
+  for (auto& f : m.f)
+    if (f.first == num) return f.second;
+  return 0xDEADBEEF;
+}
+
+void test_fit() {
+  bridge::TcxLap lap;
+  lap.start = 1797184558;
+  lap.timeS = 600;
+  lap.distM = 1500;
+  lap.maxSpeed100 = 1000;
+  lap.kcal = 90;
+  lap.steps = 1800;
+  lap.avgHr = 130;
+  lap.maxHr = 150;
+  std::vector<uint8_t> b;
+  bridge::FitWriter w([&](const uint8_t* p, size_t n) { b.insert(b.end(), p, p + n); }, lap, false, 3, 3600);
+  for (uint32_t t = 0; t <= 600; t += 300) {
+    bridge::TcxPoint p;
+    p.t = t;
+    p.distM = t * 2.5;
+    p.speed100 = 900;
+    p.hr = t ? 140 : 0;
+    w.point(p, 2);
+  }
+  w.finish();
+  TEST_ASSERT_EQUAL_UINT32(bridge::FitWriter::fileSize(3), b.size());
+  std::vector<FitMsg> m;
+  TEST_ASSERT_TRUE(fitDecode(b, m));
+  // file_id, start event, 3 records, stop event, lap, session, activity
+  TEST_ASSERT_EQUAL(9, (int)m.size());
+  TEST_ASSERT_EQUAL(0, m[0].global);
+  TEST_ASSERT_EQUAL_UINT32(4, fitField(m[0], 0));
+  const uint32_t ts0 = 1797184558 - 631065600;
+  TEST_ASSERT_EQUAL(21, m[1].global);
+  TEST_ASSERT_EQUAL_UINT32(ts0, fitField(m[1], 253));
+  TEST_ASSERT_EQUAL(20, m[3].global);
+  TEST_ASSERT_EQUAL_UINT32(ts0 + 300, fitField(m[3], 253));
+  TEST_ASSERT_EQUAL_UINT32(75000, fitField(m[3], 5));  // 750 m
+  TEST_ASSERT_EQUAL_UINT32(2500, fitField(m[3], 6));   // 9 km/h = 2.5 m/s
+  TEST_ASSERT_EQUAL_UINT32(140, fitField(m[3], 3));
+  TEST_ASSERT_EQUAL_UINT32(200, fitField(m[3], 9));    // 2 %
+  TEST_ASSERT_EQUAL_UINT32(0xFF, fitField(m[2], 3));   // no heart rate
+  TEST_ASSERT_EQUAL(19, m[6].global);
+  TEST_ASSERT_EQUAL(18, m[7].global);
+  TEST_ASSERT_EQUAL_UINT32(600000, fitField(m[7], 7));
+  TEST_ASSERT_EQUAL_UINT32(150000, fitField(m[7], 9));
+  TEST_ASSERT_EQUAL_UINT32(2500, fitField(m[7], 14));  // avg 1500 m / 600 s
+  TEST_ASSERT_EQUAL_UINT32(2778, fitField(m[7], 15));  // max 10 km/h
+  TEST_ASSERT_EQUAL_UINT32(1, fitField(m[7], 5));      // running
+  TEST_ASSERT_EQUAL_UINT32(1, fitField(m[7], 6));      // treadmill
+  TEST_ASSERT_EQUAL_UINT32(900, fitField(m[7], 10));   // strides
+  TEST_ASSERT_EQUAL(34, m[8].global);
+  TEST_ASSERT_EQUAL_UINT32(ts0 + 600 + 3600, fitField(m[8], 5));
+  // a walk
+  b.clear();
+  bridge::FitWriter w2([&](const uint8_t* p, size_t n) { b.insert(b.end(), p, p + n); }, lap, true, 0, 0);
+  w2.finish();
+  m.clear();
+  TEST_ASSERT_TRUE(fitDecode(b, m));
+  TEST_ASSERT_EQUAL_UINT32(11, fitField(m[m.size() - 2], 5));
+  TEST_ASSERT_EQUAL_UINT32(27, fitField(m[m.size() - 2], 6));
+}
+
+void test_workout_text() {
+  bridge::TcxLap lap;
+  lap.start = 1797184558;
+  lap.timeS = 3646;
+  lap.distM = 10070;
+  lap.maxSpeed100 = 1150;
+  lap.kcal = 650;
+  lap.steps = 9000;
+  lap.avgHr = 142;
+  lap.maxHr = 171;
+  TEST_ASSERT_EQUAL_STRING("1:00:46", bridge::fmtDuration(3646).c_str());
+  TEST_ASSERT_EQUAL_STRING("9:05", bridge::fmtDuration(545).c_str());
+  TEST_ASSERT_EQUAL_STRING("Treadmill run: 10.07 km in 1:00:46 \xC2\xB7 9.9 km/h \xC2\xB7 6:02 /km \xC2\xB7 650 kcal \xC2\xB7 \xE2\x99\xA5 142",
+                           bridge::workoutText(lap, false).c_str());
+  std::string j = bridge::workoutJson(lap, false, "2026-12-13T18:55:58+01:00", "TR200i \"Bridge\"", "http://192.0.2.5");
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"event\":\"workout_finished\",\"bridge\":\"TR200i \\\"Bridge\\\"\",\"start\":\"2026-12-13T18:55:58+01:00\","
+      "\"start_epoch\":1797184558,\"sport\":\"run\",\"duration_s\":3646,\"distance_m\":10070,\"avg_kmh\":9.94,"
+      "\"max_kmh\":11.50,\"kcal\":650,\"steps\":9000,\"avg_hr\":142,\"max_hr\":171,"
+      "\"text\":\"Treadmill run: 10.07 km in 1:00:46 \xC2\xB7 9.9 km/h \xC2\xB7 6:02 /km \xC2\xB7 650 kcal \xC2\xB7 \xE2\x99\xA5 142\","
+      "\"tcx\":\"http://192.0.2.5/api/workout.tcx?start=1797184558\",\"fit\":\"http://192.0.2.5/api/workout.fit?start=1797184558\"}",
+      j.c_str());
+  TEST_ASSERT_EQUAL_STRING("ntfy.sh", bridge::urlHost("https://ntfy.sh/my-topic").c_str());
+  TEST_ASSERT_EQUAL_STRING("192.168.1.5", bridge::urlHost("http://192.168.1.5:8080/hook?x=1").c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_json_value);
@@ -209,7 +374,11 @@ int main(int, char**) {
   RUN_TEST(test_pick_prefers_release_with_asset);
   RUN_TEST(test_iso_utc);
   RUN_TEST(test_tcx);
+  RUN_TEST(test_fit);
+  RUN_TEST(test_workout_text);
   RUN_TEST(test_rsc_measurement);
   RUN_TEST(test_cadence);
+  RUN_TEST(test_strava_code);
+  RUN_TEST(test_strava_misc);
   return UNITY_END();
 }

@@ -19,7 +19,8 @@ bool controlStart(const String& proto, float speedKmh, String& error);
 // Only while paused (by the bridge, or at the console): same arming rule as START; the treadmill keeps its counters.
 bool controlResume(String& error);
 // Also works during a workout started from the FitShow app (relay connected): then it sends FitShow 53 02 directly.
-bool controlSetTarget(float speedKmh, int incline, String& error);
+// fromProgram: a workout program on the bridge (does not count as a heartbeat for the auto-stop).
+bool controlSetTarget(float speedKmh, int incline, String& error, bool fromProgram = false);
 bool controlReported(float& speedKmh, int& incline);  // what the treadmill reports now
 float controlMaxSpeed();  // effective: settings, capped by the treadmill's own range
 int controlMaxIncline();

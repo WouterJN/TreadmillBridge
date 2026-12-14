@@ -2,6 +2,8 @@
 #include <Arduino.h>
 #include <functional>
 
+#include "tcx.h"
+
 // Long-term counters, kept by the bridge in flash (NVS namespace "stats"), so they survive restarts and updates.
 // They count EVERY workout the treadmill reports: started from the bridge, Home Assistant, the FitShow app or the
 // console. Deltas come from the treadmill's own workout counters (distance, time, kcal, steps), which reset to 0
@@ -46,6 +48,20 @@ String statsMaintJson();
 // ---- Workout tracks (samples every few seconds), kept in flash for the last workouts, exported as TCX ----
 // Emits the TCX file of the workout that started at epoch `start` in pieces. False if there is no track.
 bool statsTcx(uint32_t start, const std::function<void(const String&)>& out);
+// The FIT file of the same workout, in pieces; size = its total length (known before the first piece).
+bool statsFit(uint32_t start, size_t& size, const std::function<void(const uint8_t*, size_t)>& out);
+bool statsFitSize(uint32_t start, size_t& size);  // only the length (for Content-Length)
+// Duration and average speed of the workout that started at `start` (from the history). False if unknown.
+bool statsWorkoutInfo(uint32_t start, uint32_t& timeS, float& avgKmh);
+// Totals of that workout (history) plus heart rate (track, when stored). False if unknown.
+bool statsWorkoutLap(uint32_t start, bridge::TcxLap& lap);
+// The current workout's samples for the graph: [[seconds ago, km/h, incline, heart rate], …], oldest first
+String statsTrackJson();
+// A finished workout for its chart: totals + samples [[s, km/h, incline, hr, m], …]. "" if there is no such workout.
+String statsWorkoutJson(uint32_t start);
+// Removes a workout from the history and its stored track. The totals stay as they are (Home Assistant counts
+// them as ever-increasing: lowering them would count everything again); adjust them on the Stats tab if wanted.
+bool statsDeleteWorkout(uint32_t start);
 
 // ---- Backup ----
 String statsBackupJson();                 // totals + maintenance state

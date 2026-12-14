@@ -31,6 +31,10 @@ struct Settings {
   String hrAddr;          // heart-rate strap address ("" = off)
   bool footpod;           // also act as a Bluetooth running footpod (RSC) for sports watches, default off [restart]
   bool hrToApps;          // send the strap's heart rate to apps (FitShow / FTMS / heart-rate service), default off [restart]
+  int weightKg;           // body weight, for the running power estimate (default 75)
+  bool runPower;          // send estimated running power to apps (FTMS), Home Assistant and the web page (default on)
+  float thresholdKmh;     // threshold speed: "100 %" in Zwift workout files (default 10)
+  bool dircon;            // Wahoo Direct Connect: Zwift & co. over Wi-Fi (default off)        [restart]
   // Maintenance reminder (e.g. lubricate the belt): every maintKm km or maintDays days, 0 = off
   int maintKm;
   int maintDays;
@@ -41,6 +45,29 @@ struct Settings {
   String timezone;        // POSIX TZ, default Europe/Amsterdam
   // Web / OTA
   String adminPass;       // web login "admin" + Wi-Fi firmware upload           [restart for OTA]
+  bool webLogin;          // ask for the password on the web pages (default on); OTA always needs it
+  // Strava: the user's own API app (strava.com/settings/api)
+  String stravaId;        // Client ID
+  String stravaSecret;    // Client Secret (never returned, only whether it is set)
+  bool stravaAuto;        // upload every workout (default on)
+  // intervals.icu: personal API key (intervals.icu → Settings → Developer Settings)
+  String icuKey;          // never returned, only whether it is set
+  bool icuAuto;           // upload every workout (default on)
+  // Runalyze: personal API token (runalyze.com → Settings → Personal API)
+  String rnzToken;        // never returned, only whether it is set
+  bool rnzAuto;
+  // SportTracks / Smashrun: the user's own API client (credentials from the service), then a one-time "Connect"
+  String stId, stSecret;  // secret never returned
+  bool stAuto;
+  String smId, smSecret;
+  bool smAuto;
+  // Webhook: POST of a JSON summary after every workout (empty = off)
+  String whUrl;
+  // Notification after every workout: "" (off), "ntfy", "pushover", "telegram"
+  String ntfType;
+  String ntfUrl;    // ntfy: topic address, e.g. https://ntfy.sh/my-topic
+  String ntfToken;  // ntfy access token / Pushover app token / Telegram bot token (never returned)
+  String ntfUser;   // Pushover user key / Telegram chat id
 };
 
 extern Settings cfg;

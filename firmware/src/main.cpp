@@ -12,9 +12,12 @@
 #include "log.h"
 #include "mqtt.h"
 #include "network.h"
+#include "program.h"
+#include "dircon.h"
 #include "relay.h"
 #include "settings.h"
 #include "stats.h"
+#include "strava.h"
 #include "treadmill.h"
 #include "update.h"
 
@@ -30,12 +33,16 @@ void setup() {
   updateSetup();
   if (updateModePending()) updateModeRun();  // check / install without Bluetooth, then restart (never returns)
   statsSetup();
+  programSetup();
+  stravaSetup();
+  if (stravaModePending()) stravaModeRun();  // upload to Strava without Bluetooth, then restart (never returns)
   networkSetup();
   improvLoop();  // the browser installer asks right after the restart
   treadmillSetup();
   relaySetup();  // after treadmillSetup (NimBLEDevice::init)
   improvLoop();
   mqttSetup();
+  dirconSetup();
 }
 
 void loop() {
@@ -48,6 +55,9 @@ void loop() {
   healthLoop();
   hrLoop();
   updateLoop();
+  stravaLoop();
+  programLoop();
+  dirconLoop();
   controlLoop();  // safety checks run every loop
   delay(2);
 }

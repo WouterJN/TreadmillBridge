@@ -75,11 +75,34 @@ void settingsLoad() {
   cfg.hrToApps = prefs.getBool("hrapps", false);
   cfg.footpod = prefs.getBool("footpod", false);
   cfg.maintKm = prefs.getInt("maintkm", 300);
+  cfg.weightKg = prefs.getInt("weight", 75);
+  cfg.runPower = prefs.getBool("runpow", true);
+  cfg.thresholdKmh = prefs.getFloat("thresh", 10.0f);
+  cfg.dircon = prefs.getBool("dircon", false);
   cfg.maintDays = prefs.getInt("maintdays", 90);
   cfg.updateCheck = prefs.getBool("updchk", true);
   cfg.updateBeta = prefs.getBool("updbeta", false);
   cfg.timezone = prefs.getString("tz", "CET-1CEST,M3.5.0,M10.5.0/3");
   cfg.adminPass = prefs.getString("apass", OTA_PASSWORD);
+  cfg.webLogin = prefs.getBool("weblogin", true);
+  cfg.stravaId = prefs.getString("stvid", "");
+  cfg.stravaSecret = prefs.getString("stvsec", "");
+  cfg.stravaAuto = prefs.getBool("stvauto", true);
+  cfg.icuKey = prefs.getString("icukey", "");
+  cfg.icuAuto = prefs.getBool("icuauto", true);
+  cfg.rnzToken = prefs.getString("rnztok", "");
+  cfg.rnzAuto = prefs.getBool("rnzauto", true);
+  cfg.stId = prefs.getString("stid", "");
+  cfg.stSecret = prefs.getString("stsec", "");
+  cfg.stAuto = prefs.getBool("stauto", true);
+  cfg.smId = prefs.getString("smid", "");
+  cfg.smSecret = prefs.getString("smsec", "");
+  cfg.smAuto = prefs.getBool("smauto", true);
+  cfg.whUrl = prefs.getString("whurl", "");
+  cfg.ntfType = prefs.getString("ntftype", "");
+  cfg.ntfUrl = prefs.getString("ntfurl", "");
+  cfg.ntfToken = prefs.getString("ntftok", "");
+  cfg.ntfUser = prefs.getString("ntfuser", "");
   prefs.end();
   logf("settings loaded (name '%s', max %.1f km/h, incline %d, MQTT %s)", cfg.bridgeName.c_str(), cfg.maxSpeed,
        cfg.maxIncline, cfg.mqttHost.length() ? cfg.mqttHost.c_str() : "off");
@@ -117,6 +140,8 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   if (!str("bridge_name", n.bridgeName, 29, true, false)) return false;
   if (get("hr_enabled", v)) n.hrEnabled = v == "1" || v == "true" || v == "on";
   if (get("footpod", v)) { bool b = v == "1" || v == "true" || v == "on"; restart |= b != n.footpod; n.footpod = b; }
+  if (get("run_power", v)) n.runPower = v == "1" || v == "true" || v == "on";
+  if (get("dircon", v)) { bool b = v == "1" || v == "true" || v == "on"; restart |= b != n.dircon; n.dircon = b; }
   if (get("hr_to_apps", v)) { bool b = v == "1" || v == "true" || v == "on"; restart |= b != n.hrToApps; n.hrToApps = b; }
   if (get("update_check", v)) n.updateCheck = v == "1" || v == "true" || v == "on";
   if (get("update_beta", v)) n.updateBeta = v == "1" || v == "true" || v == "on";
@@ -150,7 +175,80 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
     if (v.length() < 8) { error = "admin password: at least 8 characters"; return false; }
     if (v != n.adminPass) { n.adminPass = v; restart = true; }
   }
+  if (get("web_login", v)) n.webLogin = v == "1" || v == "true" || v == "on";
+  if (get("strava_auto", v)) n.stravaAuto = v == "1" || v == "true" || v == "on";
+  if (!str("strava_client_id", n.stravaId, 12, false, true)) return false;
+  for (char c : n.stravaId)
+    if (!isdigit((unsigned char)c)) { error = "Strava Client ID: digits only"; return false; }
+  if (get("strava_client_secret", v) && v.length()) {  // empty = keep
+    v.trim();
+    if (v.length() > 64) { error = "Strava Client Secret: too long"; return false; }
+    for (char c : v)
+      if (!isalnum((unsigned char)c)) { error = "Strava Client Secret: letters and digits only"; return false; }
+    n.stravaSecret = v;
+  }
+  if (get("icu_auto", v)) n.icuAuto = v == "1" || v == "true" || v == "on";
+  if (get("icu_api_key", v)) {  // empty = keep, "-" = remove
+    v.trim();
+    if (v == "-") n.icuKey = "";
+    else if (v.length()) {
+      if (v.length() > 64) { error = "intervals.icu API key: too long"; return false; }
+      for (char c : v)
+        if (!isalnum((unsigned char)c)) { error = "intervals.icu API key: letters and digits only"; return false; }
+      n.icuKey = v;
+    }
+  }
+  // a secret: empty = keep, "-" = remove; only letters, digits and the extra characters given
+  auto secret = [&](const char* k, const char* label, String& field, size_t maxLen, const char* extra) -> bool {
+    if (!get(k, v)) return true;
+    v.trim();
+    if (v == "-") { field = ""; return true; }
+    if (!v.length()) return true;
+    if (v.length() > maxLen) { error = String(label) + ": too long"; return false; }
+    for (char c : v)
+      if (!isalnum((unsigned char)c) && !strchr(extra, c)) { error = String(label) + ": unexpected character '" + c + "'"; return false; }
+    field = v;
+    return true;
+  };
+  auto plain = [&](const char* k, const char* label, String& field, size_t maxLen, const char* extra) -> bool {
+    if (!get(k, v)) return true;
+    v.trim();
+    if (v.length() > maxLen) { error = String(label) + ": too long"; return false; }
+    for (char c : v)
+      if (!isalnum((unsigned char)c) && !strchr(extra, c)) { error = String(label) + ": unexpected character '" + c + "'"; return false; }
+    field = v;
+    return true;
+  };
+  auto url = [&](const char* k, const char* label, String& field) -> bool {
+    if (!get(k, v)) return true;
+    v.trim();
+    if (v.length() && !v.startsWith("http://") && !v.startsWith("https://")) { error = String(label) + ": must start with http:// or https://"; return false; }
+    if (v.length() > 200) { error = String(label) + ": too long"; return false; }
+    for (char c : v)
+      if (c <= ' ' || c == '"' || c == '\\' || c == '<' || c == '>' || (uint8_t)c > 126) { error = String(label) + ": unexpected character"; return false; }
+    field = v;
+    return true;
+  };
+  if (get("runalyze_auto", v)) n.rnzAuto = v == "1" || v == "true" || v == "on";
+  if (!secret("runalyze_token", "Runalyze token", n.rnzToken, 200, "._-")) return false;
+  if (get("sporttracks_auto", v)) n.stAuto = v == "1" || v == "true" || v == "on";
+  if (!plain("sporttracks_client_id", "SportTracks client id", n.stId, 64, "._-")) return false;
+  if (!secret("sporttracks_client_secret", "SportTracks client secret", n.stSecret, 128, "._-")) return false;
+  if (get("smashrun_auto", v)) n.smAuto = v == "1" || v == "true" || v == "on";
+  if (!plain("smashrun_client_id", "Smashrun client id", n.smId, 64, "._-")) return false;
+  if (!secret("smashrun_client_secret", "Smashrun client secret", n.smSecret, 128, "._-")) return false;
+  if (!url("webhook_url", "Webhook address", n.whUrl)) return false;
+  if (get("notify_type", v)) {
+    v.trim();
+    if (v != "" && v != "ntfy" && v != "pushover" && v != "telegram") { error = "notify_type: ntfy, pushover, telegram or empty"; return false; }
+    n.ntfType = v;
+  }
+  if (!url("notify_url", "ntfy topic address", n.ntfUrl)) return false;
+  if (!secret("notify_token", "Notification token", n.ntfToken, 128, "._:-")) return false;
+  if (!plain("notify_user", "Notification user / chat id", n.ntfUser, 64, "_-@")) return false;
   f = n.maintKm;     if (!num("maint_km", 0, 5000, f)) return false;    n.maintKm = (int)f;
+  f = n.weightKg;    if (!num("weight_kg", 20, 250, f)) return false;   n.weightKg = (int)(f + 0.5f);
+  f = n.thresholdKmh; if (!num("threshold_kmh", 3, 25, f)) return false; n.thresholdKmh = f;
   f = n.maintDays;   if (!num("maint_days", 0, 730, f)) return false;   n.maintDays = (int)f;
   if (n.startSpeed > n.maxSpeed) n.startSpeed = n.maxSpeed;
 
@@ -180,10 +278,33 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   prefs.putBool("hrapps", n.hrToApps);
   prefs.putBool("footpod", n.footpod);
   prefs.putInt("maintkm", n.maintKm);
+  prefs.putInt("weight", n.weightKg);
+  prefs.putBool("runpow", n.runPower);
+  prefs.putFloat("thresh", n.thresholdKmh);
+  prefs.putBool("dircon", n.dircon);
   prefs.putInt("maintdays", n.maintDays);
   prefs.putBool("updchk", n.updateCheck);
   prefs.putBool("updbeta", n.updateBeta);
   prefs.putString("apass", n.adminPass);
+  prefs.putBool("weblogin", n.webLogin);
+  prefs.putString("stvid", n.stravaId);
+  prefs.putString("stvsec", n.stravaSecret);
+  prefs.putBool("stvauto", n.stravaAuto);
+  prefs.putString("icukey", n.icuKey);
+  prefs.putBool("icuauto", n.icuAuto);
+  prefs.putString("rnztok", n.rnzToken);
+  prefs.putBool("rnzauto", n.rnzAuto);
+  prefs.putString("stid", n.stId);
+  prefs.putString("stsec", n.stSecret);
+  prefs.putBool("stauto", n.stAuto);
+  prefs.putString("smid", n.smId);
+  prefs.putString("smsec", n.smSecret);
+  prefs.putBool("smauto", n.smAuto);
+  prefs.putString("whurl", n.whUrl);
+  prefs.putString("ntftype", n.ntfType);
+  prefs.putString("ntfurl", n.ntfUrl);
+  prefs.putString("ntftok", n.ntfToken);
+  prefs.putString("ntfuser", n.ntfUser);
   prefs.end();
   cfg = n;
   restartNeeded = restart;
@@ -243,9 +364,32 @@ String settingsJson() {
   j += ",\"hr_to_apps\":" + String(cfg.hrToApps ? "true" : "false");
   j += ",\"footpod\":" + String(cfg.footpod ? "true" : "false");
   j += ",\"maint_km\":" + String(cfg.maintKm);
+  j += ",\"weight_kg\":" + String(cfg.weightKg);
+  j += ",\"run_power\":" + String(cfg.runPower ? "true" : "false");
+  j += ",\"threshold_kmh\":" + String(cfg.thresholdKmh, 1);
+  j += ",\"dircon\":" + String(cfg.dircon ? "true" : "false");
   j += ",\"maint_days\":" + String(cfg.maintDays);
   j += ",\"update_check\":" + String(cfg.updateCheck ? "true" : "false");
   j += ",\"update_beta\":" + String(cfg.updateBeta ? "true" : "false");
+  j += ",\"web_login\":" + String(cfg.webLogin ? "true" : "false");
+  j += ",\"strava_client_id\":" + jsonStr(cfg.stravaId);
+  j += ",\"strava_auto\":" + String(cfg.stravaAuto ? "true" : "false");
+  j += ",\"icu_auto\":" + String(cfg.icuAuto ? "true" : "false");
+  j += ",\"icu_key_set\":" + String(cfg.icuKey.length() ? "true" : "false");
+  j += ",\"strava_secret_set\":" + String(cfg.stravaSecret.length() ? "true" : "false");
+  j += ",\"runalyze_auto\":" + String(cfg.rnzAuto ? "true" : "false");
+  j += ",\"runalyze_token_set\":" + String(cfg.rnzToken.length() ? "true" : "false");
+  j += ",\"sporttracks_client_id\":" + jsonStr(cfg.stId);
+  j += ",\"sporttracks_auto\":" + String(cfg.stAuto ? "true" : "false");
+  j += ",\"sporttracks_secret_set\":" + String(cfg.stSecret.length() ? "true" : "false");
+  j += ",\"smashrun_client_id\":" + jsonStr(cfg.smId);
+  j += ",\"smashrun_auto\":" + String(cfg.smAuto ? "true" : "false");
+  j += ",\"smashrun_secret_set\":" + String(cfg.smSecret.length() ? "true" : "false");
+  j += ",\"webhook_url\":" + jsonStr(cfg.whUrl);
+  j += ",\"notify_type\":" + jsonStr(cfg.ntfType);
+  j += ",\"notify_url\":" + jsonStr(cfg.ntfUrl);
+  j += ",\"notify_user\":" + jsonStr(cfg.ntfUser);
+  j += ",\"notify_token_set\":" + String(cfg.ntfToken.length() ? "true" : "false");
   j += ",\"wifi_password_set\":" + String(cfg.wifiPass.length() ? "true" : "false");
   j += ",\"mqtt_password_set\":" + String(cfg.mqttPass.length() ? "true" : "false");
   j += "}";
@@ -255,7 +399,11 @@ String settingsJson() {
 String settingsBackupJson() {
   String j = settingsJson();
   j.remove(j.length() - 1);  // drop "}"
-  j += ",\"wifi_password\":" + jsonStr(cfg.wifiPass) + ",\"mqtt_password\":" + jsonStr(cfg.mqttPass) + "}";
+  j += ",\"wifi_password\":" + jsonStr(cfg.wifiPass) + ",\"mqtt_password\":" + jsonStr(cfg.mqttPass) +
+       ",\"strava_client_secret\":" + jsonStr(cfg.stravaSecret) +
+       ",\"icu_api_key\":" + jsonStr(cfg.icuKey) + ",\"runalyze_token\":" + jsonStr(cfg.rnzToken) +
+       ",\"sporttracks_client_secret\":" + jsonStr(cfg.stSecret) + ",\"smashrun_client_secret\":" + jsonStr(cfg.smSecret) +
+       ",\"notify_token\":" + jsonStr(cfg.ntfToken) + "}";
   return j;
 }
 

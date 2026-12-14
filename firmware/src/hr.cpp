@@ -1,4 +1,5 @@
 #include "hr.h"
+#include "treadmill.h"
 
 #include <NimBLEDevice.h>
 
@@ -79,6 +80,7 @@ void hrNoteAdvert(const NimBLEAdvertisedDevice* dev) {
 }
 
 void hrScanNow() {
+  if (bleScansPaused()) return;
   NimBLEScan* scan = NimBLEDevice::getScan();
   if (!scan->isScanning()) scan->start(10000, false, true);
 }
@@ -109,7 +111,7 @@ void hrLoop() {
     }
     return;
   }
-  if (gConnecting || (int32_t)(now - gNextTry) < 0) return;
+  if (gConnecting || (int32_t)(now - gNextTry) < 0 || bleScansPaused()) return;
   Cand c;
   if (findCandidate(cfg.hrAddr, c) && now - c.seenAt < 30000) {
     gNextTry = now + 15000;

@@ -1,6 +1,8 @@
 #pragma once
 #include <Arduino.h>
 
+#include <string>
+
 // RELAY (stage 2): the ESP32 is a BLE *server* that looks like the treadmill to the FitShow app
 // (same advertisement except the name, same 180A / FFF0 / FTMS layout), and passes everything
 // 1:1 between the app and the real treadmill. See docs/fitshow-app-analysis.md for why this works.
@@ -20,3 +22,11 @@ bool relayAppConnected();
 bool relayFitshowAppActive();  // an app is using the FitShow service (wrote to FFF2 in the last 5 s)
 bool relayFtmsTranslated();    // FTMS for apps is made by the bridge from FitShow data
 String relayStateText();
+
+// Estimated running power (W) from speed, incline and the weight setting; -1 when the setting is off or the
+// treadmill reports its own power.
+int estimatedPowerW();
+
+// ---- Wahoo Direct Connect (dircon.cpp): FTMS over Wi-Fi uses the same values and control point ----
+bool relayReadValue(uint16_t uuid16, std::string& out);          // readable FTMS values (2ACC, 2AD4, 2AD5, 2AD3)
+void relayDirconWrite(const uint8_t* data, size_t len);           // a write to the FTMS control point (2AD9)

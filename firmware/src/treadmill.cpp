@@ -17,6 +17,7 @@
 #include "relay.h"
 #include "settings.h"
 #include "walkingpad.h"
+#include "brands.h"
 
 using namespace fitshow;
 
@@ -32,6 +33,7 @@ struct Candidate {
   int rssi;
   bool fitshow, ftms, walkingpad;
   uint32_t seenAt;
+  const char* brand;  // own-protocol brand recognised by name (static string), or nullptr
 };
 std::vector<Candidate> gCandidates;
 std::mutex gCandMx;
@@ -64,7 +66,7 @@ int gRangeMaxIncline = -1;
 
 enum class State { Scanning, Connecting, Connected, Backoff };
 
-// FitShow variants seen in qdomyos-zwift: {service, write, notify, notify-alt}
+// FitShow variants: {service, write, notify, notify-alt}
 struct UuidSet {
   NimBLEUUID service, write, notify, notifyAlt;
 };
@@ -78,7 +80,7 @@ const NimBLEUUID kFtms((uint16_t)0x1826);
 const NimBLEUUID kWalkingPad((uint16_t)walkingpad::kService);
 
 // Where a notification came from.
-enum Source : uint8_t { SRC_FITSHOW, SRC_FTMS_DATA, SRC_FTMS_MACHINE, SRC_FTMS_TRAINING, SRC_FTMS_CONTROL, SRC_WALKINGPAD };
+enum Source : uint8_t { SRC_FITSHOW, SRC_FTMS_DATA, SRC_FTMS_MACHINE, SRC_FTMS_TRAINING, SRC_FTMS_CONTROL, SRC_WALKINGPAD, SRC_BRAND };
 
 struct Packet {
   uint8_t src;
@@ -135,6 +137,47 @@ std::deque<WpCmd> gWpQueue;
 uint32_t gWpLastTx = 0;
 walkingpad::Status gWpLast;
 bool gWpLogged = false;
+
+// Treadmills with their own protocol (lib/Brands). Like the WalkingPad, their status becomes a FitShow status and the
+// FitShow control from control.cpp (with all its limits, STOP always) is translated into their commands (brControl).
+enum Brand : uint8_t { BR_NONE, BR_PITPAT, BR_SPERAX, BR_DOMYOS, BR_SPIRIT, BR_NAUTILUS, BR_ECHELON, BR_ESLINKER };
+const char* const kBrandNames[] = {"", "PitPat", "Sperax", "Domyos", "Spirit", "Nautilus", "Echelon", "Eslinker"};
+bool gEchS4 = false;   // Echelon Stride 4 (a different connect/start sequence)
+bool gEsang = false;   // Eslinker "ESANGLINKER" (pairing + control); other Eslinker pads: status only
+brands::Reading gBrCur;  // Echelon / Eslinker: the reading built up from their separate notifications
+uint32_t gEchPollAt = 0;
+brands::spirit::Model gSpiritModel = brands::spirit::XT_OTHER;
+int gSpStep = 0;          // Spirit: direction of the last speed step (+1/-1), 0 = target reached
+int gSpIncStep = 0;
+uint32_t gSpDistAt = 0;   // distance integrated from the speed (treadmills that do not send it)
+float gBrDistM = 0;
+Brand gBrand = BR_NONE;
+NimBLERemoteCharacteristic* gBrWrite = nullptr;
+uint32_t gBrLastTx = 0;
+uint8_t gBrCounter = 0;
+bool gBrFramed = false;  // PitPat: requests wrapped as 4D 00 <counter> <len>
+brands::sperax::Assembler gSpxAsm;
+brands::domyos::Joiner gDomJoin;
+brands::Reading gBrLast;
+bool gBrLogged = false;
+uint32_t gBrMs = 0, gBrSecsAt = 0;
+std::deque<brands::Write> gBrQueue;  // commands, written one by one with their gaps
+uint32_t gBrNextTx = 0;
+uint16_t gBrTarget100 = 100;  // last speed asked for (km/h x100): a start (or resume) runs at it
+int gBrIncline = 0;  // Domyos sends no time: counted here while the belt moves
+
+Brand brandForName(const std::string& n) {
+  brands::spirit::Model m;
+  if (brands::spirit::isName(n.c_str(), m)) return BR_SPIRIT;
+  if (brands::nautilus::isName(n.c_str())) return BR_NAUTILUS;
+  if (brands::pitpat::isName(n.c_str())) return BR_PITPAT;
+  if (brands::sperax::isName(n.c_str())) return BR_SPERAX;
+  if (brands::domyos::isName(n.c_str())) return BR_DOMYOS;
+  bool b;
+  if (brands::echelon::isName(n.c_str(), b)) return BR_ECHELON;
+  if (brands::eslinker::isName(n.c_str(), b)) return BR_ESLINKER;
+  return BR_NONE;
+}
 
 void setState(State s) {
   gState = s;
@@ -206,30 +249,42 @@ class ScanCallbacks : public NimBLEScanCallbacks {
                       dev->isAdvertisingService(kUuidSets[1].service);
     bool ftms = dev->isAdvertisingService(kFtms);
     bool wp = walkingpad::isWalkingPadName(name.c_str()) || dev->isAdvertisingService(kWalkingPad);
+    Brand br = brandForName(name);
+    const char* brandName = br != BR_NONE ? kBrandNames[br] : brands::unsupportedBrand(name.c_str());
 
-    if (fitshowSvc || ftms || wp) {
+    if (fitshowSvc || ftms || wp || brandName) {
       std::lock_guard<std::mutex> lk(gCandMx);
       bool upd = false;
       for (auto& c : gCandidates)
-        if (c.addr == addr) { c.rssi = dev->getRSSI(); c.seenAt = millis(); if (!name.empty()) c.name = name; upd = true; }
-      if (!upd && gCandidates.size() < 12) gCandidates.push_back({addr, name, dev->getRSSI(), fitshowSvc, ftms, wp, millis()});
+        if (c.addr == addr) {
+          c.rssi = dev->getRSSI();
+          c.seenAt = millis();
+          if (!name.empty()) c.name = name;
+          if (brandName) c.brand = brandName;
+          upd = true;
+        }
+      if (!upd && gCandidates.size() < 12)
+        gCandidates.push_back({addr, name, dev->getRSSI(), fitshowSvc, ftms, wp, millis(), brandName});
     }
 
     // Log each named device once, so the treadmill can be identified
     // even if its name does not start with "FS-".
-    if ((!name.empty() || fitshowSvc || ftms || wp) && seen_.size() < 60) {
+    if ((!name.empty() || fitshowSvc || ftms || wp || brandName) && seen_.size() < 60) {
       bool known = false;
       for (auto& s : seen_) known |= (s == addr);
       if (!known) {
         seen_.push_back(addr);
-        logf("seen %s '%s' rssi=%d%s%s%s", addr.c_str(), name.c_str(), dev->getRSSI(),
-             fitshowSvc ? " [FFF0/FFE0]" : "", ftms ? " [FTMS]" : "", wp ? " [WalkingPad]" : "");
+        logf("seen %s '%s' rssi=%d%s%s%s%s%s%s", addr.c_str(), name.c_str(), dev->getRSSI(),
+             fitshowSvc ? " [FFF0/FFE0]" : "", ftms ? " [FTMS]" : "", wp ? " [WalkingPad]" : "",
+             brandName ? " [" : "", brandName ? brandName : "",
+             brandName ? (br != BR_NONE ? "]" : ", own protocol: not supported yet]") : "");
       }
     }
 
     bool match;
     match = cfg.treadmillAddr.length() > 0 ? (addr == std::string(cfg.treadmillAddr.c_str()))
-                                           : (name.rfind(TREADMILL_NAME_PREFIX, 0) == 0 || fitshowSvc || ftms || wp);
+                                           : (name.rfind(TREADMILL_NAME_PREFIX, 0) == 0 || fitshowSvc || ftms || wp ||
+                                              br != BR_NONE);
     if (match) {
       // Log the complete advertisement: needed to impersonate the treadmill for the FitShow app (stage 2).
       std::vector<uint8_t> payload = dev->getPayload();
@@ -240,7 +295,7 @@ class ScanCallbacks : public NimBLEScanCallbacks {
       logf("ADV manufacturer data %s", msd.empty() ? "(none)" : hex((const uint8_t*)msd.data(), msd.size()).c_str());
       for (int i = 0; i < dev->getServiceUUIDCount(); i++)
         logf("ADV service %s", dev->getServiceUUID(i).toString().c_str());
-      if (wp && !fitshowSvc && !ftms) {
+      if (((wp && !fitshowSvc) || br != BR_NONE) && !ftms) {
         // Not the pad's own advertisement: the WalkingPad app would take the bridge for the pad. Plain FTMS instead.
         const uint8_t own[] = {0x02, 0x01, 0x06, 0x03, 0x03, 0x26, 0x18, 0x06, 0x16, 0x26, 0x18, 0x01, 0x01, 0x00};
         relaySetTreadmillAdvertisement(own, sizeof(own));
@@ -255,7 +310,10 @@ class ScanCallbacks : public NimBLEScanCallbacks {
   }
 } gScanCallbacks;
 
+bool gScansPaused = false;
+
 void startScan() {
+  if (gScansPaused) return;
   NimBLEScan* scan = NimBLEDevice::getScan();
   if (!scan->isScanning()) scan->start(5000, false, true);  // 5 s windows, restarted by loop
 }
@@ -283,6 +341,7 @@ void onFtmsMachine(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { qu
 void onFtmsTraining(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { queuePacket(SRC_FTMS_TRAINING, d, n); }
 void onFtmsCp(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { queuePacket(SRC_FTMS_CONTROL, d, n); }
 void onWalkingPad(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { queuePacket(SRC_WALKINGPAD, d, n); }
+void onBrand(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { queuePacket(SRC_BRAND, d, n); }
 
 void dumpServices() {
   gServices = "";
@@ -378,9 +437,125 @@ bool setupFtms() {
   gFtmsCp = svc->getCharacteristic(NimBLEUUID(ftms::UUID_CONTROL_POINT));
   if (gFtmsCp && !subscribe(gFtmsCp, onFtmsCp)) gFtmsCp = nullptr;
   logf("FTMS control point: %s", gFtmsCp ? "available" : "not available");
+  // Ypoo: the control point only listens after an unlock on its own characteristic in the FTMS service.
+  if (NimBLERemoteCharacteristic* u = svc->getCharacteristic(NimBLEUUID(brands::ypoo::kUnlockChr))) {
+    bool ok = u->writeValue(brands::ypoo::kUnlock, sizeof(brands::ypoo::kUnlock), !u->canWriteNoResponse());
+    logf("FTMS: Ypoo unlock %s", ok ? "sent" : "failed");
+  }
   logf("FTMS subscribed: treadmill data %s, machine status %s, training status %s", data ? "yes" : "NO",
        machine ? "yes" : "no", training ? "yes" : "no");
   return data;
+}
+
+void brQueue(const uint8_t* d, size_t n, uint16_t gapMs);
+bool brWrite(const uint8_t* b, size_t n);
+
+// Own-protocol treadmills. byName: the brand its name gave, if any; otherwise known services are tried.
+bool brandTry(Brand b, const NimBLEUUID& svcId, const NimBLEUUID& wId, const NimBLEUUID& nId) {
+  NimBLERemoteService* svc = gClient->getService(svcId);
+  if (!svc) return false;
+  NimBLERemoteCharacteristic* w = svc->getCharacteristic(wId);
+  NimBLERemoteCharacteristic* n = svc->getCharacteristic(nId);
+  if (!w || !subscribe(n, onBrand)) return false;
+  gBrand = b;
+  gBrWrite = w;
+  logf("%s: using service %s (write %s, notify %s); control translated from FitShow",
+       kBrandNames[b], svcId.toString().c_str(), wId.toString().c_str(), nId.toString().c_str());
+  return true;
+}
+
+void setupBrand(Brand byName) {
+  gSpxAsm = brands::sperax::Assembler();
+  gDomJoin = brands::domyos::Joiner();
+  gBrLast = brands::Reading();
+  gBrLogged = false;
+  gBrCounter = 0;
+  gBrMs = 0;
+  gBrSecsAt = 0;
+  gBrLastTx = 0;
+  gBrQueue.clear();
+  gBrNextTx = 0;
+  gBrTarget100 = 100;
+  gBrIncline = 0;
+  gRangeMaxSpeed = 0;  // no FTMS range: filled from the brand's own status, if it tells
+  gRangeMaxIncline = -1;
+  const NimBLEUUID u16[] = {NimBLEUUID((uint16_t)0xfff0), NimBLEUUID((uint16_t)0xfff1), NimBLEUUID((uint16_t)0xfff2)};
+  gSpStep = gSpIncStep = 0;
+  gSpDistAt = 0;
+  gBrDistM = 0;
+  gBrCur = brands::Reading();
+  gEchPollAt = 0;
+  if (byName == BR_ECHELON) {
+    brands::echelon::isName(gTargetName.c_str(), gEchS4);
+    if (brandTry(BR_ECHELON, NimBLEUUID(brands::echelon::kService), NimBLEUUID(brands::echelon::kWrite),
+                 NimBLEUUID(brands::echelon::kNotify1))) {
+      NimBLERemoteService* svc = gClient->getService(NimBLEUUID(brands::echelon::kService));
+      subscribe(svc->getCharacteristic(NimBLEUUID(brands::echelon::kNotify2)), onBrand);
+      brands::Write w[12];
+      size_t k = brands::echelon::connectSequence(gEchS4, w, 12);
+      for (size_t i = 0; i < k; i++) brQueue(w[i].data, w[i].len, w[i].gapMs);
+      return;
+    }
+  }
+  if (byName == BR_ESLINKER) {
+    brands::eslinker::isName(gTargetName.c_str(), gEsang);
+    if (brandTry(BR_ESLINKER, u16[0], u16[2], u16[1])) {
+      brands::Write w[16];
+      size_t k = brands::eslinker::connectSequence(gEsang, w, 16);
+      for (size_t i = 0; i < k; i++) brQueue(w[i].data, w[i].len, w[i].gapMs);
+      if (!gEsang) logf("Eslinker: this model is read only (speed and incline from its status): use its remote");
+      return;
+    }
+  }
+  if (byName == BR_SPERAX && brandTry(BR_SPERAX, u16[0], u16[2], u16[1])) return;
+  if (byName == BR_SPIRIT) {
+    brands::spirit::isName(gTargetName.c_str(), gSpiritModel);
+    if (brandTry(BR_SPIRIT, NimBLEUUID("49535343-fe7d-4ae5-8fa9-9fafd205e455"),
+                 NimBLEUUID("49535343-8841-43f4-a8d4-ecbe34729bb3"), NimBLEUUID("49535343-1e4d-4bd9-ba61-23c647249616"))) {
+      brands::Write w[24];
+      size_t k = brands::spirit::connectSequence(gSpiritModel, w, 24);
+      for (size_t i = 0; i < k; i++) brQueue(w[i].data, w[i].len, w[i].gapMs);
+      return;
+    }
+  }
+  if (byName == BR_NAUTILUS) {
+    // Several module versions: the status comes on one of these characteristics, depending on the model.
+    const char* svcs[] = {"89e14b5e-a841-48ad-b580-935f4545fffc", "f12f71ab-c228-45f2-98a2-6654f9adbe78",
+                          "19df5b20-31c7-11e6-a336-0002a5d5c51b", "688a15a0-3a30-11e6-b3f8-0002a5d5c51b",
+                          "4b2387a0-be8e-11e3-8039-0002a5d5c51b", "edff9e80-cad7-11e5-ab63-0002a5d5c51b",
+                          "b5c78780-cad7-11e5-b9f8-0002a5d5c51b"};
+    const char* notes[] = {"a46a4a80-9803-11e3-8f3c-0002a5d5c51b", "6be8f580-9803-11e3-ab03-0002a5d5c51b",
+                           "35ddd0a0-9803-11e3-9a8b-0002a5d5c51b", "b8066ec0-9803-11e3-8346-0002a5d5c51b",
+                           "d57cda20-9803-11e3-8426-0002a5d5c51b"};
+    for (const char* sid : svcs) {
+      NimBLERemoteService* svc = gClient->getService(NimBLEUUID(sid));
+      if (!svc) continue;
+      NimBLERemoteCharacteristic* w = svc->getCharacteristic(NimBLEUUID("1717b3c0-9803-11e3-90e1-0002a5d5c51b"));
+      int subs = 0;
+      for (const char* nid : notes) subs += subscribe(svc->getCharacteristic(NimBLEUUID(nid)), onBrand) ? 1 : 0;
+      if (!w || !subs) continue;
+      gBrand = BR_NAUTILUS;
+      gBrWrite = w;
+      const uint8_t hello[] = {0x07, 0x01, 0xD3, 0x00, 0x1F, 0x05, 0x01};  // what its own app sends after connecting
+      brQueue(hello, sizeof(hello), 300);
+      logf("Nautilus: using service %s (%d notify characteristics); status only, start the run on the console", sid, subs);
+      return;
+    }
+  }
+  if (byName == BR_PITPAT || byName == BR_NONE) {
+    gBrFramed = true;  // the models on FF00/FFF0/FFFF want the 4D wrapper; the newest (FBA0) the bare request
+    if (brandTry(BR_PITPAT, NimBLEUUID((uint16_t)0xff00), NimBLEUUID((uint16_t)0xff01), NimBLEUUID((uint16_t)0xff02))) return;
+    if (brandTry(BR_PITPAT, NimBLEUUID((uint16_t)0xffff), NimBLEUUID((uint16_t)0xfff1), NimBLEUUID((uint16_t)0xfff2))) return;
+    gBrFramed = false;
+    if (brandTry(BR_PITPAT, NimBLEUUID((uint16_t)0xfba0), u16[1], u16[2])) return;
+    gBrFramed = true;
+    if (byName == BR_PITPAT && brandTry(BR_PITPAT, u16[0], u16[1], u16[2])) return;
+  }
+  if (byName == BR_DOMYOS || byName == BR_NONE) {
+    if (brandTry(BR_DOMYOS, NimBLEUUID("49535343-fe7d-4ae5-8fa9-9fafd205e455"),
+                 NimBLEUUID("49535343-8841-43f4-a8d4-ecbe34729bb3"), NimBLEUUID("49535343-1e4d-4bd9-ba61-23c647249616")))
+      return;
+  }
 }
 
 void connect() {
@@ -393,7 +568,13 @@ void connect() {
   dumpServices();
 
   gWriteChr = nullptr;
+  gBrand = BR_NONE;
+  gBrWrite = nullptr;
+  // Sperax and some PitPat models use FFF0 too (PitPat with write/notify the other way round): known by their name,
+  // they are not tried as FitShow.
+  Brand byName = brandForName(gTargetName);
   for (const auto& set : kUuidSets) {
+    if (byName != BR_NONE) break;
     NimBLERemoteService* svc = gClient->getService(set.service);
     if (!svc) continue;
     NimBLERemoteCharacteristic* w = svc->getCharacteristic(set.write);
@@ -424,13 +605,17 @@ void connect() {
   }
 
   gHasFtms = setupFtms();
-  if (!gWriteChr && !gHasFtms && !gWpWrite) {
+  if (!gWriteChr && !gWpWrite && !gHasFtms) setupBrand(byName);
+  if (!gWriteChr && !gHasFtms && !gWpWrite && !gBrWrite) {
+    const char* other = brands::unsupportedBrand(gTargetName.c_str());
+    if (other) logf("%s treadmill: its own protocol is not supported yet. A treadmill report (Bridge tab) helps to add it.", other);
     logf("neither FitShow nor FTMS usable - see /services");
     gClient->disconnect();
     setState(State::Backoff);
     return;
   }
-  logf("protocols: FitShow %s, FTMS %s%s", gWriteChr ? "yes" : "no", gHasFtms ? "yes" : "no", gWpWrite ? ", WalkingPad yes" : "");
+  logf("protocols: FitShow %s, FTMS %s%s%s%s", gWriteChr ? "yes" : "no", gHasFtms ? "yes" : "no",
+       gWpWrite ? ", WalkingPad yes" : "", gBrWrite ? ", " : "", gBrWrite ? kBrandNames[gBrand] : "");
   gFtmsRx = 0;
   gLastFtmsLog = 0;
   gLoggedSpeed = -1;
@@ -635,11 +820,363 @@ bool wpControl(const uint8_t* p, size_t len) {
   }
 }
 
+// ---------- own-protocol treadmills (PitPat, Sperax, Domyos) ----------
+
+void brReading(const brands::Reading& r) {
+  uint32_t now = millis();
+  brands::Reading x = r;
+  // Counted values start again with each run (after the last run's values stayed visible while stopped).
+  bool counted = gBrand == BR_NAUTILUS || gBrand == BR_ECHELON || gBrand == BR_ESLINKER;  // no time/distance sent
+  if (counted && x.state == 3 && gBrLast.state != 3) gBrMs = 0, gBrDistM = 0;
+  if (gBrand == BR_SPIRIT && x.state == 3 && gBrLast.state != 3 && x.seconds < 5) gBrDistM = 0;
+  if (gBrand == BR_SPIRIT || counted) {  // no distance in their status: from the speed
+    if (x.state == 3 && gSpDistAt) gBrDistM += x.speed100 / 360000.0f * (now - gSpDistAt);  // km/h x100 * ms -> m
+    gSpDistAt = x.state == 3 ? now : 0;
+    x.distM = (uint32_t)gBrDistM;
+  }
+  if (gBrand == BR_DOMYOS || counted) {  // no time in their status: counted while the belt moves
+    if (x.state == 3 && gBrSecsAt) gBrMs += now - gBrSecsAt;
+    if (x.state != 3 && !x.distM && gBrand == BR_DOMYOS) gBrMs = 0;
+    gBrSecsAt = x.state == 3 ? now : 0;
+    x.seconds = gBrMs / 1000;
+  }
+  Status s;  // the same status a FitShow treadmill gives
+  s.state = x.state;
+  s.hasMetrics = true;
+  uint32_t sp = (x.speed100 + 5) / 10;
+  s.speedRaw = (uint8_t)(sp > 255 ? 255 : sp);
+  s.incline = x.incline;
+  s.seconds = (uint16_t)(x.seconds > 65535 ? 65535 : x.seconds);
+  s.distanceRaw = (uint16_t)(x.distM > 65535 ? 65535 : x.distM);
+  s.kcal = (uint16_t)(x.kcal > 65535 ? 65535 : x.kcal);
+  s.steps = (uint16_t)(x.steps > 65535 ? 65535 : x.steps);
+  s.heartRate = x.hr;
+  gLastStatus = s;
+  gLastStatusMs = now;
+  gFramesRx++;
+  // The top speed for the limits: PitPat tells its own; the Sperax RM-01 runs 0.2-4.0 km/h.
+  if (gRangeMaxSpeed <= 0) {
+    if (gBrand == BR_PITPAT && x.maxSpeed100 >= 100 && x.maxSpeed100 <= 2500) {
+      gRangeMaxSpeed = x.maxSpeed100 / 100.0f;
+      gRangeMaxIncline = x.maxIncline <= 40 ? x.maxIncline : 0;
+      logf("PitPat range: max %.1f km/h, incline %d", gRangeMaxSpeed, gRangeMaxIncline);
+    } else if (gBrand == BR_SPERAX && (brands::sperax::isName(gTargetName.c_str()) &&
+                                       gTargetName.find("02") == std::string::npos)) {
+      gRangeMaxSpeed = 4.0f;
+      gRangeMaxIncline = 0;
+    }
+  }
+  if (!gBrLogged || x.state != gBrLast.state || x.speed100 != gBrLast.speed100 || x.incline != gBrLast.incline) {
+    logf("%s: state %u, %.2f km/h, incline %d, %lus, %lu m, %lu kcal, %lu steps, hr %u", kBrandNames[gBrand], x.state,
+         x.speed100 / 100.0, x.incline, (unsigned long)x.seconds, (unsigned long)x.distM, (unsigned long)x.kcal,
+         (unsigned long)x.steps, x.hr);
+    gBrLogged = true;
+  }
+  gBrLast = x;
+}
+
+void brHandle(const Packet& p) {
+  if (!gBrLogged || gFramesRx < 3) logf("%s raw %s", kBrandNames[gBrand], hex(p.data, p.len).c_str());
+  brands::Reading r;
+  switch (gBrand) {
+    case BR_PITPAT:
+      if (brands::pitpat::parse(p.data, p.len, r)) brReading(r);
+      break;
+    case BR_SPERAX:
+      gSpxAsm.feed(p.data, p.len, [&](uint8_t cmd, const uint8_t* d, size_t n) {
+        brands::Reading t;
+        if (brands::sperax::parseTelemetry(cmd, d, n, t)) brReading(t);
+      });
+      break;
+    case BR_DOMYOS:
+      if (gDomJoin.feed(p.data, p.len, r)) brReading(r);
+      break;
+    case BR_SPIRIT:
+      if (brands::spirit::parse(p.data, p.len, r)) brReading(r);
+      break;
+    case BR_NAUTILUS:
+      if (brands::nautilus::parse(p.data, p.len, r)) brReading(r);
+      break;
+    case BR_ECHELON: {
+      uint8_t rep[24];
+      size_t rn = 0;
+      brands::echelon::handle(p.data, p.len, gEchS4, gBrCur, rep, rn);
+      if (rn) {
+        bool unlock = rn == 8 && rep[1] == 0xE0;
+        bool ok = brWrite(rep, rn);
+        if (unlock) logf("Echelon: unlock challenge answered%s", ok ? "" : " (write failed)");
+      }
+      if (p.len >= 2 && p.data[0] == 0xF0 && (p.data[1] == 0xD1 || p.data[1] == 0xD2 || p.data[1] == 0xD3))
+        brReading(gBrCur);
+      break;
+    }
+    case BR_ESLINKER: {
+      uint8_t x = 0, b[8];
+      int k = brands::eslinker::handle(p.data, p.len, gEsang, gBrCur, x);
+      if (k == 2) {
+        brWrite(b, brands::eslinker::handshakeAnswer((uint8_t)esp_random(), b));
+        logf("Eslinker: handshake answered");
+      } else if (k == 3) {
+        brWrite(b, brands::eslinker::pairAnswer(x, 1 + esp_random() % 15, 1 + esp_random() % 15, b));
+        logf("Eslinker: pairing answered");
+      } else if (k == 1) {
+        brReading(gBrCur);
+      }
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+bool brWrite(const uint8_t* b, size_t n) {
+  if (!gBrWrite || !gClient->isConnected()) return false;
+  gBrLastTx = millis();
+  return gBrWrite->writeValue(b, n, !gBrWrite->canWriteNoResponse());
+}
+
+void brQueue(const uint8_t* d, size_t n, uint16_t gapMs) {
+  if (gBrQueue.size() >= 24 || n > sizeof(brands::Write::data)) return;
+  brands::Write w;
+  w.len = (uint8_t)n;
+  memcpy(w.data, d, n);
+  w.gapMs = gapMs;
+  gBrQueue.push_back(w);
+}
+
+// FitShow control payloads (from control.cpp, and apps through the FTMS translation) for an own-protocol treadmill.
+bool brControl(const uint8_t* p, size_t len) {
+  if (!gBrWrite || len < 2 || p[0] != CMD_CONTROL) return false;
+  uint8_t b[32];
+  size_t n;
+  bool stop = p[1] == 0x03 || p[1] == 0x06 || p[1] == 0x0A;
+  if (stop) gBrQueue.clear();  // a stop goes first
+  switch (p[1]) {
+    case 0x00:  // user data before a start: not needed
+      return true;
+    case 0x01:  // start (or resume), at the last speed asked for
+      switch (gBrand) {
+        case BR_PITPAT:
+          n = brands::pitpat::command(brands::pitpat::CMD_RUN, gBrTarget100, (uint8_t)gBrIncline, true, gBrFramed,
+                                      gBrCounter++, b);
+          brQueue(b, n, 300);
+          break;
+        case BR_SPERAX:
+          n = brands::sperax::frame(0x00, nullptr, 0, b, sizeof(b));
+          brQueue(b, n, 300);
+          n = brands::sperax::speedFrame(gBrTarget100, b, sizeof(b));
+          brQueue(b, n, 300);
+          break;
+        case BR_DOMYOS: {
+          brands::Write w[20];
+          size_t k = brands::domyos::startSequence(gBrTarget100, gBrIncline, w, 20);
+          for (size_t i = 0; i < k; i++) brQueue(w[i].data, w[i].len, w[i].gapMs);
+          break;
+        }
+        case BR_SPIRIT: {
+          brands::Write w[4];
+          size_t k = brands::spirit::start(gSpiritModel, w, 4);
+          if (!k) {
+            logf("Spirit: this model has no start command: start it on the console");
+            return false;
+          }
+          for (size_t i = 0; i < k; i++) brQueue(w[i].data, w[i].len, w[i].gapMs);
+          break;
+        }
+        case BR_ECHELON: {
+          brands::Write w[6];
+          size_t k = brands::echelon::start(gEchS4, w, 6);
+          for (size_t i = 0; i < k; i++) brQueue(w[i].data, w[i].len, w[i].gapMs);
+          gBrQueue.back().gapMs = 1500;  // the belt starts at its own speed; then the wanted one
+          n = brands::echelon::speed(gBrTarget100, b);
+          brQueue(b, n, 300);
+          if (gBrIncline) brQueue(b, brands::echelon::incline(gBrIncline, b), 300);
+          break;
+        }
+        case BR_ESLINKER:
+          if (!gEsang) {
+            logf("Eslinker: this model is read only: start it with its remote");
+            return false;
+          }
+          brQueue(brands::eslinker::kStart, sizeof(brands::eslinker::kStart), 1500);
+          brQueue(b, brands::eslinker::speed(gBrTarget100, b), 300);
+          break;
+        default:
+          return false;
+      }
+      return true;
+    case 0x02: {  // speed (km/h x10) and incline
+      if (len < 3) return false;
+      gBrTarget100 = (uint16_t)(p[2] * 10);
+      gBrIncline = len >= 4 ? (int8_t)p[3] : 0;
+      if (gBrIncline < 0) gBrIncline = 0;
+      if (gLastStatus.state != 3) return true;  // remembered for the start
+      switch (gBrand) {
+        case BR_PITPAT:
+          n = brands::pitpat::command(brands::pitpat::CMD_RUN, gBrTarget100, (uint8_t)gBrIncline, false, gBrFramed,
+                                      gBrCounter++, b);
+          brQueue(b, n, 300);
+          break;
+        case BR_SPERAX:
+          n = brands::sperax::speedFrame(gBrTarget100, b, sizeof(b));
+          brQueue(b, n, 300);
+          break;
+        case BR_DOMYOS: {
+          uint8_t si[23];
+          brands::domyos::speedIncline(gBrTarget100, gBrIncline, si);
+          brQueue(si, 20, 0);
+          brQueue(si + 20, 3, 300);
+          break;
+        }
+        case BR_SPIRIT:  // stepped towards in brLoop
+          gSpStep = gSpIncStep = 2;  // 2 = new target, direction not chosen yet
+          break;
+        case BR_ECHELON:
+          brQueue(b, brands::echelon::speed(gBrTarget100, b), 300);
+          if (gBrIncline != gLastStatus.incline) brQueue(b, brands::echelon::incline(gBrIncline, b), 300);
+          break;
+        case BR_ESLINKER:
+          if (!gEsang) return false;
+          brQueue(b, brands::eslinker::speed(gBrTarget100, b), 300);
+          break;
+        default:
+          return false;
+      }
+      return true;
+    }
+    case 0x03:  // stop
+    case 0x06:  // pause (older bridges)
+    case 0x0A:  // pause, as the FitShow app sends it
+      for (int i = 0; i < 2; i++) {  // twice: one write can get lost
+        switch (gBrand) {
+          case BR_PITPAT:
+            n = brands::pitpat::command(p[1] == 0x03 ? brands::pitpat::CMD_STOP : brands::pitpat::CMD_PAUSE, 0,
+                                        (uint8_t)gBrIncline, false, gBrFramed, gBrCounter++, b);
+            brQueue(b, n, 500);
+            break;
+          case BR_SPERAX:
+            n = brands::sperax::speedFrame(0, b, sizeof(b));
+            brQueue(b, n, 500);
+            break;
+          case BR_DOMYOS:
+            brQueue(brands::domyos::kStop, sizeof(brands::domyos::kStop), 500);
+            break;
+          case BR_SPIRIT: {
+            gSpStep = gSpIncStep = 0;
+            if (i) break;  // its stop is already sent 4 times
+            brands::Write w[4];
+            size_t k = brands::spirit::stop(gSpiritModel, w, 4);
+            if (!k) {
+              logf("Spirit: this model has no stop command: stop it on the console");
+              return false;
+            }
+            for (size_t j = 0; j < k; j++) brQueue(w[j].data, w[j].len, w[j].gapMs);
+            break;
+          }
+          case BR_ECHELON:
+            brQueue(brands::echelon::kStop, sizeof(brands::echelon::kStop), 500);
+            break;
+          case BR_ESLINKER:
+            if (!gEsang) {
+              logf("Eslinker: this model is read only: stop it with its remote or the safety key");
+              return false;
+            }
+            brQueue(brands::eslinker::kStop, sizeof(brands::eslinker::kStop), 500);
+            break;
+          default:
+            return false;
+        }
+      }
+      return true;
+    default:
+      return false;
+  }
+}
+
+// Commands first (one write per gap), otherwise status requests / keep-alives every second.
+void brLoop(uint32_t now) {
+  if (!gBrQueue.empty()) {
+    if ((int32_t)(now - gBrNextTx) < 0) return;
+    brands::Write w = gBrQueue.front();
+    gBrQueue.pop_front();
+    bool ok = brWrite(w.data, w.len);
+    logf("%s TX %s%s", kBrandNames[gBrand], hex(w.data, w.len).c_str(), ok ? "" : " (write failed)");
+    gBrNextTx = now + w.gapMs;
+    return;
+  }
+  if ((int32_t)(now - gBrNextTx) < 0) return;
+  // Spirit: one "button" step at a time towards the target, with a fresh status in between.
+  if (gBrand == BR_SPIRIT && (gSpStep || gSpIncStep) && gLastStatus.state == 3 && now - gLastStatusMs < 1500 &&
+      gLastStatusMs > gBrLastTx) {
+    brands::Write w[2];
+    size_t k = 0;
+    if (gSpStep) {
+      int diff = (int)gBrTarget100 - (int)gLastStatus.speedRaw * 10;
+      int dir = diff >= 10 ? 1 : diff <= -10 ? -1 : 0;
+      if (!dir || (gSpStep != 2 && dir != gSpStep)) gSpStep = 0;  // reached, or one step past it
+      else k = brands::spirit::speedStep(gSpiritModel, dir > 0, w, 2), gSpStep = dir;
+    } else if (gSpIncStep) {
+      int diff = gBrIncline - gLastStatus.incline;
+      int dir = diff > 0 ? 1 : diff < 0 ? -1 : 0;
+      if (!dir || (gSpIncStep != 2 && dir != gSpIncStep)) gSpIncStep = 0;
+      else k = brands::spirit::inclineStep(gSpiritModel, dir > 0, w, 2), gSpIncStep = k ? dir : 0;
+    }
+    for (size_t i = 0; i < k; i++) brQueue(w[i].data, w[i].len, w[i].gapMs);
+    if (k) return;
+  }
+  if (now - gBrLastTx < 1000) return;
+  uint8_t b[16];
+  switch (gBrand) {
+    case BR_PITPAT:
+      brWrite(b, brands::pitpat::statusRequest(gBrFramed, gBrCounter++, b));
+      break;
+    case BR_SPERAX: {
+      size_t n = brands::sperax::frame(0x00, nullptr, 0, b, sizeof(b));  // keep-alive: the pad drops idle links
+      brWrite(b, n);
+      n = brands::sperax::frame(0x19, nullptr, 0, b, sizeof(b));  // telemetry request
+      brWrite(b, n);
+      break;
+    }
+    case BR_DOMYOS:
+      brWrite(brands::domyos::kPoll, sizeof(brands::domyos::kPoll));
+      break;
+    case BR_SPIRIT:
+      brWrite(brands::spirit::kPoll, sizeof(brands::spirit::kPoll));
+      break;
+    case BR_ECHELON:  // poll every 2 s; it notifies only changes, so the reading is refreshed here (time, distance)
+      if (now - gEchPollAt >= 2000) {
+        gEchPollAt = now;
+        if (!++gBrCounter) gBrCounter = 1;
+        brWrite(b, brands::echelon::poll(gBrCounter, b));
+      } else {
+        gBrLastTx = now;
+      }
+      if (gBrLogged) brReading(gBrCur);
+      break;
+    case BR_ESLINKER:
+      if (gEsang) gBrLastTx = now;
+      else brWrite(brands::eslinker::kKeepAwake, sizeof(brands::eslinker::kKeepAwake));
+      if (gEsang && gBrLogged) brReading(gBrCur);
+      break;
+    default:  // Nautilus: sends by itself
+      gBrLastTx = now;
+      break;
+  }
+  if (!gWarnedSilent && gFramesRx == 0 && now - gConnectedAt > 8000) {
+    gWarnedSilent = true;
+    logf("%s: no status received yet - a treadmill report (Bridge tab) helps", kBrandNames[gBrand]);
+  }
+}
+
 void drainRx() {
   Packet p;
   while (xQueueReceive(gRxQueue, &p, 0) == pdTRUE) {
     if (p.src == SRC_WALKINGPAD) {  // not passed to apps as-is: they get FTMS made from it
       wpHandle(p);
+      continue;
+    }
+    if (p.src == SRC_BRAND) {
+      brHandle(p);
       continue;
     }
     relayFromTreadmill(p.src, p.data, p.len);  // 1:1 to the FitShow app, if connected
@@ -770,6 +1307,9 @@ void treadmillLoop() {
     gHasFtms = false;
     gWpWrite = nullptr;
     gWpQueue.clear();
+    gBrWrite = nullptr;
+    gBrand = BR_NONE;
+    gBrQueue.clear();
     relayTreadmillReady(false);
     if (gState == State::Connected) setState(State::Backoff);
   }
@@ -797,6 +1337,7 @@ void treadmillLoop() {
     case State::Connected:
       drainRx();
       if (gWpWrite) wpLoop(now);
+      if (gBrWrite) brLoop(now);
       if (gWriteChr && !relayFitshowAppActive()) {  // while the FitShow app talks to it, the app polls; we only listen
         if (gInfoSent < sizeof(kInfoRequests) / sizeof(kInfoRequests[0])) {
           if (now - gLastTx > 300) sendFrame(kInfoRequests[gInfoSent++], 2);
@@ -850,7 +1391,8 @@ String treadmillStateText() {
     case State::Connected:
       return String("connected to '") + gTargetName.c_str() + "' " + gTargetAddr.toString().c_str() +
              " (FitShow " + (gWriteChr ? "yes" : "no") + ", FTMS " + (gHasFtms ? "yes" : "no") +
-             (gWpWrite ? ", WalkingPad yes" : "") + ")";
+             (gWpWrite ? ", WalkingPad yes" : "") + (gBrWrite ? String(", ") + kBrandNames[gBrand] + " yes" : "") +
+             ")";
   }
   return "?";
 }
@@ -874,15 +1416,17 @@ bool treadmillLastFtms(ftms::TreadmillData& out, uint32_t& ageMs) {
 // ---------- control (used only by control.cpp, which enforces the safety limits) ----------
 
 bool treadmillConnected() { return gState == State::Connected && gClient && gClient->isConnected(); }
-// A WalkingPad counts as FitShow here: its status and control are translated (see wpControl).
-bool treadmillHasFitshow() { return treadmillConnected() && (gWriteChr || gWpWrite); }
+// A WalkingPad or another own-protocol treadmill counts as FitShow here: its status and control are translated
+// (see wpControl, brControl).
+bool treadmillHasFitshow() { return treadmillConnected() && (gWriteChr || gWpWrite || gBrWrite); }
 bool treadmillIsWalkingPad() { return treadmillConnected() && gWpWrite && !gWriteChr; }
+const char* treadmillBrand() { return treadmillConnected() && gBrWrite ? kBrandNames[gBrand] : ""; }
 bool treadmillHasFtmsControl() { return treadmillConnected() && gFtmsCp; }
 bool treadmillHasFtms() { return treadmillConnected() && gHasFtms; }
 
 bool treadmillFitshowControl(const uint8_t* payload, size_t len) {
   if (!treadmillHasFitshow()) return false;
-  if (!gWriteChr) return wpControl(payload, len);
+  if (!gWriteChr) return gBrWrite ? brControl(payload, len) : wpControl(payload, len);
   return sendFrame(payload, len);
 }
 
@@ -926,6 +1470,7 @@ String treadmillCandidatesJson() {
     for (char ch : c.name) if (ch != '"' && ch != '\\' && (uint8_t)ch >= 0x20) name += ch;
     j += "{\"address\":\"" + String(c.addr.c_str()) + "\",\"name\":\"" + name + "\",\"rssi\":" + String(c.rssi) +
          ",\"fitshow\":" + (c.fitshow ? "true" : "false") + ",\"ftms\":" + (c.ftms ? "true" : "false") + ",\"walkingpad\":" + (c.walkingpad ? "true" : "false") +
+         ",\"brand\":\"" + (c.brand ? c.brand : "") + "\"" +
          ",\"seen_s_ago\":" + String((millis() - c.seenAt) / 1000) + "}";
   }
   return j + "]";
@@ -1021,3 +1566,13 @@ bool treadmillFtmsStatus(String& machine, String& training) {
   training = gFtmsTraining;
   return machine.length() || training.length();
 }
+
+void bleScansPause(bool on) {
+  gScansPaused = on;
+  if (!on) return;
+  NimBLEScan* scan = NimBLEDevice::getScan();
+  if (scan->isScanning()) scan->stop();
+  scan->clearResults();
+}
+
+bool bleScansPaused() { return gScansPaused; }

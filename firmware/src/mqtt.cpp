@@ -11,6 +11,7 @@
 #include "ftms.h"
 #include "log.h"
 #include "relay.h"
+#include "program.h"
 #include "settings.h"
 #include "stats.h"
 #include "hr.h"
@@ -29,6 +30,7 @@ const char* kUpdate = "treadmill_bridge/update";  // state of the firmware updat
 WiFiClient gNet;
 PubSubClient gMqtt(gNet);
 uint32_t gLastAttempt = 0;
+bool gPaused = false;  // mqttPause: no broker connection (frees its socket buffers)
 uint32_t gLastState = 0;
 uint32_t gLastBeat = 0;
 bool gHaOnline = true;
@@ -113,6 +115,7 @@ void sendDiscovery() {
   announce("sensor", "steps", "Steps", sensor("steps", "steps", nullptr, "total_increasing", "mdi:shoe-print"));
   announce("sensor", "treadmill_state", "Treadmill state", sensor("fs_state", nullptr, nullptr, nullptr, "mdi:run"));
   announce("sensor", "control_phase", "Control phase", sensor("phase", nullptr, nullptr, nullptr, "mdi:state-machine"));
+  announce("sensor", "program", "Program", sensor("program", nullptr, nullptr, nullptr, "mdi:format-list-numbered"));
   announce("sensor", "last_event", "Last control event",
            sensor("event", nullptr, nullptr, nullptr, "mdi:message-text") + ",\"ent_cat\":\"diagnostic\"");
   announce("sensor", "rssi", "Wi-Fi signal",
@@ -302,6 +305,7 @@ void publishState() {
     if (t.hasRemaining) { gX.remaining = t.remainingS; gExtras |= X_REMAINING; }
     if (t.hasForcePower) { gX.power = t.powerW; gX.force = t.forceN; gExtras |= X_POWER | X_FORCE; }
   }
+  { int pw = estimatedPowerW(); if (pw >= 0) { gX.power = pw; gExtras |= X_POWER; } }  // estimate (setting)
   String mach, train;
   treadmillFtmsStatus(mach, train);
   if (mach.length()) { gX.machine = mach; gExtras |= X_MACHINE; }
@@ -324,6 +328,7 @@ void publishState() {
   j += ",\"target_speed\":" + String(gWantSpeed, 1);
   j += ",\"target_incline\":" + String(gWantIncline);
   j += ",\"event\":\"" + esc(controlLastEvent()) + "\"";
+  { String pr = programStateText(); j += ",\"program\":\"" + esc(pr.length() ? pr : String("none")) + "\""; }
   j += ",\"rssi\":" + String(WiFi.RSSI());
   j += ",\"ip\":\"" + WiFi.localIP().toString() + "\"";
   j += ",\"uptime\":" + String(millis() / 1000);
@@ -452,7 +457,7 @@ void mqttLoop() {
   bool active = !strcmp(ph, "running") || !strcmp(ph, "starting");
   if (!active && strcmp(ph, "paused") && strcmp(ph, "stopping")) gStartedByHa = false;
 
-  if (WiFi.status() != WL_CONNECTED) return;
+  if (WiFi.status() != WL_CONNECTED || gPaused) return;
   if (!gMqtt.connected()) {
     if (now - gLastAttempt > 10000) {
       gLastAttempt = now;
@@ -484,6 +489,7 @@ void mqttLoop() {
 
 String mqttStateText() {
   if (cfg.mqttHost.length() == 0) return "disabled";
+  if (gPaused) return "paused (upload)";
   String s = gMqtt.connected() ? "connected to " : "NOT connected to ";
   s += cfg.mqttHost + ":" + String(cfg.mqttPort) + " as '" + cfg.mqttUser + "'";
   if (gMqtt.connected()) s += gHaOnline ? ", HA online" : ", HA offline";
@@ -491,3 +497,15 @@ String mqttStateText() {
 }
 
 void mqttRediscover() { gDiscoverySent = false; }
+
+void mqttPause(bool on) {
+  if (on == gPaused) return;
+  gPaused = on;
+  if (on) {
+    if (gMqtt.connected()) gMqtt.disconnect();  // clean close: no "offline" will, HA keeps the last values
+    logf("MQTT: paused");
+  } else {
+    gLastAttempt = millis() - 10000;  // reconnect right away
+    logf("MQTT: resumed");
+  }
+}

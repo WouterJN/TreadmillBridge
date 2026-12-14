@@ -19,7 +19,7 @@ struct TcxLap {
 
 struct TcxPoint {
   uint32_t t = 0;         // seconds since the start
-  uint32_t distM = 0;
+  double distM = 0;       // written with 0.1 m
   uint16_t speed100 = 0;  // km/h * 100
   uint8_t hr = 0;         // 0 = none
 };
