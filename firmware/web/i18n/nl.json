@@ -541,4 +541,5 @@
 "For finding problems: a Debug card on the Bridge tab (raw FitShow command, raw data and Bluetooth services) and every raw message of brand treadmills in the log.":"Voor het zoeken naar problemen: een Debug-kaart op het tabblad Bridge (ruw FitShow-commando, ruwe data en Bluetooth-services) en elk ruw bericht van merkloopbanden in het log.",
 "ProForm / NordicTrack over Wi-Fi":"ProForm / NordicTrack via wifi",
 "Older iFit consoles with Wi-Fi: the console's IP address. Reads it and sets speed and incline; start and stop stay on the console. Empty = the treadmill is found over Bluetooth.":"Oudere iFit-consoles met wifi: het IP-adres van de console. Leest hem uit en zet snelheid en helling; starten en stoppen blijft op de console. Leeg = de loopband wordt via Bluetooth gevonden.",
-"e.g. 192.168.1.50":"bijv. 192.168.1.50"}
+"e.g. 192.168.1.50":"bijv. 192.168.1.50",
+"free":"vrij"}

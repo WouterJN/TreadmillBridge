@@ -16,6 +16,9 @@ update when its version is higher than the installed one.
   bridge (Settings → Treadmill & safety: the console's IP address).
 - **Foot sensors** (Stryd, Zwift RunPod, Polar Stride, …): cadence, and Stryd's measured power instead of the
   estimate (Settings → Sensors). A foot sensor can also be picked as the treadmill, for treadmills without Bluetooth.
+- **PSRAM** is used when the board has it: found by itself at start; large buffers (and on the ESP32-S3 the
+  Bluetooth buffers) move there, leaving more of the chip's own RAM for HTTPS uploads. New firmware file and installer
+  button for ESP32-S3 boards with 8 MB octal PSRAM (N8R8, N16R8, XIAO ESP32S3). The Bridge tab shows the PSRAM found.
 - **Debug** setting (System, off by default): shows the debug tools; the read-only FitShow command moved there.
 - The bridge refuses commands that another website sends through your browser (with your saved login).
 - Safety logic (auto-stop, "your changes hold" detection, Zwift incline) in its own library with unit tests; fuzz

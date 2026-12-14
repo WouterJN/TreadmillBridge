@@ -55,7 +55,7 @@ jobs:
         run: |
           # no build-machine paths inside the binary
           export PLATFORMIO_BUILD_FLAGS="-fmacro-prefix-map=$HOME/.platformio/=/pio/ -fmacro-prefix-map=$GITHUB_WORKSPACE/=/src/ -fdebug-prefix-map=$HOME/=/"
-          pio run -e esp32dev -e esp32s3 -e esp32c3
+          pio run -e esp32dev -e esp32s3 -e esp32s3-octal -e esp32c3
       - name: Package
         run: scripts/package.sh "$RUNNER_TEMP/out"
       - name: Create release

@@ -709,7 +709,7 @@ function render(j){S=j;renderTablet(j);const c=j.control,m=metrics(j);lim=c.limi
  else if(msg.classList.contains('info'))banner(msg,'');
  if(!j._cached)hbWant=running();
  const kv=[['Treadmill',j.treadmill],['FitShow relay',j.relay],['Home Assistant',j.mqtt],['Zwift over Wi-Fi',j.dircon],['IP address',j.ip],['Wi-Fi signal',j.rssi+' dBm'],
-  ['Uptime',fmtT(j.uptime_s)],['Free memory',Math.round(j.heap/1024)+' kB'],['Firmware',j.version+' ('+j.build+')'],['Last control event',c.last_event],
+  ['Uptime',fmtT(j.uptime_s)],['Free memory',Math.round(j.heap/1024)+' kB'+(j.psram?' + PSRAM '+(j.psram.size/1048576).toFixed(1)+' MB ('+Math.round(j.psram.free/1024)+' kB '+T('free')+')':'')],['Firmware',j.version+' ('+j.build+')'],['Last control event',c.last_event],
   ['Limits',lim.max_kmh+' km/h · '+T('incline')+' '+lim.max_incline+' · '+(lim.max_run_s?lim.max_run_s/60+' min':T('no time limit'))+' · '+T('auto-stop')+' '+(lim.auto_stop===false?T('off'):lim.heartbeat_s+' s')]];
  $('sys').innerHTML=kv.map(([k,v])=>'<div>'+k+'</div><div>'+String(v??'–').replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</div>').join('');
  const ST=j.stats;if(ST){const hm=s=>(s/3600|0)+' h '+pad((s%3600)/60|0)+' min';

@@ -541,4 +541,5 @@
 "For finding problems: a Debug card on the Bridge tab (raw FitShow command, raw data and Bluetooth services) and every raw message of brand treadmills in the log.":"Zur Fehlersuche: eine Debug-Karte im Tab Bridge (roher FitShow-Befehl, Rohdaten und Bluetooth-Dienste) und jede Rohnachricht von Marken-Laufbändern im Log.",
 "ProForm / NordicTrack over Wi-Fi":"ProForm / NordicTrack über WLAN",
 "Older iFit consoles with Wi-Fi: the console's IP address. Reads it and sets speed and incline; start and stop stay on the console. Empty = the treadmill is found over Bluetooth.":"Ältere iFit-Konsolen mit WLAN: die IP-Adresse der Konsole. Liest sie aus und stellt Geschwindigkeit und Steigung ein; Start und Stopp bleiben an der Konsole. Leer = das Laufband wird über Bluetooth gefunden.",
-"e.g. 192.168.1.50":"z. B. 192.168.1.50"}
+"e.g. 192.168.1.50":"z. B. 192.168.1.50",
+"free":"frei"}

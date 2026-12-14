@@ -29,6 +29,7 @@ void setup() {
   delay(200);
   logInit();
   logf("TreadmillBridge " FW_VERSION " starting");
+  if (psramFound()) logf("PSRAM: %u kB (blocks over 4 kB go there)", (unsigned)(ESP.getPsramSize() / 1024));
   healthSetup();  // may switch back to the previous firmware after a crash loop
   settingsLoad();  // before everything that uses cfg
   updateSetup();

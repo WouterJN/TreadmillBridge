@@ -2,6 +2,7 @@
 # Builds the release files from firmware/.pio/build/<env> into <out dir>, for every chip that was built:
 #   classic ESP32: treadmill-bridge-full.bin / treadmill-bridge-ota.bin   (names kept for older bridges)
 #   ESP32-S3/C3:   treadmill-bridge-esp32s3-full.bin / -ota.bin, treadmill-bridge-esp32c3-…
+#   ESP32-S3 with octal PSRAM (N8R8, N16R8): treadmill-bridge-esp32s3-octal-…
 #   -full.bin = bootloader + partitions + app (write at 0x0), -ota.bin = app only (updates over Wi-Fi)
 #   SHA256SUMS.txt
 set -euo pipefail
@@ -12,6 +13,7 @@ mkdir -p "$OUT"
 cd "$ROOT/firmware"
 # env chip bootloader-offset file-prefix
 for spec in "esp32dev esp32 0x1000 treadmill-bridge" "esp32s3 esp32s3 0x0 treadmill-bridge-esp32s3" \
+            "esp32s3-octal esp32s3 0x0 treadmill-bridge-esp32s3-octal" \
             "esp32c3 esp32c3 0x0 treadmill-bridge-esp32c3"; do
   read -r ENV CHIP BOOT NAME <<<"$spec"
   B="$ROOT/firmware/.pio/build/$ENV"

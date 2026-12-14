@@ -222,15 +222,19 @@ ESP32 and the ESP32-C3 work too; search for the name in your favourite shop:
 
 | Board | Search for | Memory | Good to know |
 |---|---|---|---|
-| **ESP32-S3 DevKit** (recommended) | "ESP32-S3 DevKitC-1 N16R8" or "ESP32-S3-WROOM-1 N8R2" | 512 kB RAM in the chip, plus 8 MB (R8) or 2 MB (R2) PSRAM and 16 or 8 MB flash on the module | The most memory, the most free space in the firmware (about 16 % of the app slot free, against 10 % on the classic ESP32), Bluetooth 5, usually USB-C. |
+| **ESP32-S3 DevKit** (recommended) | "ESP32-S3 DevKitC-1 N16R8" or "ESP32-S3-WROOM-1 N8R2" | 512 kB RAM in the chip, plus 8 MB (R8) or 2 MB (R2) PSRAM and 16 or 8 MB flash on the module | The most memory, the most free space in the firmware (about 14 % of the app slot free, against 8 % on the classic ESP32), Bluetooth 5, usually USB-C. R8 boards: use the installer's button for 8 MB PSRAM. |
 | **ESP32 DevKit** (classic ESP32) | "ESP32 DevKitC", "ESP32-WROOM-32 development board" | 520 kB RAM in the chip, usually 4 MB flash, no PSRAM | Cheap and everywhere, dual core, good antenna. Fine for everything the bridge does today. |
 | **ESP32-C3 mini board** | "ESP32-C3 SuperMini" | 400 kB RAM in the chip, 4 MB flash | Tiny and very cheap, single core. Its small antenna has less range: keep it within a few metres of the treadmill. |
 
 Why the S3 with PSRAM: the RAM *inside* the chip is about the same on the S3 and the classic ESP32; the extra memory
-is the PSRAM and flash on the module ("N16R8" = 16 MB flash, 8 MB PSRAM). The current firmware runs within the
-chip's own RAM and a 4 MB flash layout on every board, so all features work on all three; the extra memory is
-headroom for what memory limits today, such as HTTPS uploads (e.g. to Strava), which now briefly restart the bridge
-without Bluetooth to free enough RAM.
+is the PSRAM and flash on the module ("N16R8" = 16 MB flash, 8 MB PSRAM). All features work on all three boards,
+within a 4 MB flash layout. When the board has PSRAM, the bridge finds it by itself at start: large buffers, and on
+the S3 also the Bluetooth buffers, move there. That leaves more of the chip's own RAM for HTTPS, which must stay
+there; uploads that would otherwise briefly restart the bridge without Bluetooth (e.g. to Strava) can then more
+often run straight away. The PSRAM type is fixed in the firmware file: S3 modules with 8 MB PSRAM (R8) use
+*octal* PSRAM and have their own install button and file (`treadmill-bridge-esp32s3-octal-…`); the normal S3 file
+is for 2 MB PSRAM (R2) and boards without PSRAM. Both files run on every S3 board, only the PSRAM would stay unused.
+The dashboard (Bridge tab) shows how much PSRAM the bridge found.
 
 Not suitable: **ESP8266** and **ESP32-S2** (no Bluetooth), **ESP32-C6 / H2** (no firmware for them yet) and
 boards with less than 4 MB flash.
@@ -251,7 +255,7 @@ the ESP32 with a USB cable and click *Install*. Right after installing it asks f
 bridge's setup page, so you can skip step 2.
 
 **Or** download the `-full.bin` for your chip from the [latest release](../../releases/latest)
-(`treadmill-bridge-full.bin` for a classic ESP32, `treadmill-bridge-esp32s3-full.bin`, `treadmill-bridge-esp32c3-full.bin`)
+(`treadmill-bridge-full.bin` for a classic ESP32, `treadmill-bridge-esp32s3-full.bin` (or `-esp32s3-octal-` for 8 MB PSRAM), `treadmill-bridge-esp32c3-full.bin`)
 and write it at address `0x0` with `esptool.py write_flash 0x0 <file>`.
 
 **Or build it yourself** with PlatformIO:
@@ -259,7 +263,7 @@ and write it at address `0x0` with `esptool.py write_flash 0x0 <file>`.
 ```bash
 git clone <this repository>
 cd TreadmillBridge/firmware
-pio run -e esp32dev -t upload      # first time over USB (esp32s3 / esp32c3 for those chips)
+pio run -e esp32dev -t upload      # first time over USB (esp32s3, esp32s3-octal or esp32c3 for those chips)
 ```
 
 No configuration file is needed: everything is set in the browser.

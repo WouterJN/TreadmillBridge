@@ -43,6 +43,13 @@
       <p slot="not-allowed" class="warn">This page must be opened over https.</p>
     </esp-web-install-button>
     <p class="dim">Connect the ESP32 with a USB cable first.</p>
+<!--OCTAL-->
+    <p class="dim" style="margin-top:14px">ESP32-S3 with 8 MB PSRAM (N8R8, N16R8, XIAO ESP32S3)? Use this button instead, so the
+      bridge also uses that memory. Not sure? The button above works on every S3 board.</p>
+    <esp-web-install-button manifest="manifest-s3-octal.json">
+      <button slot="activate">Install for ESP32-S3 with 8 MB PSRAM</button>
+    </esp-web-install-button>
+<!--/OCTAL-->
   </div>
 
   <div class="card">

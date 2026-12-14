@@ -149,7 +149,8 @@ static String statusJson() {
   j += ",\"relay\":\"" + jsonEsc(relayStateText()) + "\"";
   j += ",\"mqtt\":\"" + jsonEsc(mqttStateText()) + "\"";
   j += ",\"ip\":\"" + WiFi.localIP().toString() + "\"";
-  j += ",\"heap\":" + String(ESP.getFreeHeap());
+  j += ",\"heap\":" + String(ESP.getFreeHeap());  // internal RAM (what TLS and Bluetooth need)
+  if (psramFound()) j += ",\"psram\":{\"size\":" + String(ESP.getPsramSize()) + ",\"free\":" + String(ESP.getFreePsram()) + "}";
   j += ",\"build\":\"" __DATE__ " " __TIME__ "\"";
   j += ",\"program\":" + programJson();
   j += ",\"dircon\":\"" + jsonEsc(dirconStateText()) + "\"";
@@ -491,6 +492,8 @@ static void startServices() {
   server.on("/api/report", HTTP_GET, []() {
     if (!requireAuth()) return;
     String r = "Treadmill Bridge " FW_VERSION " (" CHIP_NAME "), up " + String(millis() / 60000) + " min\n";
+    r += "Memory: " + String(ESP.getFreeHeap() / 1024) + " kB free" +
+         (psramFound() ? ", PSRAM " + String(ESP.getPsramSize() / 1024) + " kB (" + String(ESP.getFreePsram() / 1024) + " kB free)" : String(", no PSRAM")) + "\n";
     r += String("Settings: treadmill ") + (cfg.treadmillAddr.length() ? "chosen" : "first found") +
          ", app relay " + (cfg.relayEnabled ? "on" : "off") + ", FTMS for apps " + (cfg.ftmsMode ? "translate" : "auto") +
          ", footpod " + (cfg.footpod ? "on" : "off") + ", heart-rate strap " + (cfg.hrEnabled ? "on" : "off") + "\n";
