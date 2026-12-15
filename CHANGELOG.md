@@ -38,6 +38,12 @@ update when its version is higher than the installed one.
 ### Changed
 - Strava: the setup text now says that Strava requires a paid Strava subscription to create your own API
   application (since June 2026); intervals.icu and Runalyze work with a free account.
+- Choosing the treadmill automatically: the bridge now looks for 2.5 s and takes the treadmill it was connected
+  to before, otherwise the one with the strongest signal, instead of the first one it sees. Exercise bikes,
+  rowers and cross trainers that advertise the fitness-machine service are no longer taken for a treadmill.
+- A device that fails to connect, or offers nothing the bridge can use, is skipped for a while so another
+  treadmill nearby gets its turn; retries wait longer after repeated failures (up to 30 s).
+- A device that offers the FitShow service but never answers is let go after 20 s (automatic choice only).
 
 ## [0.18.0] - 2026-12-14
 

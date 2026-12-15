@@ -4,10 +4,13 @@
 #include "fitshow.h"
 #include "ftms.h"
 
-// BLE client side: find the treadmill, connect, and test both protocols:
-// - FitShow (proprietary, FFF0): ask for info and poll status every second
-// - FTMS (standard, 0x1826): read capabilities, subscribe to data + status
-// Belt control is only reachable through control.cpp (test mode with safety limits).
+// Treadmill side (BLE client, or the iFit Wi-Fi console): find the treadmill, connect, and read it.
+// Protocols: FitShow (FFF0/FFE0/AE00, polled every second), FTMS (0x1826, notifications), WalkingPad (FE00) and the
+// own-protocol brands of lib/Brands. Whatever the treadmill speaks, its status ends up as one FitShow status
+// (treadmillLastStatus), which statistics, Home Assistant, the web page and the FTMS translation for apps read.
+// Choice: the address picked in the settings, else automatically the best treadmill seen (the one from before,
+// else the strongest). See the overview at the top of treadmill.cpp.
+// Belt control is only reachable through control.cpp (safety limits, STOP always, heartbeat auto-stop).
 
 void treadmillSetup();
 void treadmillLoop();

@@ -137,8 +137,13 @@ static void sendJson(int code, const String& body) { server.send(code, "applicat
 
 static String jsonErr(const String& e) { return "{\"ok\":false,\"error\":\"" + e + "\"}"; }
 
+// Built every second (live push, page polling). Reserved once up front: growing a String by ~60 appends means as
+// many reallocations, which fragment the small internal heap that Bluetooth and TLS also need.
 static String statusJson() {
-  String j = "{\"version\":\"" FW_VERSION "\",\"chip\":\"" CHIP_NAME "\",\"uptime_s\":" + String(millis() / 1000);
+  String j;
+  j.reserve(3072);
+  j += "{\"version\":\"" FW_VERSION "\",\"chip\":\"" CHIP_NAME "\",\"uptime_s\":";
+  j += String(millis() / 1000);
   j += ",\"rssi\":" + String(WiFi.RSSI());
   j += ",\"connected\":" + String(treadmillConnected() ? "true" : "false");
   j += ",\"fitshow\":" + String(treadmillHasFitshow() ? "true" : "false");

@@ -1,3 +1,28 @@
+// Treadmill side of the bridge: find a treadmill, connect to it, work out which protocol it speaks, and turn
+// whatever it sends into one common status (a FitShow status, gLastStatus) for the rest of the firmware.
+//
+// Flow (all of it driven from treadmillLoop(), which runs in the Arduino loop task):
+//
+//   Scanning ──match seen──> (short choice window) ──best pick──> Connecting ──ok──> Connected
+//      ^                                                               │                  │
+//      └───────────── Backoff (3 s, longer after repeated failures) <──┴── fail / lost ───┘
+//
+// 1. CHOICE (ScanCallbacks::onResult, BLE task): every advertisement is noted for the report (noteNearby) and the
+//    sensors (heart-rate strap, foot sensor). A device that looks like a treadmill becomes a candidate for the
+//    picker in the web settings. If the user picked an address, only that one matches and is taken at once.
+//    Otherwise (automatic) every match is offered to offerPick(); after a short window the loop takes the best:
+//    the treadmill we were connected to before, else the strongest signal. Addresses that failed recently, and
+//    FTMS machines that say they are not a treadmill (bikes, rowers), are left out of the automatic choice.
+// 2. CONNECT (connect(), loop task, blocking): read all GATT services, then try the protocols in this order:
+//    FitShow (FFF0/FFE0/AE00) → WalkingPad (FE00) → FTMS (0x1826, always looked at) → own-protocol brands
+//    (lib/Brands, setupBrand) → a foot sensor picked as the treadmill. Nothing usable = disconnect + Backoff.
+// 3. CONNECTED: notifications arrive in the BLE task and are only copied into gRxQueue (queuePacket); the loop
+//    drains the queue (drainRx) and decodes them. FitShow / FTMS packets also go 1:1 to the relayed app.
+//    WalkingPad and brand treadmills are translated into a FitShow status, and the FitShow control from
+//    control.cpp is translated into their commands (wpControl / brControl), so the safety rules stay in one place.
+//
+// The iFit Wi-Fi console (setting wifi_treadmill) skips all of this: wifiModeLoop() talks to it over a WebSocket.
+
 #include "treadmill.h"
 
 #include <NimBLEDevice.h>
@@ -66,7 +91,55 @@ String gFtmsTraining = "";  // last FTMS training status (2AD3)
 float gRangeMaxSpeed = 0;  // 0 = unknown (read from FTMS 2AD4/2AD5 at connect)
 int gRangeMaxIncline = -1;
 
+// Connection state machine, see the overview at the top of this file.
 enum class State { Scanning, Connecting, Connected, Backoff };
+
+// ---------- treadmill choice (automatic mode: no address picked in the settings) ----------
+// The scan callback offers every treadmill-like advertisement; the loop takes the best after kChooseMs, so a
+// neighbour's treadmill that happens to advertise first does not win over the strong one next to the bridge.
+struct Pick {
+  bool valid = false;
+  NimBLEAddress addr;
+  std::string name;
+  std::vector<uint8_t> payload;  // the full advertisement: copied by the relay so apps recognise the treadmill
+  bool ownAdv = false;           // advertise plain FTMS instead (WalkingPad / brands: their own ADV would fool their app)
+  int rssi = -127;
+  bool now = false;              // picked address or the previous treadmill: no need to wait for others
+  uint32_t firstAt = 0;          // first offer in this round
+};
+Pick gPick;                      // guarded by gCandMx
+const uint32_t kChooseMs = 2500;
+
+// Addresses that failed (could not connect, nothing usable, silent): left out of the automatic choice for a while,
+// so one bad device cannot block the scan for a working treadmill. Not used for a picked address.
+struct Skip { std::string addr; uint32_t until; };
+std::vector<Skip> gSkip;         // guarded by gCandMx
+std::string gLastGood;           // last treadmill that worked (since boot): preferred in the automatic choice; gCandMx
+uint8_t gFails = 0;              // failed attempts in a row: the backoff grows (3, 6, 12, 24, 30 s)
+
+bool isSkipped(const std::string& addr) {  // caller holds gCandMx
+  uint32_t now = millis();
+  for (auto& s : gSkip)
+    if (s.addr == addr && (int32_t)(s.until - now) > 0) return true;
+  return false;
+}
+
+void skipAddr(const std::string& addr, uint32_t ms) {
+  if (addr.empty()) return;
+  std::lock_guard<std::mutex> lk(gCandMx);
+  uint32_t now = millis();
+  gSkip.erase(std::remove_if(gSkip.begin(), gSkip.end(),
+                             [&](const Skip& s) { return s.addr == addr || (int32_t)(s.until - now) <= 0; }),
+              gSkip.end());
+  if (gSkip.size() < 8) gSkip.push_back({addr, now + ms});
+}
+
+void setLastGood(const std::string& addr) {
+  std::lock_guard<std::mutex> lk(gCandMx);
+  gLastGood = addr;
+}
+
+uint32_t backoffMs() { return gFails <= 1 ? 3000 : std::min<uint32_t>(3000u << (gFails - 1), 30000); }
 
 // FitShow variants: {service, write, notify, notify-alt}
 struct UuidSet {
@@ -79,6 +152,12 @@ const UuidSet kUuidSets[] = {
      NimBLEUUID("0000ae02-0000-1000-8000-00805f9b34fb"), NimBLEUUID("0000ae02-0000-1000-8000-00805f9b34fb")},
 };
 const NimBLEUUID kFtms((uint16_t)0x1826);
+// Microchip "transparent UART" service: Domyos, Spirit and Sole all use it (told apart by their name).
+const NimBLEUUID kMchpService("49535343-fe7d-4ae5-8fa9-9fafd205e455");
+const NimBLEUUID kMchpWrite("49535343-8841-43f4-a8d4-ecbe34729bb3");
+const NimBLEUUID kMchpNotify("49535343-1e4d-4bd9-ba61-23c647249616");
+// Nautilus / Schwinn / Bowflex: the same write characteristic in every module version.
+const NimBLEUUID kNautilusWrite("1717b3c0-9803-11e3-90e1-0002a5d5c51b");
 const NimBLEUUID kWalkingPad((uint16_t)walkingpad::kService);
 
 // Where a notification came from.
@@ -198,7 +277,10 @@ uint32_t gBrNextTx = 0;
 uint16_t gBrTarget100 = 100;  // last speed asked for (km/h x100): a start (or resume) runs at it
 int gBrIncline = 0;  // Domyos sends no time: counted here while the belt moves
 
+// Own-protocol brand from the advertised name (BR_NONE if the name tells nothing). Order matters: Bowflex before
+// Nautilus (Bowflex T-series also match the Nautilus names), Spirit first (its names are the most specific).
 Brand brandForName(const std::string& n) {
+  if (n.empty()) return BR_NONE;
   brands::spirit::Model m;
   if (brands::spirit::isName(n.c_str(), m)) return BR_SPIRIT;
   if (brands::bowflex::isName(n.c_str())) return BR_BOWFLEX;
@@ -280,91 +362,151 @@ void noteNearby(const NimBLEAdvertisedDevice* dev) {
   e->seenAt = millis();
 }
 
-class ScanCallbacks : public NimBLEScanCallbacks {
-  std::vector<std::string> seen_;
+// The FTMS service data (flags, machine type) says what kind of machine it is. A bike, rower or cross trainer
+// advertises the same 0x1826 service: it must not be taken as the treadmill. No service data = maybe a treadmill.
+bool ftmsNotTreadmill(const NimBLEAdvertisedDevice* dev, const NimBLEUUID& ftmsUuid) {
+  std::string sd = dev->getServiceData(ftmsUuid);
+  if (sd.size() < 3) return false;
+  uint16_t type = (uint8_t)sd[1] | ((uint8_t)sd[2] << 8);  // bit 0 treadmill, 1 cross trainer, ... 5 indoor bike
+  return type != 0 && !(type & 0x0001);
+}
 
+class ScanCallbacks : public NimBLEScanCallbacks {
+  std::vector<std::string> seen_;  // addresses already logged once ("seen ..." lines)
+
+  // Runs in the BLE task for every advertisement (and scan response): keep it short, no blocking calls.
   void onResult(const NimBLEAdvertisedDevice* dev) override {
     hrNoteAdvert(dev);  // heart-rate straps (also while connected to the treadmill)
     podNoteAdvert(dev);  // foot sensors
     noteNearby(dev);
     if (gWifiMode) return;  // the treadmill is reached over Wi-Fi
     if (gFound || gInsp == INSP_WAITING || gInsp == INSP_LISTENING) return;
+    // Built once: these are compared against every advertisement.
+    static const NimBLEUUID kKs1234((uint16_t)brands::ks1234::kService), kHnk((uint16_t)0xffb0),
+        kMerach(brands::merach::kService), kRsc((uint16_t)0x1814);
     std::string addr = dev->getAddress().toString();
     std::string name = dev->haveName() ? dev->getName() : "";
     bool fitshowSvc = dev->isAdvertisingService(kUuidSets[0].service) ||
                       dev->isAdvertisingService(kUuidSets[1].service);
     bool ftms = dev->isAdvertisingService(kFtms);
+    bool notTreadmill = ftms && ftmsNotTreadmill(dev, kFtms);  // an FTMS bike / rower / cross trainer
     bool wp = walkingpad::isWalkingPadName(name.c_str()) || dev->isAdvertisingService(kWalkingPad);
     Brand br = brandForName(name);
     if (br == BR_NONE) {  // a few are known by the service they advertise
-      if (dev->isAdvertisingService(NimBLEUUID((uint16_t)brands::ks1234::kService))) br = BR_KS1234;
-      else if (dev->isAdvertisingService(NimBLEUUID((uint16_t)0xffb0))) br = BR_HNK;
-      else if (dev->isAdvertisingService(NimBLEUUID(brands::merach::kService))) br = BR_MERACH;
-      else if (!ftms && !fitshowSvc && !wp && dev->isAdvertisingService(NimBLEUUID((uint16_t)0x1814)) &&
+      if (dev->isAdvertisingService(kKs1234)) br = BR_KS1234;
+      else if (dev->isAdvertisingService(kHnk)) br = BR_HNK;
+      else if (dev->isAdvertisingService(kMerach)) br = BR_MERACH;
+      else if (!ftms && !fitshowSvc && !wp && dev->isAdvertisingService(kRsc) &&
                !cfg.podAddr.equalsIgnoreCase(addr.c_str()))
         br = BR_FOOTPOD;  // a foot sensor as the treadmill (one without Bluetooth): only when picked
     }
     const char* brandName = br != BR_NONE ? kBrandNames[br] : brands::unsupportedBrand(name.c_str());
+    bool looksLikeTreadmill = fitshowSvc || (ftms && !notTreadmill) || wp || brandName;
 
-    if (fitshowSvc || ftms || wp || brandName) {
+    // Candidates for the picker in the web settings (max 12; the oldest is replaced after 2 minutes unseen).
+    if (looksLikeTreadmill) {
       std::lock_guard<std::mutex> lk(gCandMx);
-      bool upd = false;
-      for (auto& c : gCandidates)
-        if (c.addr == addr) {
-          c.rssi = dev->getRSSI();
-          c.seenAt = millis();
-          if (!name.empty()) c.name = name;
-          if (brandName) c.brand = brandName;
-          upd = true;
-        }
-      if (!upd && gCandidates.size() < 12)
-        gCandidates.push_back({addr, name, dev->getRSSI(), fitshowSvc, ftms, wp, millis(), brandName});
+      Candidate* c = nullptr;
+      for (auto& e : gCandidates)
+        if (e.addr == addr) c = &e;
+      if (!c && gCandidates.size() < 12) {
+        gCandidates.push_back({addr, name, 0, fitshowSvc, ftms, wp, 0, brandName});
+        c = &gCandidates.back();
+      } else if (!c) {
+        Candidate* old = &gCandidates[0];
+        for (auto& e : gCandidates)
+          if (e.seenAt < old->seenAt) old = &e;
+        if (millis() - old->seenAt > 120000) *old = {addr, name, 0, fitshowSvc, ftms, wp, 0, brandName}, c = old;
+      }
+      if (c) {
+        c->rssi = dev->getRSSI();
+        c->seenAt = millis();
+        if (!name.empty()) c->name = name;
+        if (brandName) c->brand = brandName;
+        c->fitshow |= fitshowSvc;
+        c->ftms |= ftms;
+        c->walkingpad |= wp;
+      }
     }
 
     // Log each named device once, so the treadmill can be identified
     // even if its name does not start with "FS-".
-    if ((!name.empty() || fitshowSvc || ftms || wp || brandName) && seen_.size() < 60) {
+    if ((!name.empty() || looksLikeTreadmill) && seen_.size() < 60) {
       bool known = false;
       for (auto& s : seen_) known |= (s == addr);
       if (!known) {
         seen_.push_back(addr);
-        logf("seen %s '%s' rssi=%d%s%s%s%s%s%s", addr.c_str(), name.c_str(), dev->getRSSI(),
-             fitshowSvc ? " [FFF0/FFE0]" : "", ftms ? " [FTMS]" : "", wp ? " [WalkingPad]" : "",
-             brandName ? " [" : "", brandName ? brandName : "",
+        logf("seen %s '%s' rssi=%d%s%s%s%s%s%s%s", addr.c_str(), name.c_str(), dev->getRSSI(),
+             fitshowSvc ? " [FFF0/FFE0]" : "", ftms ? " [FTMS]" : "", notTreadmill ? " (not a treadmill)" : "",
+             wp ? " [WalkingPad]" : "", brandName ? " [" : "", brandName ? brandName : "",
              brandName ? (br != BR_NONE ? "]" : ", own protocol: not supported yet]") : "");
       }
     }
 
-    bool match;
-    match = cfg.treadmillAddr.length() > 0 ? (addr == std::string(cfg.treadmillAddr.c_str()))
-                                           : (name.rfind(TREADMILL_NAME_PREFIX, 0) == 0 || fitshowSvc || ftms || wp ||
-                                              (br != BR_NONE && br != BR_PAFERS && br != BR_FOOTPOD));  // Pafers: bikes share the name
-    if (match) {
-      // Log the complete advertisement: needed to impersonate the treadmill for the FitShow app (stage 2).
-      std::vector<uint8_t> payload = dev->getPayload();
-      std::string msd = dev->getManufacturerData();
-      logf("ADV %s type=%d connectable=%d name='%s'", addr.c_str(), (int)dev->getAddress().getType(),
-           (int)dev->isConnectable(), name.c_str());
-      logf("ADV payload %s", hex(payload.data(), payload.size()).c_str());
-      logf("ADV manufacturer data %s", msd.empty() ? "(none)" : hex((const uint8_t*)msd.data(), msd.size()).c_str());
-      for (int i = 0; i < dev->getServiceUUIDCount(); i++)
-        logf("ADV service %s", dev->getServiceUUID(i).toString().c_str());
-      if (((wp && !fitshowSvc) || br != BR_NONE) && !ftms) {
-        // Not the pad's own advertisement: the WalkingPad app would take the bridge for the pad. Plain FTMS instead.
-        const uint8_t own[] = {0x02, 0x01, 0x06, 0x03, 0x03, 0x26, 0x18, 0x06, 0x16, 0x26, 0x18, 0x01, 0x01, 0x00};
-        relaySetTreadmillAdvertisement(own, sizeof(own));
-      } else {
-        relaySetTreadmillAdvertisement(payload.data(), payload.size());
-      }
-      gTargetAddr = dev->getAddress();
-      gTargetName = name;
-      gFound = true;
-      NimBLEDevice::getScan()->stop();
-    }
+    // Is it the treadmill? A picked address: only that one. Automatic: anything we can talk to, except
+    // FTMS machines of another kind, Pafers (its bikes share the name) and foot sensors (only when picked).
+    bool picked = cfg.treadmillAddr.length() > 0;
+    bool match = picked ? (addr == std::string(cfg.treadmillAddr.c_str()))
+                        : (name.rfind(TREADMILL_NAME_PREFIX, 0) == 0 || fitshowSvc || (ftms && !notTreadmill) || wp ||
+                           (br != BR_NONE && br != BR_PAFERS && br != BR_FOOTPOD));
+    if (!match) return;
+    std::lock_guard<std::mutex> lk(gCandMx);
+    if (!picked && isSkipped(addr)) return;  // failed a moment ago: give the others a chance
+    bool now = picked || addr == gLastGood;
+    // Keep the best offer: one that needs no waiting, else the strongest signal. The same device updates its own.
+    bool same = gPick.valid && gPick.addr == dev->getAddress();
+    bool better = !gPick.valid || same || (now && !gPick.now) || (now == gPick.now && dev->getRSSI() > gPick.rssi + 3);
+    if (!better) return;
+    if (!gPick.valid) gPick.firstAt = millis();
+    gPick.valid = true;
+    gPick.addr = dev->getAddress();
+    if (!name.empty() || !same) gPick.name = name;
+    gPick.payload = dev->getPayload();
+    // Not the treadmill's own advertisement for WalkingPads and brands: their own app would take the bridge for
+    // the treadmill and talk its protocol to it. Plain FTMS instead.
+    gPick.ownAdv = ((wp && !fitshowSvc) || br != BR_NONE) && !ftms;
+    gPick.rssi = dev->getRSSI();
+    gPick.now = now;
   }
 } gScanCallbacks;
 
-bool gScansPaused = false;
+bool gScansPaused = false;  // bleScansPause(): uploads that need the radio's memory
+
+// Takes the chosen treadmill (automatic mode: after the choice window) and starts connecting. Loop task.
+bool takePick() {
+  Pick p;
+  {
+    std::lock_guard<std::mutex> lk(gCandMx);
+    if (!gPick.valid || (!gPick.now && millis() - gPick.firstAt < kChooseMs)) return false;
+    p = gPick;
+    gPick = Pick();
+    p.now = p.now && !cfg.treadmillAddr.length();  // reused below: true = "the treadmill from before"
+  }
+  NimBLEDevice::getScan()->stop();
+  std::string addr = p.addr.toString();
+  // The complete advertisement is logged: the relay copies it, so apps take the bridge for the treadmill.
+  logf("chosen %s '%s' rssi=%d%s", addr.c_str(), p.name.c_str(), p.rssi,
+       cfg.treadmillAddr.length() ? " (picked in the settings)" : p.now ? " (the treadmill from before)" : "");
+  logf("ADV %s type=%d payload %s", addr.c_str(), (int)p.addr.getType(), hex(p.payload.data(), p.payload.size()).c_str());
+  if (p.ownAdv) {
+    const uint8_t own[] = {0x02, 0x01, 0x06, 0x03, 0x03, 0x26, 0x18, 0x06, 0x16, 0x26, 0x18, 0x01, 0x01, 0x00};
+    relaySetTreadmillAdvertisement(own, sizeof(own));
+  } else {
+    relaySetTreadmillAdvertisement(p.payload.data(), p.payload.size());
+  }
+  gTargetAddr = p.addr;
+  gTargetName = p.name;
+  gFound = true;
+  return true;
+}
+
+// A connection attempt failed or gave nothing usable: wait longer each time, and in automatic mode leave this
+// address out of the choice for a while so another treadmill nearby gets its turn.
+void attemptFailed(uint32_t skipMs) {
+  if (gFails < 10) gFails++;
+  if (!cfg.treadmillAddr.length()) skipAddr(gTargetAddr.toString(), skipMs);
+  setState(State::Backoff);
+}
 
 void startScan() {
   if (gScansPaused) return;
@@ -399,6 +541,31 @@ void onWalkingPad(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { que
 void onBrand(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { queuePacket(SRC_BRAND, d, n); }
 void onBrandMain(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) { queuePacket(SRC_BRAND_MAIN, d, n); }
 
+// " read write notify ..." for the service lists (log, /services, report).
+String chrProps(NimBLERemoteCharacteristic* chr) {
+  String props;
+  if (chr->canRead()) props += " read";
+  if (chr->canWrite()) props += " write";
+  if (chr->canWriteNoResponse()) props += " write-no-resp";
+  if (chr->canNotify()) props += " notify";
+  if (chr->canIndicate()) props += " indicate";
+  return props;
+}
+
+// A read value as "      = 'text' [hex]" (non-printable bytes as dots), at most maxHex bytes in hex.
+String valueLine(const NimBLEAttValue& v, size_t maxHex) {
+  String ascii;
+  for (size_t i = 0; i < v.size(); i++) ascii += (v.data()[i] >= 32 && v.data()[i] < 127) ? (char)v.data()[i] : '.';
+  return "      = '" + ascii + "' [" + hex(v.data(), v.size() < maxHex ? v.size() : maxHex) + "]";
+}
+
+bool isInfoService(NimBLERemoteService* svc) {  // GAP 1800 / Device Information 180A
+  static const NimBLEUUID kGap((uint16_t)0x1800), kDis((uint16_t)0x180a);
+  return svc->getUUID() == kGap || svc->getUUID() == kDis;
+}
+
+// Reads the whole GATT table of the treadmill (one discovery; later lookups use the cache), logs it and keeps it
+// for /services and the report. The 1800 / 180A values are also given to the relay, which shows them to apps.
 void dumpServices() {
   gServices = "";
   logf("GATT services:");
@@ -406,24 +573,16 @@ void dumpServices() {
     String line = "service " + String(svc->getUUID().toString().c_str());
     logf("  %s", line.c_str());
     gServices += line + "\n";
+    bool infoSvc = isInfoService(svc);
     for (auto* chr : svc->getCharacteristics(true)) {
-      String props;
-      if (chr->canRead()) props += " read";
-      if (chr->canWrite()) props += " write";
-      if (chr->canWriteNoResponse()) props += " write-no-resp";
-      if (chr->canNotify()) props += " notify";
-      if (chr->canIndicate()) props += " indicate";
-      line = "  char " + String(chr->getUUID().toString().c_str()) + props;
+      line = "  char " + String(chr->getUUID().toString().c_str()) + chrProps(chr);
       logf("  %s", line.c_str());
       gServices += line + "\n";
       // Read the GAP / Device Information values (name, model, serial, firmware...): the app may use them
       // to identify the treadmill, so the bridge must be able to copy them.
-      bool infoSvc = svc->getUUID() == NimBLEUUID((uint16_t)0x1800) || svc->getUUID() == NimBLEUUID((uint16_t)0x180a);
       if (infoSvc && chr->canRead()) {
         NimBLEAttValue v = chr->readValue();
-        String ascii;
-        for (size_t i = 0; i < v.size(); i++) ascii += (v.data()[i] >= 32 && v.data()[i] < 127) ? (char)v.data()[i] : '.';
-        String val = "      = '" + ascii + "' [" + hex(v.data(), v.size()) + "]";
+        String val = valueLine(v, 64);
         if (chr->getUUID().bitSize() == 16) relaySetValue(reinterpret_cast<const ble_uuid16_t*>(chr->getUUID().getBase())->value, v.data(), v.size());
         logf("%s", val.c_str());
         gServices += val + "\n";
@@ -432,6 +591,7 @@ void dumpServices() {
   }
 }
 
+// Notifications if the characteristic has them, else indications. False if neither (or the write to its CCCD failed).
 bool subscribe(NimBLERemoteCharacteristic* c, NimBLERemoteCharacteristic::notify_callback cb) {
   if (!c) return false;
   if (c->canNotify()) return c->subscribe(true, cb);
@@ -525,10 +685,14 @@ bool setupFtms() {
 }
 
 void brQueue(const uint8_t* d, size_t n, uint16_t gapMs);
+// Queues a whole sequence (connect / start / stop) as lib/Brands returns it: each write with its own gap after it.
+void brQueueAll(const brands::Write* w, size_t k) {
+  brQueueAll(w, k);
+}
 void brReading(const brands::Reading& r);
 bool brWrite(const uint8_t* b, size_t n);
 
-// Own-protocol treadmills. byName: the brand its name gave, if any; otherwise known services are tried.
+// Uses service svcId with write wId and notify nId for brand b, if the treadmill has all three and the subscribe works.
 bool brandTry(Brand b, const NimBLEUUID& svcId, const NimBLEUUID& wId, const NimBLEUUID& nId) {
   NimBLERemoteService* svc = gClient->getService(svcId);
   if (!svc) return false;
@@ -569,6 +733,11 @@ void ksConnect() {
   ksSend("servers getProp 1 9 15 2 10 11 12 13 14");  // live data from now on
 }
 
+// Own-protocol treadmills (lib/Brands), tried only when neither FitShow, WalkingPad nor FTMS was usable (Merach and
+// KICKR RUN: next to FTMS). byName = the brand its advertised name gave; BR_NONE = unknown name, then the services
+// that only one brand uses are tried (HNK FFB0, KingSmith 1234, GFit, PitPat FF00/FFFF/FBA0, Domyos).
+// First all per-connection brand state is reset; on success gBrand / gBrWrite are set and the brand's connect
+// sequence is queued (sent by brLoop with its gaps).
 void setupBrand(Brand byName) {
   gSpxAsm = brands::sperax::Assembler();
   gDomJoin = brands::domyos::Joiner();
@@ -623,7 +792,7 @@ void setupBrand(Brand byName) {
   if (byName == BR_LIFESPAN && brandTry(BR_LIFESPAN, u16[0], u16[2], u16[1])) {
     brands::Write w[6];
     size_t k = brands::lifespan::connectSequence(w, 6);
-    for (size_t i = 0; i < k; i++) brQueue(w[i].data, w[i].len, w[i].gapMs);
+    brQueueAll(w, k);
     gRangeMaxSpeed = 6.4f;  // walking desks
     gRangeMaxIncline = 0;
     return;
@@ -631,14 +800,14 @@ void setupBrand(Brand byName) {
   if (byName == BR_FOCUS && brandTry(BR_FOCUS, u16[0], u16[2], u16[1])) {
     brands::Write w[10];
     size_t k = brands::focus::connectSequence(w, 10);
-    for (size_t i = 0; i < k; i++) brQueue(w[i].data, w[i].len, w[i].gapMs);
+    brQueueAll(w, k);
     return;
   }
   if (byName == BR_PAFERS && brandTry(BR_PAFERS, NimBLEUUID(brands::pafers::kService), NimBLEUUID(brands::pafers::kWrite),
                                       NimBLEUUID(brands::pafers::kNotify))) {
     brands::Write w[12];
     size_t k = brands::pafers::connectSequence(w, 12);
-    for (size_t i = 0; i < k; i++) brQueue(w[i].data, w[i].len, w[i].gapMs);
+    brQueueAll(w, k);
     return;
   }
   if (byName == BR_KICKRUN) {  // next to FTMS: data and incline from/to FTMS, speed on its own characteristic
@@ -674,9 +843,7 @@ void setupBrand(Brand byName) {
     logf("RZ_TreadMil: note: its belt keeps running when Bluetooth drops - keep the safety key at hand");
     return;
   }
-  if (byName == BR_SOLE && brandTry(BR_SOLE, NimBLEUUID("49535343-fe7d-4ae5-8fa9-9fafd205e455"),
-                                    NimBLEUUID("49535343-8841-43f4-a8d4-ecbe34729bb3"),
-                                    NimBLEUUID("49535343-1e4d-4bd9-ba61-23c647249616"))) {
+  if (byName == BR_SOLE && brandTry(BR_SOLE, kMchpService, kMchpWrite, kMchpNotify)) {
     brQueue(brands::sole::kDeviceInfo, sizeof(brands::sole::kDeviceInfo), 500);
     return;
   }
@@ -726,7 +893,7 @@ void setupBrand(Brand byName) {
       subscribe(svc->getCharacteristic(NimBLEUUID(brands::echelon::kNotify2)), onBrand);
       brands::Write w[12];
       size_t k = brands::echelon::connectSequence(gEchS4, w, 12);
-      for (size_t i = 0; i < k; i++) brQueue(w[i].data, w[i].len, w[i].gapMs);
+      brQueueAll(w, k);
       return;
     }
   }
@@ -735,7 +902,7 @@ void setupBrand(Brand byName) {
     if (brandTry(BR_ESLINKER, u16[0], u16[2], u16[1])) {
       brands::Write w[16];
       size_t k = brands::eslinker::connectSequence(gEsang, w, 16);
-      for (size_t i = 0; i < k; i++) brQueue(w[i].data, w[i].len, w[i].gapMs);
+      brQueueAll(w, k);
       if (!gEsang) logf("Eslinker: this model is read only (speed and incline from its status): use its remote");
       return;
     }
@@ -750,11 +917,10 @@ void setupBrand(Brand byName) {
   }
   if (byName == BR_SPIRIT) {
     brands::spirit::isName(gTargetName.c_str(), gSpiritModel);
-    if (brandTry(BR_SPIRIT, NimBLEUUID("49535343-fe7d-4ae5-8fa9-9fafd205e455"),
-                 NimBLEUUID("49535343-8841-43f4-a8d4-ecbe34729bb3"), NimBLEUUID("49535343-1e4d-4bd9-ba61-23c647249616"))) {
+    if (brandTry(BR_SPIRIT, kMchpService, kMchpWrite, kMchpNotify)) {
       brands::Write w[24];
       size_t k = brands::spirit::connectSequence(gSpiritModel, w, 24);
-      for (size_t i = 0; i < k; i++) brQueue(w[i].data, w[i].len, w[i].gapMs);
+      brQueueAll(w, k);
       return;
     }
   }
@@ -764,7 +930,7 @@ void setupBrand(Brand byName) {
     for (int k = 0; k < 5; k++) {
       NimBLERemoteService* svc = gClient->getService(NimBLEUUID(brands::bowflex::kServices[k]));
       if (!svc) continue;
-      NimBLERemoteCharacteristic* w = svc->getCharacteristic(NimBLEUUID("1717b3c0-9803-11e3-90e1-0002a5d5c51b"));
+      NimBLERemoteCharacteristic* w = svc->getCharacteristic(kNautilusWrite);
       int subs = subscribe(svc->getCharacteristic(NimBLEUUID(brands::bowflex::kStatusChr)), onBrandMain) ? 1 : 0;
       for (const char* nid : notes) subs += subscribe(svc->getCharacteristic(NimBLEUUID(nid)), onBrand) ? 1 : 0;
       if (!w || !subs) continue;
@@ -775,7 +941,7 @@ void setupBrand(Brand byName) {
       gBrWithResponse = true;
       brands::Write iw[5];
       size_t m = brands::bowflex::initSequence(iw, 5);
-      for (size_t i = 0; i < m; i++) brQueue(iw[i].data, iw[i].len, iw[i].gapMs);
+      brQueueAll(iw, m);
       const char* kinds[] = {"T216", "T128", "T6", "BTX116", "T8J"};
       logf("Bowflex (%s layout): start and stop from the bridge; speed and incline on the console", kinds[gBfKind]);
       return;
@@ -794,7 +960,7 @@ void setupBrand(Brand byName) {
     for (const char* sid : svcs) {
       NimBLERemoteService* svc = gClient->getService(NimBLEUUID(sid));
       if (!svc) continue;
-      NimBLERemoteCharacteristic* w = svc->getCharacteristic(NimBLEUUID("1717b3c0-9803-11e3-90e1-0002a5d5c51b"));
+      NimBLERemoteCharacteristic* w = svc->getCharacteristic(kNautilusWrite);
       int subs = 0;
       for (const char* nid : notes) subs += subscribe(svc->getCharacteristic(NimBLEUUID(nid)), onBrand) ? 1 : 0;
       if (!w || !subs) continue;
@@ -816,17 +982,17 @@ void setupBrand(Brand byName) {
     if (byName == BR_PITPAT && brandTry(BR_PITPAT, u16[0], u16[1], u16[2])) return;
   }
   if (byName == BR_DOMYOS || byName == BR_NONE) {
-    if (brandTry(BR_DOMYOS, NimBLEUUID("49535343-fe7d-4ae5-8fa9-9fafd205e455"),
-                 NimBLEUUID("49535343-8841-43f4-a8d4-ecbe34729bb3"), NimBLEUUID("49535343-1e4d-4bd9-ba61-23c647249616")))
+    if (brandTry(BR_DOMYOS, kMchpService, kMchpWrite, kMchpNotify))
       return;
   }
 }
 
+// Connects to gTargetAddr (blocking, up to 10 s) and finds the protocol; ends in Connected or Backoff.
 void connect() {
   logf("connecting to '%s' %s ...", gTargetName.c_str(), gTargetAddr.toString().c_str());
   if (!gClient->connect(gTargetAddr)) {
     logf("connect failed");
-    setState(State::Backoff);
+    attemptFailed(15000);  // busy with a phone, out of range: try others first, then again
     return;
   }
   dumpServices();
@@ -886,7 +1052,7 @@ void connect() {
     if (other) logf("%s treadmill: its own protocol is not supported yet. A treadmill report (Bridge tab) helps to add it.", other);
     logf("neither FitShow nor FTMS usable - see /services");
     gClient->disconnect();
-    setState(State::Backoff);
+    attemptFailed(300000);  // it will not change by itself: 5 minutes
     return;
   }
   logf("protocols: FitShow %s, FTMS %s%s%s%s", gWriteChr ? "yes" : "no", gHasFtms ? "yes" : "no",
@@ -903,6 +1069,8 @@ void connect() {
   gFramesRx = 0;
   gWarnedSilent = false;
   gConnectedAt = millis();
+  gFails = 0;
+  setLastGood(gTargetAddr.toString());
   setState(State::Connected);
   relayTreadmillReady(true);
 }
@@ -1106,14 +1274,25 @@ bool wpControl(const uint8_t* p, size_t len) {
 
 // ---------- own-protocol treadmills (PitPat, Sperax, Domyos) ----------
 
+// Brands whose status has no workout time and distance: the bridge counts them itself from the belt speed.
+bool brandCounts(Brand b) {
+  switch (b) {
+    case BR_NAUTILUS: case BR_ECHELON: case BR_ESLINKER: case BR_TRUE: case BR_FOCUS: case BR_PAFERS:
+    case BR_OCTANE: case BR_FOOTPOD: case BR_BOWFLEX: case BR_IFIT:
+      return true;
+    default:
+      return false;
+  }
+}
+
+// One reading from a brand treadmill (lib/Brands) -> the common FitShow status (gLastStatus) that statistics,
+// Home Assistant, control.cpp and the FTMS translation for apps all read. Also fills in what the brand does not
+// send (time, distance) and learns the speed range for the limits.
 void brReading(const brands::Reading& r) {
   uint32_t now = millis();
   brands::Reading x = r;
   // Counted values start again with each run (after the last run's values stayed visible while stopped).
-  bool counted = gBrand == BR_NAUTILUS || gBrand == BR_ECHELON || gBrand == BR_ESLINKER || gBrand == BR_TRUE ||
-                 gBrand == BR_FOCUS || gBrand == BR_PAFERS || gBrand == BR_OCTANE ||
-                 gBrand == BR_FOOTPOD || gBrand == BR_BOWFLEX ||
-                 gBrand == BR_IFIT;  // no time/distance sent
+  bool counted = brandCounts(gBrand);
   if (counted && x.state == 3 && gBrLast.state != 3) gBrMs = 0, gBrDistM = 0;
   if (gBrand == BR_SPIRIT && x.state == 3 && gBrLast.state != 3 && x.seconds < 5) gBrDistM = 0;
   if (gBrand == BR_SPIRIT || counted) {  // no distance in their status: from the speed
@@ -1332,6 +1511,10 @@ void krIncline(int incline) {  // over its FTMS control point
 }
 
 // FitShow control payloads (from control.cpp, and apps through the FTMS translation) for an own-protocol treadmill.
+// 53 01 start (or resume) at the remembered speed, 53 02 <km/h x10> <incline> speed + incline (only remembered
+// while the belt stands), 53 03 stop, 53 06 / 53 0A pause (= stop: none of these brands has a real pause).
+// A stop clears the queue first and is queued twice, so a lost write cannot leave the belt running.
+// Returns false when the brand cannot do it (the caller tells the user).
 bool brControl(const uint8_t* p, size_t len) {
   if (!gBrWrite || len < 2 || p[0] != CMD_CONTROL) return false;
   uint8_t b[32];
@@ -1361,7 +1544,7 @@ bool brControl(const uint8_t* p, size_t len) {
         case BR_DOMYOS: {
           brands::Write w[20];
           size_t k = brands::domyos::startSequence(gBrTarget100, gBrIncline, w, 20);
-          for (size_t i = 0; i < k; i++) brQueue(w[i].data, w[i].len, w[i].gapMs);
+          brQueueAll(w, k);
           break;
         }
         case BR_SPIRIT: {
@@ -1371,13 +1554,13 @@ bool brControl(const uint8_t* p, size_t len) {
             logf("Spirit: this model has no start command: start it on the console");
             return false;
           }
-          for (size_t i = 0; i < k; i++) brQueue(w[i].data, w[i].len, w[i].gapMs);
+          brQueueAll(w, k);
           break;
         }
         case BR_ECHELON: {
           brands::Write w[6];
           size_t k = brands::echelon::start(gEchS4, w, 6);
-          for (size_t i = 0; i < k; i++) brQueue(w[i].data, w[i].len, w[i].gapMs);
+          brQueueAll(w, k);
           gBrQueue.back().gapMs = 1500;  // the belt starts at its own speed; then the wanted one
           n = brands::echelon::speed(gBrTarget100, b);
           brQueue(b, n, 300);
@@ -1429,7 +1612,7 @@ bool brControl(const uint8_t* p, size_t len) {
         case BR_SOLE: {
           brands::Write w[4];
           size_t k = brands::sole::startSequence(w, 4);
-          for (size_t i = 0; i < k; i++) brQueue(w[i].data, w[i].len, w[i].gapMs);
+          brQueueAll(w, k);
           gSpStep = 2;  // then stepped to the wanted speed once it runs
           break;
         }
@@ -1579,7 +1762,7 @@ bool brControl(const uint8_t* p, size_t len) {
               logf("Spirit: this model has no stop command: stop it on the console");
               return false;
             }
-            for (size_t j = 0; j < k; j++) brQueue(w[j].data, w[j].len, w[j].gapMs);
+            brQueueAll(w, k);
             break;
           }
           case BR_ECHELON:
@@ -1605,7 +1788,9 @@ bool brControl(const uint8_t* p, size_t len) {
   }
 }
 
-// Commands first (one write per gap), otherwise status requests / keep-alives every second.
+// Called every loop while connected to a brand treadmill. Commands first (one write per gap), then the brands that
+// step to a target (Sole, Spirit: one button press per fresh status; KingSmith: speed again if it did not take),
+// otherwise status requests / keep-alives about every second (LifeSpan: one question every 400 ms).
 void brLoop(uint32_t now) {
   if (!gBrQueue.empty()) {
     if ((int32_t)(now - gBrNextTx) < 0) return;
@@ -1659,7 +1844,7 @@ void brLoop(uint32_t now) {
       if (!dir || (gSpIncStep != 2 && dir != gSpIncStep)) gSpIncStep = 0;
       else k = brands::spirit::inclineStep(gSpiritModel, dir > 0, w, 2), gSpIncStep = k ? dir : 0;
     }
-    for (size_t i = 0; i < k; i++) brQueue(w[i].data, w[i].len, w[i].gapMs);
+    brQueueAll(w, k);
     if (k) return;
   }
   if (gBrand == BR_LIFESPAN && now - gBrLastTx >= 400) {  // one question at a time; the speed every other one
@@ -1761,6 +1946,7 @@ void brLoop(uint32_t now) {
   }
 }
 
+// Everything the BLE task queued since the last loop, decoded in the loop task (no locks needed for the state).
 void drainRx() {
   Packet p;
   while (xQueueReceive(gRxQueue, &p, 0) == pdTRUE) {
@@ -1827,21 +2013,10 @@ void inspectStart() {
   int subscribed = 0;
   for (auto* svc : gInspClient->getServices(true)) {
     gInspText += "service " + String(svc->getUUID().toString().c_str()) + "\n";
-    bool infoSvc = svc->getUUID() == NimBLEUUID((uint16_t)0x1800) || svc->getUUID() == NimBLEUUID((uint16_t)0x180a);
+    bool infoSvc = isInfoService(svc);
     for (auto* chr : svc->getCharacteristics(true)) {
-      String props;
-      if (chr->canRead()) props += " read";
-      if (chr->canWrite()) props += " write";
-      if (chr->canWriteNoResponse()) props += " write-no-resp";
-      if (chr->canNotify()) props += " notify";
-      if (chr->canIndicate()) props += " indicate";
-      gInspText += "  char " + String(chr->getUUID().toString().c_str()) + props + "\n";
-      if (infoSvc && chr->canRead()) {
-        NimBLEAttValue v = chr->readValue();
-        String ascii;
-        for (size_t i = 0; i < v.size(); i++) ascii += (v.data()[i] >= 32 && v.data()[i] < 127) ? (char)v.data()[i] : '.';
-        gInspText += "      = '" + ascii + "' [" + hex(v.data(), v.size() < 24 ? v.size() : 24) + "]\n";
-      }
+      gInspText += "  char " + String(chr->getUUID().toString().c_str()) + chrProps(chr) + "\n";
+      if (infoSvc && chr->canRead()) gInspText += valueLine(chr->readValue(), 24) + "\n";
       // Listen (never write): many treadmills send their status without being asked.
       if (!infoSvc && (chr->canNotify() || chr->canIndicate()) && subscribed < 8) {
         std::string id = chr->getUUID().toString();
@@ -1986,9 +2161,11 @@ void treadmillLoop() {
     gWriteChr = nullptr;
     gFtmsCp = nullptr;
     gHasFtms = false;
+    gTechnogym = false;
     gWpWrite = nullptr;
     gWpQueue.clear();
     gBrWrite = nullptr;
+    gGfitKeep = nullptr;  // pointers into the old connection's GATT tables: never use them again
     gBrand = BR_NONE;
     gBrQueue.clear();
     relayTreadmillReady(false);
@@ -1997,7 +2174,7 @@ void treadmillLoop() {
 
   switch (gState) {
     case State::Scanning:
-      if (gFound) {
+      if (gFound || takePick()) {
         setState(State::Connecting);
         connect();
       } else {
@@ -2009,7 +2186,7 @@ void treadmillLoop() {
       break;  // connect() is blocking and sets the next state
 
     case State::Backoff:
-      if (now - gStateSince > 3000) {
+      if (now - gStateSince > backoffMs()) {
         gFound = false;
         setState(State::Scanning);
       }
@@ -2030,6 +2207,15 @@ void treadmillLoop() {
           gWarnedSilent = true;
           logf("FitShow: no valid frames received yet - check 'raw' lines and /services");
         }
+      }
+      // Automatic choice only: many small Bluetooth modules (not treadmills) offer FFF0 too. A FitShow treadmill
+      // always answers the status poll; one that stays silent for 20 s (and has nothing else) is let go.
+      if (!cfg.treadmillAddr.length() && gWriteChr && !gHasFtms && !gWpWrite && gBrand == BR_NONE &&
+          gFramesRx == 0 && now - gConnectedAt > 20000) {
+        logf("FitShow: no answer in 20 s - probably not a treadmill; trying others (pick it in the settings to keep it)");
+        setLastGood("");
+        gClient->disconnect();
+        attemptFailed(300000);
       }
       if (gHasFtms && !gWarnedFtmsSilent && gFtmsRx == 0 && now - gConnectedAt > 10000) {
         gWarnedFtmsSilent = true;

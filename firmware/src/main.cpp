@@ -1,7 +1,19 @@
-// TreadmillBridge – stage 1 test firmware.
-// Connects to the FitShow treadmill over BLE, reads info + status and logs
-// everything (USB serial and http://treadmill-bridge.local/log).
-// Can be updated over Wi-Fi. Belt control only via the guarded test-control mode (control.cpp).
+// TreadmillBridge: an ESP32 between a treadmill and its users.
+//
+// Module map (each .h has the details):
+//   treadmill.cpp  BLE client: finds / connects to the treadmill, decodes FitShow, FTMS, WalkingPad, brands
+//   relay.cpp      BLE server: looks like the treadmill to apps (FitShow app 1:1, FTMS apps passthrough/translated)
+//   control.cpp    the ONLY way the bridge moves the belt (web, Home Assistant, programs): limits, STOP always,
+//                  heartbeat auto-stop
+//   network.cpp    Wi-Fi, web pages + JSON API, OTA;  live.cpp  WebSocket push to the page
+//   mqtt.cpp       Home Assistant (MQTT discovery);  dircon.cpp  FTMS over Wi-Fi for Zwift & co.
+//   stats.cpp      totals, history, workout tracks;  program.cpp  workout programs
+//   strava.cpp     uploads / notifications after a workout;  update.cpp  firmware updates from GitHub
+//   hr.cpp, pod.cpp  heart-rate strap and foot sensor (extra BLE clients);  wifitm.cpp  iFit Wi-Fi console
+//   settings.cpp   runtime settings in NVS;  health.cpp  crash-loop rollback;  log.cpp  log ring buffer
+//
+// Everything runs from loop(): the BLE callbacks only queue data, the loop decodes it. No module blocks for long,
+// except a treadmill connect (up to 10 s); updates and Strava uploads restart into a mode without Bluetooth.
 
 #include <Arduino.h>
 
