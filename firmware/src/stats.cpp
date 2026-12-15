@@ -162,6 +162,8 @@ uint32_t delta(uint32_t cur, uint32_t prev, uint32_t maxStep) {
   return d <= maxStep ? d : 0;
 }
 
+// Ends the current workout: under 30 s and 50 m it does not count as a workout; otherwise it goes into the
+// history, its track is saved for export, and the uploads / notification are started (strava.cpp).
 void finishWorkout(const char* why) {
   if (!gActive) return;
   gActive = false;
@@ -224,6 +226,9 @@ void statsSetup() {
        gTot.kcal, (unsigned)(gTot.timeS / 3600), (unsigned)(gTot.timeS % 3600 / 60));
 }
 
+// Once a second: follows the treadmill's own counters (FTMS first, FitShow status as fallback) and adds their
+// increases to the workout and the totals. Start = time and speed above 0; end = counters reset, 60 s still,
+// connection lost, or a pause that became too long. Implausible jumps are ignored (delta()).
 void statsLoop() {
   static uint32_t lastSample = 0;
   uint32_t now = millis();

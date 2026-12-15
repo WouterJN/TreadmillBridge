@@ -27,6 +27,7 @@ bool gMsgTooBig = false;
 uint8_t gCtl[126];        // control frame payload
 String gLastError = "";
 
+// Closes the socket and schedules a new attempt in 5 s.
 void closeConn(const char* why) {
   if (gSt == St::Open || gSt == St::Handshake) logf("Wi-Fi treadmill: connection closed (%s)", why);
   gLastError = why;
@@ -35,6 +36,8 @@ void closeConn(const char* why) {
   gNextTry = millis() + 5000;
 }
 
+// One WebSocket frame to the console: FIN + opcode, length (7 or 16 bits) and a random mask, as RFC 6455 requires
+// for a client. Our messages are small: at most 256 bytes with the header.
 bool sendFrame(uint8_t op, const uint8_t* d, size_t n) {
   if (gSt != St::Open || n > 65535) return false;
   uint8_t h[8];
@@ -58,6 +61,7 @@ bool sendFrame(uint8_t op, const uint8_t* d, size_t n) {
   return gC.write(buf, hl + n) == hl + n;
 }
 
+// TCP connect (max 3 s) and the HTTP upgrade request to ws://host[:port]/control; the reply is checked in the loop.
 void startConnect() {
   gHeadLen = 0;
   gHeadNeed = 2;
@@ -90,6 +94,7 @@ void startConnect() {
   gStepAt = millis();
 }
 
+// A whole frame is in: answer ping / close, or hand a complete (last fragment) text message to the callback.
 void onFrameDone() {
   uint8_t op = gCtlOp;
   if (op) {  // control frame (payload in gCtl)
@@ -110,6 +115,8 @@ void onFrameDone() {
   gMsgTooBig = false;
 }
 
+// Parses incoming frames byte by byte as they arrive (never waits for more): first the 2..14 header bytes
+// (gHead), then the payload, into gCtl for control frames or gMsg for data. At most 4096 bytes per loop.
 void readFrames() {
   int budget = 4096;  // per loop
   while (gC.available() && budget-- > 0) {

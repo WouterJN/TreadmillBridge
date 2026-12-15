@@ -1,3 +1,23 @@
+// Belt control: the only code that moves the belt on behalf of the bridge (web page, Home Assistant, programs).
+// Every command passes the same limits; STOP is always allowed.
+//
+// Phases (gPhase):
+//
+//   Idle ──controlStart──> Starting ──belt RUNNING──> Running ──controlStop──> Stopping ──belt still──> Idle
+//                             ^                          │                        │ (pause)
+//                             └──── controlResume ── Paused <─────────────────────┘
+//
+// - Starting: the start sequence of the protocol in use (stepStart): FitShow user data + 53 01, or FTMS
+//   request control + start. The target speed is sent once the treadmill reports RUNNING (its countdown
+//   ignores speed commands).
+// - Running / Starting: every loop safety::stopReason() checks the heartbeat (auto-stop), the maximum run time,
+//   overspeed and a start that never came; any of them = STOP.
+// - Stopping: the stop (or pause) is repeated every 2 s until the belt reports still (max 4 tries). A pause
+//   that the treadmill does not accept becomes a real stop.
+// - Paused: kept by the bridge also for treadmills without a pause of their own (they stop and reset their
+//   counters; the resume sends the full start again and the statistics add up). After PAUSE_MAX_MIN = stop.
+// Belt state comes from the treadmill's own report (beltReport), never from what the bridge sent.
+
 #include "control.h"
 #include "safety.h"
 
@@ -14,23 +34,25 @@
 
 namespace {
 
+// Protocol the bridge uses for its own workout. FitShow also covers WalkingPad, brand treadmills and the iFit
+// Wi-Fi console: treadmill.cpp translates the FitShow commands for them.
 enum class Proto { None, FitShow, Ftms };
 enum class Phase { Idle, Starting, Running, Stopping, Paused };
 
 Proto gProto = Proto::None;
 Phase gPhase = Phase::Idle;
-uint32_t gPhaseSince = 0;
-uint32_t gRunSince = 0;
-uint32_t gArmedUntil = 0;
-uint32_t gLastHeartbeat = 0;
+uint32_t gPhaseSince = 0;    // millis() when the phase began
+uint32_t gRunSince = 0;      // start of the workout (for the maximum run time; kept over a pause)
+uint32_t gArmedUntil = 0;    // optional arming (setting require_arm): 0 = not armed
+uint32_t gLastHeartbeat = 0; // last sign that someone watches (page, Home Assistant): the auto-stop counts from here
 int gStep = 0;           // sub-step within Starting
 uint32_t gStepAt = 0;
-float gTargetSpeed = 1.0f;
+float gTargetSpeed = 1.0f;   // what the bridge wants (already clamped to the limits)
 int gTargetIncline = 0;
 bool gTargetSent = false;
-int gStopTries = 0;
+int gStopTries = 0;          // stop / pause commands sent in this Stopping phase
 uint32_t gLastStopTx = 0;
-bool gStopPause = false;
+bool gStopPause = false;     // the Stopping phase is a pause, not a stop
 bool gResuming = false;      // Starting after a real (state 10) pause: no user data, the treadmill keeps its counters
 bool gResumed = false;       // Starting after any pause (keeps the run time)
 uint32_t gPausedSince = 0;
@@ -61,6 +83,7 @@ void event(const String& e) {
   logf("CONTROL: %s", e.c_str());
 }
 
+// Arming is optional (setting require_arm) and only needed to START.
 bool armed() { return gArmedUntil && (int32_t)(gArmedUntil - millis()) > 0; }
 
 // Effective limits: the settings, but never above what the treadmill itself reports.
@@ -127,6 +150,7 @@ void enterPaused(const String& why) {
 
 // ---- protocol commands ----
 
+// FitShow control payload (without the 02 .. checksum 03 frame, which treadmill.cpp adds).
 bool fsSend(std::initializer_list<uint8_t> bytes) {
   uint8_t b[fitshow::kMaxPayload];
   size_t n = 0;
@@ -134,6 +158,7 @@ bool fsSend(std::initializer_list<uint8_t> bytes) {
   return treadmillFitshowControl(b, n);
 }
 
+// FTMS control point write (op code + parameters).
 bool ftmsSend(std::initializer_list<uint8_t> bytes) {
   uint8_t b[20];
   size_t n = 0;
@@ -141,6 +166,7 @@ bool ftmsSend(std::initializer_list<uint8_t> bytes) {
   return treadmillFtmsControl(b, n);
 }
 
+// Sends gTargetSpeed / gTargetIncline with the protocol in use.
 void sendTarget() {
   if (gProto == Proto::FitShow) {
     // 53 02 <km/h x10> <incline>
@@ -154,6 +180,7 @@ void sendTarget() {
   gTargetSent = true;
 }
 
+// One stop (or pause, gStopPause) command. Works also when the bridge did not start the belt (gProto None).
 void sendStop() {
   Proto p = gProto;
   if (p == Proto::None) p = treadmillHasFitshow() ? Proto::FitShow : Proto::Ftms;
@@ -246,6 +273,8 @@ void controlDisarm() {
 
 void controlHeartbeat() { gLastHeartbeat = millis(); }
 
+// START: refused unless idle, connected, no FitShow app relayed (it runs its own workout) and armed if required.
+// Empty proto = FitShow if the treadmill has it (also translated brands), else FTMS.
 bool controlStart(const String& proto, float speedKmh, String& error) {
   if (cfg.requireArm && !armed()) { error = "not armed"; return false; }
   if (!treadmillConnected()) { error = "treadmill not connected"; return false; }
@@ -298,6 +327,7 @@ bool controlResume(String& error) {
   return true;
 }
 
+// New target speed / incline (clamped). fromProgram: set by a running program, which does not count as a heartbeat.
 bool controlSetTarget(float speedKmh, int incline, String& error, bool fromProgram) {
   // Arming is only needed to START; a running belt can always be adjusted.
   if (gPhase == Phase::Idle && relayAppConnected()) {
@@ -332,6 +362,7 @@ bool controlSetTarget(float speedKmh, int incline, String& error, bool fromProgr
   return true;
 }
 
+// STOP / PAUSE: always accepted, whoever started the belt (bridge, console, app) and whatever the phase.
 void controlStop(bool pause, const char* reason) {
   if (pause && gPhase == Phase::Paused) return;  // already paused: nothing to send
   // Only the bridge's own workout (or nothing) is remembered as paused; FTMS cannot report a pause.
@@ -350,6 +381,7 @@ void controlStop(bool pause, const char* reason) {
   event(String(pause ? "PAUSE" : "STOP") + " (" + reason + ")");
 }
 
+// Runs every loop: follows the belt, repeats stops, runs the safety checks. See the phases at the top.
 void controlLoop() {
   uint32_t now = millis();
   if (gPhase == Phase::Idle) {

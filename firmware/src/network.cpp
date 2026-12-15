@@ -107,6 +107,7 @@ static bool sameSite(bool reply = true) {
   return false;
 }
 
+// Every protected handler starts with this: same-site check, admin password set, login (unless switched off).
 static bool requireAuth() {
   if (!sameSite()) return false;
   if (cfg.adminPass.length() == 0) {
@@ -457,6 +458,8 @@ static void handleNotFound() {
   server.send(404, "text/plain", "not found");
 }
 
+// Once Wi-Fi (or the hotspot) is up: OTA, mDNS, all web routes and the live push. The route list below is the
+// whole web API; every handler checks the login itself (requireAuth), except STOP / pause / disarm and the first-start setup.
 static void startServices() {
   ArduinoOTA.setHostname(kHostname);
   ArduinoOTA.onStart([]() { logf("OTA update starting"); });

@@ -160,12 +160,7 @@ const NimBLEUUID kMchpNotify("49535343-1e4d-4bd9-ba61-23c647249616");
 const NimBLEUUID kNautilusWrite("1717b3c0-9803-11e3-90e1-0002a5d5c51b");
 const NimBLEUUID kWalkingPad((uint16_t)walkingpad::kService);
 
-// Where a notification came from.
-enum Source : uint8_t {
-  SRC_FITSHOW, SRC_FTMS_DATA, SRC_FTMS_MACHINE, SRC_FTMS_TRAINING, SRC_FTMS_CONTROL, SRC_WALKINGPAD, SRC_BRAND,
-  SRC_BRAND_MAIN  // a brand's main status characteristic (Bowflex)
-};
-
+// One notification, copied out of the BLE task (gRxQueue). src: TreadmillSource (treadmill.h).
 struct Packet {
   uint8_t src;
   uint8_t len;

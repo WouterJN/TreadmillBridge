@@ -15,6 +15,7 @@ namespace {
 const NimBLEUUID kHrService((uint16_t)0x180d);
 const NimBLEUUID kHrMeasurement((uint16_t)0x2a37);
 
+// Straps seen while scanning (any device advertising 0x180D), for the picker. Written by the BLE task: gMx.
 struct Cand {
   std::string addr, name;
   uint8_t addrType;
@@ -24,14 +25,15 @@ struct Cand {
 std::vector<Cand> gCands;
 std::mutex gMx;
 
-NimBLEClient* gClient = nullptr;
-volatile uint8_t gBpm = 0;
-volatile uint32_t gBpmAt = 0;
+NimBLEClient* gClient = nullptr;  // a second BLE client next to the treadmill's (3 connections in all)
+volatile uint8_t gBpm = 0;        // last heart rate, written in the BLE task
+volatile uint32_t gBpmAt = 0;     // when (0 = never); older than 5 s counts as no heart rate
 volatile bool gConnecting = false;
-bool gSubscribed = false;
+bool gSubscribed = false;         // discovery + subscribe done for this connection
 String gName;
-uint32_t gNextTry = 0, gNextScan = 0;
+uint32_t gNextTry = 0, gNextScan = 0;  // next connect attempt / next short scan when the strap was not seen
 
+// Heart Rate Measurement 2A37 (BLE task): flags, then the heart rate as 8 or 16 bits.
 void onMeasurement(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) {
   if (n < 2) return;
   uint16_t bpm = (d[0] & 0x01) && n >= 3 ? (uint16_t)(d[1] | (d[2] << 8)) : d[1];  // flags bit 0: 16-bit value
@@ -85,6 +87,8 @@ void hrScanNow() {
   if (!scan->isScanning()) scan->start(10000, false, true);
 }
 
+// Every loop: keeps the chosen strap connected. Connects asynchronously (the loop keeps running) only when the
+// strap was seen in the last 30 s; otherwise a short scan every 30 s. Never while scans are paused (uploads).
 void hrLoop() {
   if (!cfg.hrEnabled || cfg.hrAddr.length() == 0) {
     if (gClient && gClient->isConnected()) gClient->disconnect();

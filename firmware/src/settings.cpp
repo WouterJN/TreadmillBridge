@@ -48,6 +48,8 @@ bool cleanList(const String& in, float lo, float hi, String& out) {
 
 }  // namespace
 
+// Reads every setting from NVS namespace "tb" (defaults from config.h for keys never saved). Called at boot and
+// after a reset.
 void settingsLoad() {
   prefs.begin("tb", true);
   cfg.bridgeName = prefs.getString("name", BRIDGE_NAME);
@@ -125,6 +127,10 @@ void settingsReset() {
   settingsLoad();
 }
 
+// Applies the key=value pairs that get() returns (web form, JSON restore) to a copy of cfg; validates every value
+// (lengths, ranges, allowed characters) and stops at the first bad one with a readable error. Secrets: an empty
+// value keeps the stored one. Only when all is valid is the copy saved to NVS and made current.
+// restartNeeded: a changed setting that is only read at boot (Bluetooth services, MQTT, Wi-Fi, ...).
 bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& restartNeeded, String& error) {
   Settings n = cfg;
   String v;
@@ -145,24 +151,31 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
     out = x;
     return true;
   };
+  // On/off settings: "1", "true" or "on" = on, anything else = off. needsRestart: a change takes effect after a restart.
+  auto flag = [&](const char* k, bool& field, bool needsRestart) {
+    if (!get(k, v)) return;
+    bool b = v == "1" || v == "true" || v == "on";
+    if (b != field) restart |= needsRestart;
+    field = b;
+  };
   float f;
   if (!str("bridge_name", n.bridgeName, 29, true, false)) return false;
-  if (get("hr_enabled", v)) n.hrEnabled = v == "1" || v == "true" || v == "on";
-  if (get("pod_enabled", v)) n.podEnabled = v == "1" || v == "true" || v == "on";
-  if (get("footpod", v)) { bool b = v == "1" || v == "true" || v == "on"; restart |= b != n.footpod; n.footpod = b; }
-  if (get("run_power", v)) n.runPower = v == "1" || v == "true" || v == "on";
-  if (get("zwift_incline", v)) { bool b = v == "1" || v == "true" || v == "on"; restart |= b != n.zwiftIncline; n.zwiftIncline = b; }
-  if (get("prog_manual", v)) n.progManual = v == "1" || v == "true" || v == "on";
-  if (get("dircon", v)) { bool b = v == "1" || v == "true" || v == "on"; restart |= b != n.dircon; n.dircon = b; }
-  if (get("hr_to_apps", v)) { bool b = v == "1" || v == "true" || v == "on"; restart |= b != n.hrToApps; n.hrToApps = b; }
-  if (get("update_check", v)) n.updateCheck = v == "1" || v == "true" || v == "on";
-  if (get("update_beta", v)) n.updateBeta = v == "1" || v == "true" || v == "on";
+  flag("hr_enabled", n.hrEnabled, false);
+  flag("pod_enabled", n.podEnabled, false);
+  flag("footpod", n.footpod, true);
+  flag("run_power", n.runPower, false);
+  flag("zwift_incline", n.zwiftIncline, true);
+  flag("prog_manual", n.progManual, false);
+  flag("dircon", n.dircon, true);
+  flag("hr_to_apps", n.hrToApps, true);
+  flag("update_check", n.updateCheck, false);
+  flag("update_beta", n.updateBeta, false);
   if (get("ftms_mode", v)) { uint8_t m = v == "translate" || v == "1" ? 1 : 0; restart |= m != n.ftmsMode; n.ftmsMode = m; }
-  if (get("relay_enabled", v)) { bool b = v == "1" || v == "true" || v == "on"; restart |= b != n.relayEnabled; n.relayEnabled = b; }
+  flag("relay_enabled", n.relayEnabled, true);
   if (!str("treadmill_address", n.treadmillAddr, 17, true, true)) return false;
   n.treadmillAddr.toLowerCase();
-  if (get("require_arm", v)) n.requireArm = v == "1" || v == "true" || v == "on";
-  if (get("auto_stop", v)) n.autoStop = v == "1" || v == "true" || v == "on";
+  flag("require_arm", n.requireArm, false);
+  flag("auto_stop", n.autoStop, false);
   f = n.maxSpeed;    if (!num("max_speed", 1, 18, f)) return false;     n.maxSpeed = roundf(f * 10) / 10;
   f = n.maxIncline;  if (!num("max_incline", 0, 15, f)) return false;   n.maxIncline = (int)f;
   f = n.maxRunMin;   if (!num("max_run_min", 0, 600, f)) return false;  n.maxRunMin = (int)f;
@@ -189,15 +202,15 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
     if (v.length() < 8) { error = "admin password: at least 8 characters"; return false; }
     if (v != n.adminPass) { n.adminPass = v; restart = true; }
   }
-  if (get("web_login", v)) n.webLogin = v == "1" || v == "true" || v == "on";
-  if (get("debug", v)) n.debug = v == "1" || v == "true" || v == "on";
+  flag("web_login", n.webLogin, false);
+  flag("debug", n.debug, false);
   if (!str("wifi_treadmill", n.wifiTreadmill, 64, true, true)) return false;
   for (char ch : n.wifiTreadmill)
     if (!isalnum((unsigned char)ch) && ch != '.' && ch != ':' && ch != '-') {
       error = "Wi-Fi treadmill: an address such as 192.168.1.50 or console.local";
       return false;
     }
-  if (get("strava_auto", v)) n.stravaAuto = v == "1" || v == "true" || v == "on";
+  flag("strava_auto", n.stravaAuto, false);
   if (!str("strava_client_id", n.stravaId, 12, false, true)) return false;
   for (char c : n.stravaId)
     if (!isdigit((unsigned char)c)) { error = "Strava Client ID: digits only"; return false; }
@@ -208,7 +221,7 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
       if (!isalnum((unsigned char)c)) { error = "Strava Client Secret: letters and digits only"; return false; }
     n.stravaSecret = v;
   }
-  if (get("icu_auto", v)) n.icuAuto = v == "1" || v == "true" || v == "on";
+  flag("icu_auto", n.icuAuto, false);
   if (get("icu_api_key", v)) {  // empty = keep, "-" = remove
     v.trim();
     if (v == "-") n.icuKey = "";
@@ -250,12 +263,12 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
     field = v;
     return true;
   };
-  if (get("runalyze_auto", v)) n.rnzAuto = v == "1" || v == "true" || v == "on";
+  flag("runalyze_auto", n.rnzAuto, false);
   if (!secret("runalyze_token", "Runalyze token", n.rnzToken, 200, "._-")) return false;
-  if (get("sporttracks_auto", v)) n.stAuto = v == "1" || v == "true" || v == "on";
+  flag("sporttracks_auto", n.stAuto, false);
   if (!plain("sporttracks_client_id", "SportTracks client id", n.stId, 64, "._-")) return false;
   if (!secret("sporttracks_client_secret", "SportTracks client secret", n.stSecret, 128, "._-")) return false;
-  if (get("smashrun_auto", v)) n.smAuto = v == "1" || v == "true" || v == "on";
+  flag("smashrun_auto", n.smAuto, false);
   if (!plain("smashrun_client_id", "Smashrun client id", n.smId, 64, "._-")) return false;
   if (!secret("smashrun_client_secret", "Smashrun client secret", n.smSecret, 128, "._-")) return false;
   if (!url("webhook_url", "Webhook address", n.whUrl)) return false;

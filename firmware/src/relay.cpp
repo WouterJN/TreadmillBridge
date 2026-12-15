@@ -1,3 +1,16 @@
+// Relay: the bridge as a Bluetooth server that apps take for the treadmill.
+//
+// - Advertising: the treadmill's own advertisement (captured while scanning, name replaced by the bridge name),
+//   plus FTMS / footpod in the scan response when needed. Only while the treadmill is connected; again after an
+//   app leaves.
+// - GATT: 180A (values copied from the treadmill), FitShow FFF0 (FFF1 notify / FFF2 write), FTMS 0x1826, and
+//   optionally Heart Rate 0x180D (strap), RSC 0x1814 (the bridge as a footpod) and the Wahoo run service (Zwift).
+// - Two FTMS modes: passthrough (the treadmill's FTMS 1:1, relayFromTreadmill) or translated (gEmulate: FTMS made
+//   from the FitShow status in emuLoop, the app's control point turned into FitShow commands in emuControlPoint) for
+//   treadmills without FTMS: FitShow-only, WalkingPad, brands, iFit Wi-Fi.
+// - App writes arrive in the BLE host task (callbacks) and are only queued; relayLoop() sends them on in the loop.
+// The same FTMS data and control point also serve DIRCON (Wi-Fi) apps through dircon.cpp.
+
 #include "relay.h"
 
 #include <NimBLEDevice.h>
@@ -22,8 +35,7 @@
 
 namespace {
 
-// Must match treadmill.cpp's Source enum.
-enum : uint8_t { SRC_FITSHOW = 0, SRC_FTMS_DATA = 1, SRC_FTMS_MACHINE = 2, SRC_FTMS_TRAINING = 3, SRC_FTMS_CONTROL = 4 };
+// Where an app write goes (AppWrite.target). Treadmill packet sources: TreadmillSource in treadmill.h.
 enum : uint8_t { TO_FITSHOW = 0, TO_FTMS_CP = 1, TO_WAHOO = 2 };
 
 struct AppWrite {
@@ -460,6 +472,8 @@ void buildAdvertisement(const uint8_t* p, size_t len) {
   gHaveAdv = gAdvLen > 0;
 }
 
+// Advertises the captured treadmill advertisement; the scan response carries the bridge name, FTMS (if the
+// treadmill's own advertisement lacks it, FTMS apps filter on it) and the footpod service when that is on.
 void startAdvertising() {
   if (!gHaveAdv) {
     logf("RELAY: no treadmill advertisement captured yet, not advertising");
@@ -509,6 +523,8 @@ void stopAdvertising() {
 
 // ---------- public ----------
 
+// Builds the GATT server once at boot (services cannot be added later without a restart, hence the "restart
+// needed" settings). Advertising waits for relayTreadmillReady(true).
 void relaySetup() {
 #if RELAY_ENABLED
   if (!cfg.relayEnabled) {
@@ -608,6 +624,8 @@ void relaySetValue(uint16_t uuid16, const uint8_t* data, size_t len) {
   it->second->setValue(data, len);
 }
 
+// Treadmill connected / lost. Connected: choose passthrough or translated FTMS and advertise. Lost: stop
+// advertising and drop the apps, so they do not keep talking to a dead end.
 void relayTreadmillReady(bool ready) {
 #if RELAY_ENABLED
   if (!gServer) return;
@@ -632,6 +650,8 @@ void relayTreadmillReady(bool ready) {
 #endif
 }
 
+// A treadmill notification for the apps (passthrough): FitShow 1:1; FTMS with the strap heart rate and the power
+// estimate added when set up (only if it still fits the app's MTU), also to DIRCON apps.
 void relayFromTreadmill(uint8_t src, const uint8_t* data, size_t len) {
 #if RELAY_ENABLED
   if (!anyClient()) return;
@@ -689,6 +709,8 @@ void relayFromTreadmill(uint8_t src, const uint8_t* data, size_t len) {
 #endif
 }
 
+// Every loop: app writes to the treadmill (or the translation), Zwift incline, translated FTMS, strap heart rate,
+// footpod, and advertising again once an app has gone.
 void relayLoop() {
 #if RELAY_ENABLED
   if (!gServer) return;

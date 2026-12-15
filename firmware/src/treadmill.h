@@ -12,6 +12,12 @@
 // else the strongest). See the overview at the top of treadmill.cpp.
 // Belt control is only reachable through control.cpp (safety limits, STOP always, heartbeat auto-stop).
 
+// Where a treadmill notification came from (treadmill.cpp queues them, relayFromTreadmill gets the first five).
+enum TreadmillSource : uint8_t {
+  SRC_FITSHOW, SRC_FTMS_DATA, SRC_FTMS_MACHINE, SRC_FTMS_TRAINING, SRC_FTMS_CONTROL, SRC_WALKINGPAD, SRC_BRAND,
+  SRC_BRAND_MAIN  // a brand's main status characteristic (Bowflex)
+};
+
 void treadmillSetup();
 void treadmillLoop();
 

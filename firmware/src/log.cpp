@@ -4,17 +4,19 @@
 #include <freertos/semphr.h>
 #include <stdarg.h>
 
+// Ring buffer of the last kLines lines (fixed size: no heap use, ~24 kB). Lines longer than kLineLen are cut.
 static constexpr size_t kLines = 150;
 static constexpr size_t kLineLen = 160;
 
 static char gLines[kLines][kLineLen];
-static size_t gNext = 0;
-static size_t gCount = 0;
+static size_t gNext = 0;   // slot for the next line
+static size_t gCount = 0;  // lines in the buffer (up to kLines)
 static uint32_t gSeq = 0;  // number of lines ever logged
 static SemaphoreHandle_t gMutex = nullptr;
 
 void logInit() { gMutex = xSemaphoreCreateMutex(); }
 
+// printf-style; prefixed with the uptime ("  123.456 ..."). Safe from any task (the BLE task logs too).
 void logf(const char* fmt, ...) {
   char msg[kLineLen - 12];
   va_list ap;
@@ -50,6 +52,8 @@ String logDump() {
   return out;
 }
 
+// Lines with sequence number >= since (what the page has not seen yet); next = the number to ask for next time.
+// If since is older than the buffer, it starts at the oldest line still there.
 String logSince(uint32_t since, uint32_t& next) {
   String out;
   if (!gMutex) return out;

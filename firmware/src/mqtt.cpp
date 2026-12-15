@@ -106,6 +106,8 @@ void removeEntity(const char* component, const char* id) {
   gMqtt.publish((String("homeassistant/") + component + "/treadmill_bridge_" + uid() + "/" + id + "/config").c_str(), "", true);
 }
 
+// Home Assistant discovery: one retained config message per entity under homeassistant/<component>/... Optional
+// entities (gExtras) only once the treadmill has sent that value; entities no longer wanted get an empty config.
 void sendDiscovery() {
   // sensors
   announce("sensor", "speed", "Speed", sensor("speed", "km/h", "speed", "measurement", nullptr));
@@ -256,6 +258,8 @@ String esc(const String& s) {
   return o;
 }
 
+// One JSON state message with every sensor value (HA picks its value with a template); every 1 s while the belt
+// runs or an app is connected, else every 5 s.
 void publishState() {
   ftms::TreadmillData t;
   fitshow::Status s;
@@ -350,6 +354,7 @@ void publishState() {
   gMqtt.publish(kState, j.c_str(), false);
 }
 
+// Commands from Home Assistant (treadmill_bridge/cmd/<name>). Belt commands go through control.cpp only.
 void onMessage(char* topic, byte* payload, unsigned int len) {
   String t(topic);
   String v;
@@ -428,6 +433,7 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
   gLastState = 0;  // publish the new state right away
 }
 
+// Connects with a last will ("offline" on the availability topic), then subscribes to the commands and HA status.
 void connect() {
   String client = "treadmill-bridge-" + uid();
   bool ok = gMqtt.connect(client.c_str(), cfg.mqttUser.c_str(), cfg.mqttPass.c_str(), kAvail, 1, true, "offline");

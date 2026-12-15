@@ -11,6 +11,9 @@
 #include "settings.h"
 #include "treadmill.h"
 
+// Same pattern as hr.cpp: candidates noted from the scan (podNoteAdvert), one extra BLE client that connects
+// asynchronously to the chosen sensor, values written by the BLE task and counted as fresh for 5 s.
+
 namespace {
 
 const NimBLEUUID kRsc((uint16_t)0x1814), kRscMeasure((uint16_t)0x2a53);
@@ -22,7 +25,7 @@ struct Seen {
   int rssi;
   uint32_t at;
 };
-std::vector<Seen> gSeen;
+std::vector<Seen> gSeen;  // sensors seen while scanning (picker); BLE task writes, guarded by gMx
 std::mutex gMx;
 
 NimBLEClient* gPod = nullptr;
@@ -35,6 +38,7 @@ volatile uint16_t gStride = 0;
 volatile int16_t gWatts = 0;
 volatile uint32_t gCadAt = 0, gStrideAt = 0, gWattsAt = 0;
 
+// RSC measurement 2A53 (BLE task): cadence, optional stride length.
 void onRsc(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) {
   brands::rsc::Data r;
   if (!brands::rsc::parse(d, n, r)) return;
@@ -44,6 +48,7 @@ void onRsc(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) {
   if (r.hasStride) gStride = r.strideCm, gStrideAt = now;
 }
 
+// Cycling Power measurement 2A63 (Stryd sends running power here).
 void onPower(NimBLERemoteCharacteristic*, uint8_t* d, size_t n, bool) {
   int16_t w;
   if (!brands::rsc::parsePower(d, n, w)) return;

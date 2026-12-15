@@ -8,11 +8,13 @@
 #include "log.h"
 
 namespace {
-const int kMaxCrashes = 3;
-const uint32_t kHealthyAfterMs = 120000;
+const int kMaxCrashes = 3;                // crashes in a row before going back to the other firmware
+const uint32_t kHealthyAfterMs = 120000;  // running this long = this firmware is fine, the count goes back to 0
 bool gMarked = false;
 }  // namespace
 
+// At boot: count the crash (panic / watchdog) that caused this start; a normal start or power-on resets the count.
+// At kMaxCrashes the other OTA slot (the previous firmware) is made the boot partition and the ESP32 restarts.
 void healthSetup() {
   esp_reset_reason_t r = esp_reset_reason();
   bool crash = r == ESP_RST_PANIC || r == ESP_RST_INT_WDT || r == ESP_RST_TASK_WDT || r == ESP_RST_WDT;
@@ -40,6 +42,7 @@ void healthSetup() {
   logf("HEALTH: no previous firmware to go back to");
 }
 
+// Once, after kHealthyAfterMs: the firmware survived, so earlier crashes no longer count.
 void healthLoop() {
   if (gMarked || millis() < kHealthyAfterMs) return;
   gMarked = true;
