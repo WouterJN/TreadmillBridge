@@ -136,6 +136,8 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}input::-webkit
 #sbar.dirty{border-color:var(--warn)}
 #sbar:not(.dirty):not(:has(.banner.show)){display:none}
 .sub>.set:first-child{border-top:0}.set .c>input{min-width:0}
+.set.chg>.t>label:first-child::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--warn);margin-left:8px;vertical-align:2px}
+.set.bad input,.set.bad select{border-color:var(--bad)}.set.bad>.t>label{color:var(--bad)}.snav a.chg{color:var(--warn)}
 .sfoot{display:flex;justify-content:flex-end;padding:0 4px 20px}
 .sw{position:relative;display:inline-block;width:44px;height:24px;justify-self:start}
 .sw input{position:absolute;opacity:0;width:0;height:0}
@@ -801,10 +803,16 @@ $('b-restart').onclick=restart;$('b-restart2').onclick=restart;
 // settings
 const SK=['weight_kg','run_power','threshold_kmh','incline_scale','prog_manual','zwift_incline','zwift_intensity','dircon','require_arm','auto_stop','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','pod_enabled','pod_address','footpod','maint_km','maint_days','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid','web_login','debug','wifi_treadmill','strava_client_id','strava_auto','icu_auto','runalyze_auto','sporttracks_client_id','sporttracks_auto','smashrun_client_id','smashrun_auto','webhook_url','notify_type','notify_url','notify_user'];
 const PW=['mqtt_password','wifi_password','admin_password','admin_password2','strava_client_secret','icu_api_key','runalyze_token','sporttracks_client_secret','smashrun_client_secret','notify_token'];
+// secrets are never sent to the page: only whether one is set (shown as the placeholder)
+const PWSET={mqtt_password:'mqtt_password_set',wifi_password:'wifi_password_set',strava_client_secret:'strava_secret_set',icu_api_key:'icu_key_set',
+ runalyze_token:'runalyze_token_set',sporttracks_client_secret:'sporttracks_secret_set',smashrun_client_secret:'smashrun_secret_set',notify_token:'notify_token_set'};
 const gv=k=>{const e=$('s-'+k);return e.type==='checkbox'?(e.checked?'1':'0'):e.value};
 const sv=(k,v)=>{const e=$('s-'+k);if(e.type==='checkbox')e.checked=!!v;else e.value=v};
 let snap={};
-function unsaved(){const n=SK.filter(k=>gv(k)!==snap[k]).length+PW.filter(k=>k!=='admin_password2'&&$('s-'+k).value).length;
+// counts the unsaved changes; marks the changed rows (dot after the label) and their sections in the menu
+function unsaved(){const ch=SK.filter(k=>gv(k)!==snap[k]).concat(PW.filter(k=>k!=='admin_password2'&&$('s-'+k).value)),n=ch.length;
+ const rows=new Set(ch.map(k=>$('s-'+k).closest('.set')));document.querySelectorAll('#p-settings .set').forEach(r=>r.classList.toggle('chg',rows.has(r)));
+ document.querySelectorAll('#snav a').forEach(a=>{const c=$(a.dataset.s);a.classList.toggle('chg',!!(c&&c.querySelector('.set.chg')))});
  $('dirty').textContent=n?T(n>1?'{n} unsaved changes':'{n} unsaved change',{n}):T('No changes');$('sbar').classList.toggle('dirty',n>0);$('b-save').disabled=!n;$('b-reload').disabled=!n;return n}
 function deps(){document.querySelectorAll('[data-dep]').forEach(r=>r.classList.toggle('off',!$('s-'+r.dataset.dep).checked))}
 document.querySelectorAll('#snav a').forEach(a=>{a.appendChild(document.createElement('i'));a.onclick=e=>{e.preventDefault();const c=$(a.dataset.s);c.classList.add('open');c.scrollIntoView({behavior:'smooth',block:'start'})}});
@@ -840,10 +848,9 @@ $('tz-pick').onchange=()=>{const v=$('tz-pick').value;if(v!=='x')$('s-timezone')
 $('s-timezone').addEventListener('input',()=>{const i=TZ.findIndex(t=>t[1]===$('s-timezone').value);if(i>=0)$('tz-pick').value=i});
 async function loadSettings(force){if(loadSettings.done&&!force&&!unsaved())return;try{const j=await (await fetch('/api/settings',{cache:'no-store'})).json();
  SK.forEach(k=>sv(k,j[k]));snap={};SK.forEach(k=>snap[k]=gv(k));
- $('s-mqtt_password').placeholder=T(j.mqtt_password_set?'unchanged (set)':'not set');
- PW.forEach(k=>$('s-'+k).value='');$('s-strava_client_secret').placeholder=T(j.strava_secret_set?'unchanged (set)':'not set');$('s-icu_api_key').placeholder=T(j.icu_key_set?'unchanged (set)':'not set');$('s-runalyze_token').placeholder=T(j.runalyze_token_set?'unchanged (set)':'not set');$('s-sporttracks_client_secret').placeholder=T(j.sporttracks_secret_set?'unchanged (set)':'not set');$('s-smashrun_client_secret').placeholder=T(j.smashrun_secret_set?'unchanged (set)':'not set');$('s-notify_token').placeholder=T(j.notify_token_set?'unchanged (set)':'not set');ntfForm();$('s-wifi_password').placeholder=T(j.wifi_password_set?'unchanged (set)':'unchanged');
+ PW.forEach(k=>$('s-'+k).value='');for(const k in PWSET)$('s-'+k).placeholder=T(j[PWSET[k]]?'unchanged (set)':k==='wifi_password'?'unchanged':'not set');ntfForm();
  loadSettings.done=1;deps();tzSync();unsaved();snavMark();banner($('smsg'),'')}catch(e){banner($('smsg'),'Could not load settings')}}
-$('p-settings').addEventListener('input',()=>{deps();unsaved()});$('p-settings').addEventListener('change',()=>{deps();unsaved()});
+$('p-settings').addEventListener('input',e=>{const r=e.target.closest&&e.target.closest('.set.bad');if(r)r.classList.remove('bad');deps();unsaved()});$('p-settings').addEventListener('change',()=>{deps();unsaved()});
 window.addEventListener('beforeunload',e=>{if(loadSettings.done&&unsaved()){e.preventDefault();e.returnValue=''}});
 $('b-reload').onclick=()=>loadSettings(true);
 $('lang-pick').value=LGSET;$('lang-pick').onchange=e=>{e.stopPropagation();try{localStorage.setItem('tb-lang',$('lang-pick').value)}catch(x){}location.reload()};
@@ -916,36 +923,52 @@ $('b-stset').onclick=async()=>{const fd=new URLSearchParams({km:$('sx-km').value
  if(r.ok)['sx-km','sx-kcal','sx-h'].forEach(i=>$(i).value='');refresh()};
 $('b-streset').onclick=async()=>{if(!confirm(T('Reset ALL totals and the last workout to 0? This cannot be undone.')))return;
  const r=await api('/api/stats/reset');banner($('stmsg'),r.ok?'All totals reset.':r.error,r.ok?'okb':'err');refresh()};
-$('b-findhr').onclick=async()=>{const L=$('hrlist'),B=$('b-findhr');if(B.disabled)return;busyBtn(B,true,T('Searching…'));setTimeout(()=>busyBtn(B,false,T('Search')),10600);L.innerHTML='<span class="note">'+T('Searching…')+'</span>';
- try{await fetch('/api/hr/devices?scan=1',{cache:'no-store'});await new Promise(r=>setTimeout(r,10500));
- const l=await (await fetch('/api/hr/devices',{cache:'no-store'})).json();
- L.innerHTML=l.length?'':'<span class="note">No strap found. Is the strap on "on" and saved, and is it worn / broadcasting?</span>';
- l.forEach(t=>{const b=document.createElement('button');b.type='button';b.textContent=(t.name||'?')+' · '+t.address+' · '+t.rssi+' dBm';
-  b.onclick=()=>{$('s-hr_address').value=t.address};L.appendChild(b)})}catch(e){L.innerHTML=''}};
-$('b-findpod').onclick=async()=>{const L=$('podlist'),B=$('b-findpod');if(B.disabled)return;busyBtn(B,true,T('Searching…'));setTimeout(()=>busyBtn(B,false,T('Search')),10600);L.innerHTML='<span class="note">'+T('Searching…')+'</span>';
- try{await fetch('/api/pod/devices?scan=1',{cache:'no-store'});await new Promise(r=>setTimeout(r,10500));
- const l=await (await fetch('/api/pod/devices',{cache:'no-store'})).json();
- L.innerHTML=l.length?'':'<span class="note">No foot sensor found. Is "Foot sensor" on and saved, and was the sensor moved?</span>';
- l.forEach(t=>{const b=document.createElement('button');b.type='button';b.textContent=(t.name||'?')+' · '+t.address+' · '+t.rssi+' dBm';
-  b.onclick=()=>{$('s-pod_address').value=t.address};L.appendChild(b)})}catch(e){L.innerHTML=''}};
-// Find: searches for 12 s and shows treadmills as they turn up (spinner + countdown on the button)
+// Find / Search: looks for devices for o.secs seconds and lists them as they turn up, strongest first (countdown on
+// the button). A click fills in the address. o.need: the on/off setting that must be on and saved first (the bridge
+// only collects straps and foot sensors while that is on); o.scan: ask the bridge to start a scan first.
 function busyBtn(b,on,txt){b.disabled=on;b.classList.toggle('busy',on);b.textContent=txt}
-$('b-findtm').onclick=async()=>{const B=$('b-findtm'),L=$('tmlist');if(B.disabled)return;let n=0;
- L.innerHTML='<span class="note">'+T('Searching for treadmills nearby… Switch the treadmill on; it must not be connected to another app.')+'</span>';
- const draw=l=>{if(!l.length)return;n=l.length;L.innerHTML='';const cur=$('s-treadmill_address').value;
+async function findDev(o){const B=$(o.btn),L=$(o.list),F=$('s-'+o.field);if(B.disabled)return;
+ if(o.need&&snap[o.need]!=='1')return L.innerHTML='<span class="note">'+T(o.off)+'</span>';
+ let n=0;L.innerHTML='<span class="note">'+T(o.wait)+'</span>';
+ const draw=l=>{if(!l.length)return;n=l.length;L.innerHTML='';
   l.sort((a,b)=>b.rssi-a.rssi).forEach(t=>{const b=document.createElement('button');b.type='button';b.translate=false;
-   b.textContent=(t.name||'?')+' · '+t.address+' · '+t.rssi+' dBm'+(t.fitshow?' · FitShow':'')+(t.ftms?' · FTMS':'')+(t.walkingpad?' · WalkingPad':'')+(t.brand?' · '+t.brand:'');
-   b.classList.toggle('sel',t.address===cur);b.onclick=()=>{$('s-treadmill_address').value=t.address;L.querySelectorAll('button').forEach(x=>x.classList.toggle('sel',x===b));unsaved()};L.appendChild(b)})};
- for(let i=12;i>0;i--){busyBtn(B,true,T('Searching… {s} s',{s:i}));try{draw(await (await fetch('/api/treadmills',{cache:'no-store'})).json())}catch(e){}
+   b.textContent=(t.name||'?')+' · '+t.address+' · '+t.rssi+' dBm'+(o.tags?o.tags(t):'');b.classList.toggle('sel',t.address===F.value);
+   b.onclick=()=>{F.value=t.address;L.querySelectorAll('button').forEach(x=>x.classList.toggle('sel',x===b));unsaved()};L.appendChild(b)})};
+ if(o.scan)try{await fetch(o.url+'?scan=1',{cache:'no-store'})}catch(e){}
+ for(let i=o.secs;i>0;i--){busyBtn(B,true,T('Searching… {s} s',{s:i}));try{draw(await (await fetch(o.url,{cache:'no-store'})).json())}catch(e){}
   await new Promise(r=>setTimeout(r,1000))}
- busyBtn(B,false,T('Find again'));
- if(!n)L.innerHTML='<span class="note">'+T('No treadmill found. Is it switched on, and not connected to another app or phone? If it still does not show up, make a treadmill report on the Bridge tab.')+'</span>'};
-$('b-save').onclick=async()=>{const p1=$('s-admin_password').value,p2=$('s-admin_password2').value;
- if(p1!==p2)return banner($('smsg'),'The two passwords are not the same');
+ busyBtn(B,false,T(o.again));if(!n)L.innerHTML='<span class="note">'+T(o.none)+'</span>'}
+$('b-findtm').onclick=()=>findDev({btn:'b-findtm',list:'tmlist',field:'treadmill_address',url:'/api/treadmills',secs:12,again:'Find again',
+ tags:t=>(t.fitshow?' · FitShow':'')+(t.ftms?' · FTMS':'')+(t.walkingpad?' · WalkingPad':'')+(t.brand?' · '+t.brand:''),
+ wait:'Searching for treadmills nearby… Switch the treadmill on; it must not be connected to another app.',
+ none:'No treadmill found. Is it switched on, and not connected to another app or phone? If it still does not show up, make a treadmill report on the Bridge tab.'});
+$('b-findhr').onclick=()=>findDev({btn:'b-findhr',list:'hrlist',field:'hr_address',url:'/api/hr/devices',scan:1,secs:10,again:'Search again',need:'hr_enabled',
+ off:'Turn “Heart-rate strap” on and save first.',wait:'Searching… Wear the strap: most only broadcast when they feel a heartbeat.',
+ none:'No strap found. Is it worn, and not connected to another app or watch?'});
+$('b-findpod').onclick=()=>findDev({btn:'b-findpod',list:'podlist',field:'pod_address',url:'/api/pod/devices',scan:1,secs:10,again:'Search again',need:'pod_enabled',
+ off:'Turn “Foot sensor” on and save first.',wait:'Searching… Move the sensor: most wake up when moved.',
+ none:'No foot sensor found. Move it to wake it up and search again.'});
+// Checks the fields before saving, so a wrong value is shown at its field (red, section opened, focused) instead of
+// only as an error from the bridge. The bridge checks everything again.
+const lab=e=>{const l=document.querySelector('label[for="'+e.id+'"]')||(e.closest('.set')||e).querySelector('.t label');return l?l.textContent.trim():e.id.slice(2)};
+function showBad(e,msg){document.querySelectorAll('#p-settings .set.bad').forEach(r=>r.classList.remove('bad'));
+ const r=e.closest('.set'),c=e.closest('.scard');if(c)c.classList.add('open');if(r)r.classList.add('bad');
+ (r||e).scrollIntoView({behavior:'smooth',block:'center'});e.focus({preventScroll:true});banner($('smsg'),msg)}
+function badField(){for(const k of SK){const e=$('s-'+k),v=e.validity;
+  if(e.type==='number'&&(e.value===''||v.badInput||v.rangeUnderflow||v.rangeOverflow)){const u=e.parentNode.querySelector('span');
+   return[e,T('{l}: a number from {a} to {b}',{l:lab(e),a:e.min,b:e.max})+(u?' '+u.textContent:'')]}
+  if(e.type==='url'&&e.value&&!/^https?:\/\//.test(e.value.trim()))return[e,T('{l}: must start with http:// or https://',{l:lab(e)})]}
+ const w=$('s-wifi_password').value,a=$('s-admin_password').value;
+ if(w&&(w.length<8||w.length>63))return[$('s-wifi_password'),T('Wi-Fi password: 8–63 characters')];
+ if(a&&a.length<8)return[$('s-admin_password'),T('New password: at least 8 characters')];
+ if(a!==$('s-admin_password2').value)return[$('s-admin_password2'),T('The two passwords are not the same')];
+ return null}
+$('b-save').onclick=async()=>{const bad=badField();if(bad)return showBad(...bad);
  const fd=new URLSearchParams();SK.forEach(k=>fd.append(k,gv(k)));
- if($('s-mqtt_password').value)fd.append('mqtt_password',$('s-mqtt_password').value);if($('s-wifi_password').value)fd.append('wifi_password',$('s-wifi_password').value);if(p1)fd.append('admin_password',p1);if($('s-strava_client_secret').value)fd.append('strava_client_secret',$('s-strava_client_secret').value);['icu_api_key','runalyze_token','sporttracks_client_secret','smashrun_client_secret','notify_token'].forEach(k=>{if($('s-'+k).value)fd.append(k,$('s-'+k).value)});
+ PW.forEach(k=>{if(k!=='admin_password2'&&$('s-'+k).value)fd.append(k,$('s-'+k).value)});  // empty = keep
  if(snap.web_login==='1'&&gv('web_login')==='0'&&!confirm(T('Turn the password off? Anyone on your network can then control the treadmill.')))return;
- const r=await api('/api/settings',fd);if(!r.ok)return banner($('smsg'),r.error);
+ const r=await api('/api/settings',fd);
+ if(!r.ok){const m=/^([a-z_]+):/.exec(r.error||''),e=m&&$('s-'+m[1]);return e?showBad(e,r.error.replace(m[1],lab(e))):banner($('smsg'),r.error)}
  banner($('smsg'),r.restart_needed?'Saved. Some changes take effect after a restart.':'Saved.','okb');$('b-restart2').style.display=r.restart_needed?'':'none';
  presetKey='';loadSettings(true);refresh()};
 $('b-defaults').onclick=async()=>{if(!confirm(T('Reset all settings to the firmware defaults?')))return;const r=await api('/api/settings/reset');

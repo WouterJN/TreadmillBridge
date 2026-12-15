@@ -46,6 +46,9 @@ update when its version is higher than the installed one.
 - A device that offers the FitShow service but never answers is let go after 20 s (automatic choice only).
 - Treadmills the bridge can only read (True, a foot sensor used as the treadmill) now refuse Start at once
   instead of waiting for a belt that never starts.
+- Settings page: a wrong value is shown at its field with the allowed range before saving; changed fields get a
+  dot and their section is marked in the menu. The heart-rate strap and foot sensor search now list devices as they
+  turn up, like the treadmill search, and say when the setting must be turned on and saved first.
 - Error texts say "an app" instead of "the FitShow app": any app connected to the bridge counts.
 
 ## [0.18.0] - 2026-12-14
