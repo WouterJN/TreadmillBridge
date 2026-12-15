@@ -67,13 +67,15 @@ NimBLECharacteristic* gHrMeasure = nullptr;  // own Heart Rate service (setting 
 NimBLECharacteristic* gRscMeasure = nullptr; // own Running Speed and Cadence service = footpod (setting footpod)
 bridge::CadenceMeter gCadence;
 
-// The ESP32's Bluetooth controller holds at most 3 connections: the treadmill, a strap, apps and watches share them.
+// The ESP32's Bluetooth controller holds at most 3 connections: the treadmill, the heart-rate strap, the foot sensor,
+// apps and watches all share them.
 constexpr int kMaxBleConnections = 3;
 int bleSlotsUsed() {
   return gAppConnections + (treadmillConnected() ? 1 : 0) + (hrConnected() ? 1 : 0) + (podConnected() ? 1 : 0);
 }
 
-// Footpod data once a second: speed and distance from the treadmill, cadence from its step counter.
+// The bridge as a footpod for sports watches (setting footpod): once a second speed and distance from the treadmill,
+// cadence from its step counter.
 void footpodLoop() {
   static uint32_t last = 0;
   if (!gRscMeasure || gAppConnections == 0 || millis() - last < 1000) return;
@@ -99,7 +101,8 @@ bool anyClient() { return gAppConnections > 0 || dirconConnected(); }
 // Payload size a Bluetooth app can take in one notification.
 size_t bleMax() { return (size_t)gAppMtu - 3; }
 
-// Estimated power from what the treadmill reports (speed, incline), the weight setting.
+// Running power for apps (setting run_power): the foot sensor's measured power when there is one, else the estimate
+// from speed, incline and the weight setting. forceN = power / belt speed. False when the setting is off.
 bool powerNow(float kmh, float inclinePct, int16_t& forceN, int16_t& powerW) {
   if (!cfg.runPower) return false;
   int16_t measured;

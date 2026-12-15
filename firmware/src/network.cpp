@@ -84,7 +84,7 @@ static void handleRoot() {
   sendPage(kIndexHtmlGz, kIndexHtmlGzLen);
 }
 
-// ---------- JSON API + test control ----------
+// ---------- JSON API + belt control ----------
 
 // No admin password yet (first start): nothing that needs a login works until one is set at /setup.
 // With the web login switched off (Settings → Web login) the pages open without a password; the password still

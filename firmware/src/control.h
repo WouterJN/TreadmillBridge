@@ -1,11 +1,12 @@
 #pragma once
 #include <Arduino.h>
 
-// CONTROL: start / set speed / stop the belt, with limits from include/config.h:
-//  - control must be "armed" before a START (password), and arming expires (a running belt keeps running)
-//  - speed and incline are clamped to the configured maximums (default: the treadmill's own range)
-//  - auto-stop on: heartbeat lost, max run time (if set), overspeed
-//  - stop is always allowed, even when not armed
+// CONTROL: start / set speed / stop the belt for the web page, Home Assistant and programs, with the limits from
+// the settings (defaults in include/config.h):
+//  - optional arming (setting require_arm): START only within a short time after "Arm"; a running belt keeps running
+//  - speed and incline are clamped to the configured maximums, never above the treadmill's own range
+//  - automatic stop: heartbeat lost (only with auto-stop on), max run time (if set), overspeed
+//  - stop is always allowed, without login or arming
 // The treadmill's own safety key and console stop button always remain the real safety.
 
 void controlLoop();
@@ -18,7 +19,7 @@ void controlHeartbeat(); // the controlling page/script must call this regularly
 bool controlStart(const String& proto, float speedKmh, String& error);
 // Only while paused (by the bridge, or at the console): same arming rule as START; the treadmill keeps its counters.
 bool controlResume(String& error);
-// Also works during a workout started from the FitShow app (relay connected): then it sends FitShow 53 02 directly.
+// Also works during a workout started from an app connected to the bridge: then it sends FitShow 53 02 directly.
 // fromProgram: a workout program on the bridge (does not count as a heartbeat for the auto-stop).
 bool controlSetTarget(float speedKmh, int incline, String& error, bool fromProgram = false);
 bool controlReported(float& speedKmh, int& incline);  // what the treadmill reports now

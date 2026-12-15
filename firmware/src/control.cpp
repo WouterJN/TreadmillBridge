@@ -10,8 +10,9 @@
 // - Starting: the start sequence of the protocol in use (stepStart): FitShow user data + 53 01, or FTMS
 //   request control + start. The target speed is sent once the treadmill reports RUNNING (its countdown
 //   ignores speed commands).
-// - Running / Starting: every loop safety::stopReason() checks the heartbeat (auto-stop), the maximum run time,
-//   overspeed and a start that never came; any of them = STOP.
+// - Running / Starting: every loop safety::stopReason() (lib/Safety) stops the belt when the heartbeat is older than
+//   heartbeat_s (only with auto-stop on), the maximum run time is over (if set), the treadmill reports a speed
+//   above the limit + margin, or the belt has not reached RUNNING 20 s after the start.
 // - Stopping: the stop (or pause) is repeated every 2 s until the belt reports still (max 4 tries). A pause
 //   that the treadmill does not accept becomes a real stop.
 // - Paused: kept by the bridge also for treadmills without a pause of their own (they stop and reset their
@@ -273,13 +274,14 @@ void controlDisarm() {
 
 void controlHeartbeat() { gLastHeartbeat = millis(); }
 
-// START: refused unless idle, connected, no FitShow app relayed (it runs its own workout) and armed if required.
+// START: refused unless idle, connected, no Bluetooth app connected to the bridge (an app runs its own workout)
+// and armed if required.
 // Empty proto = FitShow if the treadmill has it (also translated brands), else FTMS.
 bool controlStart(const String& proto, float speedKmh, String& error) {
   if (cfg.requireArm && !armed()) { error = "not armed"; return false; }
   if (!treadmillConnected()) { error = "treadmill not connected"; return false; }
   if (gPhase != Phase::Idle) { error = String("busy: ") + phaseName(gPhase); return false; }
-  if (relayAppConnected()) { error = "FitShow app is connected via the relay: control from the app"; return false; }
+  if (relayAppConnected()) { error = "an app is connected to the bridge over Bluetooth: control the belt from the app"; return false; }
 
   Proto p = Proto::None;
   if (proto == "fitshow") p = Proto::FitShow;
@@ -306,7 +308,7 @@ bool controlResume(String& error) {
   if (gPhase != Phase::Paused) { error = String("not paused: ") + phaseName(gPhase); return false; }
   if (cfg.requireArm && !armed()) { error = "not armed"; return false; }
   if (!treadmillConnected()) { error = "treadmill not connected"; return false; }
-  if (relayAppConnected()) { error = "FitShow app is connected via the relay: resume in the app"; return false; }
+  if (relayAppConnected()) { error = "an app is connected to the bridge over Bluetooth: resume in the app"; return false; }
   int st = gProto == Proto::FitShow ? fsState() : -1;
   if (gProto == Proto::FitShow && st != fitshow::STATE_PAUSED && st != 0 && st != 1) {
     error = String("treadmill is not ready: ") + (st >= 0 ? fitshow::stateName(st) : "no state");
@@ -331,11 +333,12 @@ bool controlResume(String& error) {
 bool controlSetTarget(float speedKmh, int incline, String& error, bool fromProgram) {
   // Arming is only needed to START; a running belt can always be adjusted.
   if (gPhase == Phase::Idle && relayAppConnected()) {
-    // Workout started from the FitShow app: adjust speed/incline on the treadmill
-    // directly with FitShow 53 02, the command the app itself uses. Start/stop stay with the app (STOP here works).
+    // Workout started from an app connected to the bridge: adjust speed/incline on the treadmill directly with
+    // FitShow 53 02 (the command the FitShow app itself uses; translated for brands). Start/stop stay with the app;
+    // STOP here always works.
     float spd = 0;
     bool moving = false, running = false;
-    if (!beltReport(spd, moving, running) || !running) { error = "no workout running in the FitShow app"; return false; }
+    if (!beltReport(spd, moving, running) || !running) { error = "no workout running in the app"; return false; }
     if (!treadmillHasFitshow()) { error = "treadmill has no FitShow service"; return false; }
     gTargetSpeed = clampSpeed(speedKmh);
     gTargetIncline = clampIncline(incline);
@@ -392,7 +395,7 @@ void controlLoop() {
       gLastIncline = inc;
     }
     // Paused at the console or by an app that has gone: take it over, so it can be resumed or stopped from here.
-    // With the FitShow app connected the app is in charge (it shows its own resume button).
+    // With an app connected the app is in charge (it shows its own resume button).
     static uint32_t seenSince = 0;
     if (treadmillConnected() && !relayAppConnected() && fsState() == fitshow::STATE_PAUSED) {
       if (!seenSince) seenSince = now;

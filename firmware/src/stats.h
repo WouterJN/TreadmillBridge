@@ -5,7 +5,7 @@
 #include "tcx.h"
 
 // Long-term counters, kept by the bridge in flash (NVS namespace "stats"), so they survive restarts and updates.
-// They count EVERY workout the treadmill reports: started from the bridge, Home Assistant, the FitShow app or the
+// They count EVERY workout the treadmill reports: started from the bridge, Home Assistant, an app or the
 // console. Deltas come from the treadmill's own workout counters (distance, time, kcal, steps), which reset to 0
 // after each workout. Day/week/month totals are left to Home Assistant (statistics / utility meters).
 struct Totals {

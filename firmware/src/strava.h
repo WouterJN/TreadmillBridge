@@ -43,5 +43,5 @@ bool stravaUpload(UploadSvc svc, uint32_t start, String& error);  // queue + sen
 void stravaDisconnect(UploadSvc svc);
 bool stravaTlsTest(const String& to, bool allRoots, String& json, String& err);  // diagnostic
 String stravaJson();                        // all services
-String stravaHistoryField(uint32_t start);
-void stravaForget(uint32_t start);  // a workout deleted from the history: drop it from every upload list  // ,"strava":"…","icu":"…",… for /api/history ("" when nothing to show)
+String stravaHistoryField(uint32_t start);  // ,"strava":"…","icu":"…",… for /api/history ("" when nothing to show)
+void stravaForget(uint32_t start);  // a workout deleted from the history: drop it from every upload list

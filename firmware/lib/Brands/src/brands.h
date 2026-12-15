@@ -1,6 +1,9 @@
 #pragma once
-// Treadmills with their own (non-FitShow, non-FTMS) Bluetooth protocol. The bridge translates its FitShow control
-// (start, speed/incline, pause, stop from control.cpp, with all its limits) into these commands.
+// Treadmills with their own (non-FitShow, non-FTMS) Bluetooth protocol. Pure C++ (no Arduino), unit-tested in
+// test/test_brands and fuzzed (fuzz/fuzz_brands.cpp). Per brand: how to recognise it (isName), how to read its
+// status into a Reading (parse...), and how to build its commands. The bridge (treadmill.cpp) turns a Reading into
+// a FitShow status and translates its FitShow control (start, speed/incline, pause, stop from control.cpp, with all
+// its limits) into these commands. Some brands are status only: they are run from their console.
 //
 // PitPat family (PitPat app: DeerRun, Superun and other walking pads):
 //   status request  6A 05 FD F8 43, on some models wrapped as 4D 00 <counter> 05 6A 05 FD F8 43
@@ -12,11 +15,10 @@
 //   command        6A 17 00 00 00 00 <speed BE 0.001 km/h> <ramp s: 1 start, 5 change> <incline> <weight kg> 00
 //                  <cmd: 4 start/set, 2 pause, 0 stop; +08 = mph> <user id, 8 bytes> <xor of bytes 1..20> 43,
 //                  wrapped like the status request on the models that use the 4D header
-//   service/characteristics differ per model: FF00 (write FF01, notify FF02); FFF0, FFFF and FBA0 (write FFF1,
-//   notify FFF2 —
-//   the reverse of FitShow), FBA0, FFFF.
+//   service/characteristics differ per model: FF00 (write FF01, notify FF02); FFF0 (by name only), FFFF and FBA0
+//   (write FFF1, notify FFF2: the reverse of FitShow). All but FBA0 want the 4D header.
 // Sperax RM-01 / RM-02 (WiLink module):
-// service FFF0, notify FFF1, write FFF2 (the same characteristics as FitShow: told apart by the frames).
+//   service FFF0, notify FFF1, write FFF2 (the same characteristics as FitShow: told apart by the name).
 //   frame  F5 <wire len> 00 <cmd> <data> <crc lo> <crc hi> FA; bytes >= F0 after the length go as F0 0x;
 //          crc16 (init FFFF, reflected poly A327) over F5 <unstuffed len> 00 <cmd> <data>
 //   00 = keep-alive (the pad drops idle links), 15 01 <km/h x10> 00 = run at speed (also starts the belt, at its own
@@ -133,7 +135,8 @@ size_t startSequence(uint16_t speed100, int incline, Write* out, size_t max);
 //   5B 04 00 06 4F 4B 5D; the others 5B 04 00 06 4F 4B 5D (up) / 5B 04 00 32 4F 4B 5D (down), no incline.
 //   Start XT385 5B 02 03 04 5D, XT485 5B 02 03 03 5D (twice); stop (both) 5B 02 F1 06 5D (4x). The XT800/XT900
 //   have no start/stop command. A connect sequence prepares the console (it must not contain the start).
-// Nautilus / Schwinn / Bowflex (Nautilus Inc. module): status only (their speed cannot be set).
+// Nautilus / Schwinn / older Bowflex (Nautilus Inc. module): status only (their speed cannot be set). Bowflex T-series
+// with start/stop: namespace bowflex below (the bridge tries that first and falls back to this).
 //   12-byte status: [3..4] speed 0.01 mph (little-endian), [6] incline; 17-byte status (Bowflex): [14] speed
 //   0.1 km/h, [7..8] kcal, [11] incline. Start the run on the console.
 namespace spirit {

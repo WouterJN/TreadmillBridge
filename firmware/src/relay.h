@@ -5,11 +5,10 @@ String relayZwiftJson();  // Zwift hills (beta): last gradient and the incline s
 
 #include <string>
 
-// RELAY (stage 2): the ESP32 is a BLE *server* that looks like the treadmill to the FitShow app
-// (same advertisement except the name, same 180A / FFF0 / FTMS layout), and passes everything
-// 1:1 between the app and the real treadmill. See docs/fitshow-app-analysis.md for why this works.
-//
-// Advertising only runs while the bridge is connected to the treadmill.
+// RELAY: the ESP32 is a BLE *server* that looks like the treadmill to apps (same advertisement except the name,
+// same 180A / FFF0 / FTMS layout). FitShow traffic passes 1:1 between the app and the treadmill; FTMS passes 1:1
+// too, or is made from the treadmill's status for treadmills without FTMS (see relay.cpp). Advertising only runs
+// while the bridge is connected to the treadmill.
 
 void relaySetup();  // after NimBLEDevice::init()
 void relayLoop();   // forwards queued app writes to the treadmill

@@ -44,6 +44,9 @@ update when its version is higher than the installed one.
 - A device that fails to connect, or offers nothing the bridge can use, is skipped for a while so another
   treadmill nearby gets its turn; retries wait longer after repeated failures (up to 30 s).
 - A device that offers the FitShow service but never answers is let go after 20 s (automatic choice only).
+- Treadmills the bridge can only read (True, a foot sensor used as the treadmill) now refuse Start at once
+  instead of waiting for a belt that never starts.
+- Error texts say "an app" instead of "the FitShow app": any app connected to the bridge counts.
 
 ## [0.18.0] - 2026-12-14
 

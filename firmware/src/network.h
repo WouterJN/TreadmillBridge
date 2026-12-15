@@ -1,12 +1,9 @@
 #pragma once
 #include <Arduino.h>
 
-// Wi-Fi, mDNS (treadmill-bridge.local), OTA updates and the web pages:
-//   /          status (auto-refresh)
-//   /log       log of everything the bridge sees
-//   /services  GATT dump of the treadmill
-//   /send?hex= send a READ command (payload only, framing is added)
-//   /update    upload new firmware.bin (login admin / OTA_PASSWORD)
+// Wi-Fi (station, setup hotspot, roaming), mDNS (treadmill-bridge.local), OTA (PlatformIO and /update upload),
+// the dashboard (web/index.html) and the JSON API (/api/...). The full route list is in startServices().
+// Everything needs the admin login except STOP / pause / disarm and the first-start setup.
 void networkSetup();
 void networkLoop();
 String networkWifiJson();  // Wi-Fi + hotspot state

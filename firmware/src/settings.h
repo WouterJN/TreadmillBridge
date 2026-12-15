@@ -5,10 +5,10 @@
 // Defaults come from include/config.h / secrets.h. "Reset to defaults" erases the stored values.
 struct Settings {
   // Bluetooth
-  String bridgeName;      // advertised to the FitShow app (max 29 chars)        [restart]
-  bool relayEnabled;
-  uint8_t ftmsMode;       // FTMS for apps: 0 = auto (treadmill's own if it has one, else translated), 1 = always translate      // pose as the treadmill for the FitShow app            [restart]
-  String treadmillAddr;   // lock onto this treadmill ("" = first FitShow/FTMS)   [restart]
+  String bridgeName;      // the name apps see (max 29 chars)                    [restart]
+  bool relayEnabled;      // pose as the treadmill for apps (relay.cpp)          [restart]
+  uint8_t ftmsMode;       // FTMS for apps: 0 = auto (treadmill's own if it has one, else translated), 1 = always translate [restart]
+  String treadmillAddr;   // only this treadmill ("" = automatic: the one from before, else the strongest)  [restart]
   // Control
   bool requireArm;        // START needs "Arm" first (off by default)
   float maxSpeed;         // km/h, 1..18
@@ -44,7 +44,7 @@ struct Settings {
   // Maintenance reminder (e.g. lubricate the belt): every maintKm km or maintDays days, 0 = off
   int maintKm;
   int maintDays;
-  // Firmware updates: check GitHub (UPDATE_REPO) once a day for a newer release
+  // Firmware updates: check GitHub (UPDATE_REPO) weekly (Sunday ~03:30, only while idle) for a newer release
   bool updateCheck;
   bool updateBeta;  // also offer pre-releases (beta channel)
   // Clock (for the workout history)
@@ -85,9 +85,9 @@ void settingsLoad();
 // error on invalid input. restartNeeded is set when a [restart] setting changed.
 bool settingsUpdate(const std::function<bool(const char* key, String& value)>& get, bool& restartNeeded, String& error);
 void settingsReset();
-void settingsSetRequireArm(bool on);
+void settingsSetRequireArm(bool on);  // from Home Assistant (switch "Arming required")
 void settingsSetWifi(const String& ssid, const String& pass);  // from the setup page
-void settingsSetAdminPassword(const String& pass);           // first start  // from Home Assistant (switch "Arming required")
+void settingsSetAdminPassword(const String& pass);           // first start
 String settingsJson();  // passwords are never returned, only whether they are set
 String settingsBackupJson();  // like settingsJson, plus the Wi-Fi and MQTT passwords (not the admin password)
 // Restores settings from a backup / settings JSON (flat keys, as settingsBackupJson writes them).

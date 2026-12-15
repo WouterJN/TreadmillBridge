@@ -8,6 +8,10 @@
 
 #include <initializer_list>
 
+// Implementation of brands.h, one section per brand in the same order. The byte layouts are documented in
+// brands.h; comments here only explain what the layout does not show. Every parser checks lengths first and
+// returns false on anything unexpected (fuzzed with random input).
+
 namespace brands {
 
 namespace {

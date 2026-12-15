@@ -196,10 +196,12 @@ uint32_t gConnectedAt = 0;
 uint32_t gFramesRx = 0;
 bool gWarnedSilent = false;
 
-// FTMS (standard protocol) test state
-bool gHasFtms = false;
+// FTMS (the standard fitness-machine protocol)
+bool gHasFtms = false;    // the treadmill's FTMS data could be subscribed to
 bool gTechnogym = false;  // Technogym MyRun: FTMS with a coded "request control"
-NimBLERemoteCharacteristic* gFtmsCp = nullptr;  // control point, used only by control.cpp
+// The treadmill's FTMS control point. Written by control.cpp (the bridge's own control), by the relay for apps
+// (their writes passed on unchanged), and for KICKR RUN's incline.
+NimBLERemoteCharacteristic* gFtmsCp = nullptr;
 uint8_t gFtmsRespOp = 0, gFtmsRespResult = 0;
 uint32_t gFtmsRespMs = 0;
 ftms::TreadmillData gLastFtms;
@@ -250,27 +252,31 @@ uint32_t gBrRxAt = 0;                // last status from the treadmill itself (t
 uint32_t gHnkReadyAt = 0;
 bool gEchS4 = false;   // Echelon Stride 4 (a different connect/start sequence)
 bool gEsang = false;   // Eslinker "ESANGLINKER" (pairing + control); other Eslinker pads: status only
-brands::Reading gBrCur;  // Echelon / Eslinker: the reading built up from their separate notifications
+// The reading being built up, for brands that send their values in separate messages or only when they change
+// (most of them); brands that send a whole status each time use a local Reading instead.
+brands::Reading gBrCur;
 uint32_t gEchPollAt = 0;
 brands::spirit::Model gSpiritModel = brands::spirit::XT_OTHER;
-int gSpStep = 0;          // Spirit: direction of the last speed step (+1/-1), 0 = target reached
+// Spirit and Sole change speed (Spirit also incline) only by "button" steps: direction of the last step (+1/-1),
+// 2 = new target, direction not chosen yet, 0 = target reached.
+int gSpStep = 0;
 int gSpIncStep = 0;
 uint32_t gSpDistAt = 0;   // distance integrated from the speed (treadmills that do not send it)
 float gBrDistM = 0;
-Brand gBrand = BR_NONE;
-NimBLERemoteCharacteristic* gBrWrite = nullptr;
+Brand gBrand = BR_NONE;   // the brand in use (BR_NONE: FitShow, WalkingPad or plain FTMS)
+NimBLERemoteCharacteristic* gBrWrite = nullptr;  // where its commands go; nullptr = status only (True, foot sensor)
 uint32_t gBrLastTx = 0;
-uint8_t gBrCounter = 0;
+uint8_t gBrCounter = 0;   // message counter some protocols carry (PitPat, Echelon)
 bool gBrFramed = false;  // PitPat: requests wrapped as 4D 00 <counter> <len>
 brands::sperax::Assembler gSpxAsm;
 brands::domyos::Joiner gDomJoin;
-brands::Reading gBrLast;
+brands::Reading gBrLast;  // the previous reading: changes are logged, a new run is noticed
 bool gBrLogged = false;
-uint32_t gBrMs = 0, gBrSecsAt = 0;
+uint32_t gBrMs = 0, gBrSecsAt = 0;  // workout time counted by the bridge (brands that send none) and its last tick
 std::deque<brands::Write> gBrQueue;  // commands, written one by one with their gaps
 uint32_t gBrNextTx = 0;
 uint16_t gBrTarget100 = 100;  // last speed asked for (km/h x100): a start (or resume) runs at it
-int gBrIncline = 0;  // Domyos sends no time: counted here while the belt moves
+int gBrIncline = 0;           // last incline asked for: sent with the start and with speed changes
 
 // Own-protocol brand from the advertised name (BR_NONE if the name tells nothing). Order matters: Bowflex before
 // Nautilus (Bowflex T-series also match the Nautilus names), Spirit first (its names are the most specific).
@@ -606,8 +612,8 @@ bool readChr(NimBLERemoteService* svc, uint16_t uuid, uint8_t* out, size_t cap, 
   return true;
 }
 
-// Standard FTMS: read capabilities and subscribe to data + status.
-// Nothing is written to the control point (0x2AD9), so it cannot move the belt.
+// Standard FTMS: read capabilities and ranges, subscribe to data + status. Nothing here moves the belt: the only
+// writes are the unlocks some brands need before their control point listens (Merach, Ypoo, Technogym).
 bool setupFtms() {
   NimBLERemoteService* svc = gClient->getService(kFtms);
   if (!svc) {
@@ -644,7 +650,7 @@ bool setupFtms() {
   bool data = subscribe(svc->getCharacteristic(NimBLEUUID(ftms::UUID_TREADMILL_DATA)), onFtmsData);
   bool machine = subscribe(svc->getCharacteristic(NimBLEUUID(ftms::UUID_MACHINE_STATUS)), onFtmsMachine);
   bool training = subscribe(svc->getCharacteristic(NimBLEUUID(ftms::UUID_TRAINING_STATUS)), onFtmsTraining);
-  // Subscribing to the control point only enables its replies; nothing is written here.
+  // Subscribing to the control point only enables its replies.
   gFtmsCp = svc->getCharacteristic(NimBLEUUID(ftms::UUID_CONTROL_POINT));
   if (gFtmsCp && !subscribe(gFtmsCp, onFtmsCp)) gFtmsCp = nullptr;
   logf("FTMS control point: %s", gFtmsCp ? "available" : "not available");
@@ -1256,7 +1262,7 @@ bool wpControl(const uint8_t* p, size_t len) {
       wpQueue(walkingpad::CMD_SPEED, p[2]);
       return true;
     case 0x03:  // stop
-    case 0x06:  // pause (older bridges)
+    case 0x06:  // pause, as older bridge versions sent it
     case 0x0A:  // pause, as the FitShow app sends it
       gWpQueue.clear();  // a stop goes first, and twice in case the pad ignored one
       wpQueue(walkingpad::CMD_SPEED, 0);
@@ -1267,7 +1273,7 @@ bool wpControl(const uint8_t* p, size_t len) {
   }
 }
 
-// ---------- own-protocol treadmills (PitPat, Sperax, Domyos) ----------
+// ---------- own-protocol treadmills (lib/Brands) ----------
 
 // Brands whose status has no workout time and distance: the bridge counts them itself from the belt speed.
 bool brandCounts(Brand b) {
@@ -1700,7 +1706,7 @@ bool brControl(const uint8_t* p, size_t len) {
       return true;
     }
     case 0x03:  // stop
-    case 0x06:  // pause (older bridges)
+    case 0x06:  // pause, as older bridge versions sent it
     case 0x0A:  // pause, as the FitShow app sends it
       for (int i = 0; i < 2; i++) {  // twice: one write can get lost
         switch (gBrand) {
@@ -1797,7 +1803,7 @@ void brLoop(uint32_t now) {
     return;
   }
   if ((int32_t)(now - gBrNextTx) < 0) return;
-  // Spirit: one "button" step at a time towards the target, with a fresh status in between.
+  // Sole: one "button" step at a time towards the target speed, with a fresh status in between.
   if (gBrand == BR_SOLE && gSpStep && gLastStatus.state == 3 && now - gLastStatusMs < 1500 && gLastStatusMs > gBrLastTx) {
     int diff = (int)gBrTarget100 - (int)gLastStatus.speedRaw * 10;
     int step = gSoleInfo.imperial ? 16 : 10;  // one button step: 0.1 mph or 0.1 km/h
@@ -1953,7 +1959,7 @@ void drainRx() {
       brHandle(p);
       continue;
     }
-    relayFromTreadmill(p.src, p.data, p.len);  // 1:1 to the FitShow app, if connected
+    relayFromTreadmill(p.src, p.data, p.len);  // to connected apps: FitShow 1:1, FTMS when passed through
     if (p.src != SRC_FITSHOW) {
       handleFtms(p);
       continue;
@@ -2122,7 +2128,7 @@ bool wifiControl(const uint8_t* p, size_t len) {
 
 void treadmillSetup() {
   gRxQueue = xQueueCreate(32, sizeof(Packet));
-  NimBLEDevice::init(cfg.bridgeName.c_str());  // GAP device name the FitShow app sees for the relay
+  NimBLEDevice::init(cfg.bridgeName.c_str());  // GAP device name apps see for the relay
   NimBLEScan* scan = NimBLEDevice::getScan();
   scan->setScanCallbacks(&gScanCallbacks, false);
   scan->setActiveScan(true);  // ask for scan responses: that is where names usually are
@@ -2276,7 +2282,9 @@ bool treadmillLastFtms(ftms::TreadmillData& out, uint32_t& ageMs) {
   return true;
 }
 
-// ---------- control (used only by control.cpp, which enforces the safety limits) ----------
+// ---------- control ----------
+// The bridge's own control comes only from control.cpp (limits, STOP always, auto-stop). The relay also calls
+// treadmillFitshowControl for apps whose FTMS commands are translated (treadmills without FTMS).
 
 bool treadmillConnected() {
   if (gWifiMode) return gWifiUp;
@@ -2290,9 +2298,12 @@ const char* treadmillBrand() { return treadmillConnected() ? kBrandNames[gBrand]
 bool treadmillHasFtmsControl() { return treadmillConnected() && gFtmsCp; }
 bool treadmillHasFtms() { return treadmillConnected() && gHasFtms; }
 
+// A FitShow control payload (53 ..): sent as is to a FitShow treadmill, translated for the others. False = not
+// sent (status-only brands have nothing to send it to).
 bool treadmillFitshowControl(const uint8_t* payload, size_t len) {
   if (!treadmillHasFitshow()) return false;
   if (gWifiMode) return wifiControl(payload, len);
+  if (gBrand != BR_NONE && !gBrWrite) return false;  // status only: run it from its console
   if (!gWriteChr) return gBrWrite ? brControl(payload, len) : wpControl(payload, len);
   return sendFrame(payload, len);
 }
@@ -2319,7 +2330,7 @@ bool treadmillFtmsLastResponse(uint8_t& op, uint8_t& result, uint32_t& ageMs) {
 // ---------- relay writes (app -> treadmill), raw and unchanged ----------
 
 bool treadmillRelayWriteFitshow(const uint8_t* data, size_t len) {
-  if (!treadmillConnected() || !gWriteChr) return false;  // not for a WalkingPad: the FitShow app cannot drive it
+  if (!treadmillConnected() || !gWriteChr) return false;  // FitShow treadmills only (a WalkingPad or brand does not understand it)
   gLastTx = millis();
   return gWriteChr->writeValue(data, len, !gWriteChr->canWriteNoResponse());
 }

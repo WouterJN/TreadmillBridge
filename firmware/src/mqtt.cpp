@@ -391,7 +391,8 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
       else gWantSpeed = controlTargetSpeed();
       if (!controlSetTarget(gWantSpeed, gWantIncline, err)) logf("MQTT: target refused: %s", err.c_str());
     } else if (relayAppConnected()) {
-      // FitShow app workout: change only what HA changed, keep the other value as the treadmill reports it.
+      // App workout (an app is connected to the bridge): change only what HA changed, keep the other value as the
+      // treadmill reports it.
       float spd;
       int inc;
       if (controlReported(spd, inc)) {

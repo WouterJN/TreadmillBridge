@@ -542,4 +542,6 @@
 "ProForm / NordicTrack over Wi-Fi":"ProForm / NordicTrack via wifi",
 "Older iFit consoles with Wi-Fi: the console's IP address. Reads it and sets speed and incline; start and stop stay on the console. Empty = the treadmill is found over Bluetooth.":"Oudere iFit-consoles met wifi: het IP-adres van de console. Leest hem uit en zet snelheid en helling; starten en stoppen blijft op de console. Leeg = de loopband wordt via Bluetooth gevonden.",
 "e.g. 192.168.1.50":"bijv. 192.168.1.50",
-"free":"vrij"}
+"free":"vrij",
+"Empty = automatic: the treadmill from before, else the strongest nearby.":"Leeg = automatisch: de loopband van de vorige keer, anders de sterkste in de buurt.",
+"automatic":"automatisch"}
