@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" role="img" aria-labelledby="t d" font-family="Inter,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
+<title id="t">How Treadmill Bridge connects everything</title>
+<desc id="d">The treadmill and optional sensors connect to the bridge. The bridge connects to training apps, sports watches, the browser, Home Assistant and upload services.</desc>
+<defs>
+<marker id="bt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#4cc2ff"/></marker>
+<marker id="wf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#3ccf7e"/></marker>
+<marker id="net" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#f5b942"/></marker>
+</defs>
+<style>.c{fill:#1a1f26;stroke:#333c48}.h{fill:#f1f4f8;font-size:19px;font-weight:700}.s{fill:#a9b3c0;font-size:15.5px}.k{fill:#a9b3c0;font-size:14px;font-weight:600;letter-spacing:.06em}.l{font-size:14.5px;font-weight:600}.w{fill:none;stroke-width:2.5}</style>
+<rect width="1000" height="640" rx="18" fill="#0f1216"/>
+<text x="24" y="38" class="k">YOU HAVE</text>
+<text x="700" y="38" class="k">YOU CAN USE, TOGETHER</text>
+<rect class="c" x="24" y="130" width="236" height="150" rx="12"/>
+<text x="42" y="181.0" class="h">Your treadmill</text>
+<text x="42" y="204.0" class="s">FTMS, FitShow,</text>
+<text x="42" y="225.0" class="s">WalkingPad and 20+ other</text>
+<text x="42" y="246.0" class="s">brands</text>
+<rect class="c" x="24" y="390" width="236" height="104" rx="12"/>
+<text x="42" y="428.5" class="h">Sensors (optional)</text>
+<text x="42" y="451.5" class="s">Heart-rate strap</text>
+<text x="42" y="472.5" class="s">Foot sensor</text>
+<rect x="385" y="56" width="200" height="510" rx="16" fill="#16202a" stroke="#4cc2ff" stroke-width="2.5"/>
+<text x="485" y="102" class="h" text-anchor="middle" style="font-size:25px">Treadmill</text>
+<text x="485" y="132" class="h" text-anchor="middle" style="font-size:25px;fill:#4cc2ff">Bridge</text>
+<text x="485" y="160" class="s" text-anchor="middle">a €5 ESP32</text>
+<text x="409" y="202" class="h">Shares</text>
+<text x="409" y="223" class="s">one treadmill with</text>
+<text x="409" y="242" class="s">all your devices</text>
+<text x="409" y="278" class="h">Translates</text>
+<text x="409" y="299" class="s">every protocol to</text>
+<text x="409" y="318" class="s">standard FTMS</text>
+<text x="409" y="354" class="h">Coaches</text>
+<text x="409" y="375" class="s">runs your programs,</text>
+<text x="409" y="394" class="s">no phone needed</text>
+<text x="409" y="430" class="h">Guards</text>
+<text x="409" y="451" class="s">speed limits and</text>
+<text x="409" y="470" class="s">auto-stop</text>
+<text x="409" y="506" class="h">Records</text>
+<text x="409" y="527" class="s">every workout</text>
+<path class="w" stroke="#4cc2ff" d="M264 205H381" marker-end="url(#bt)" marker-start="url(#bt)"/>
+<text x="322.5" y="196" class="l" text-anchor="middle" fill="#4cc2ff">Bluetooth</text>
+<path class="w" stroke="#4cc2ff" d="M264 442H381" marker-end="url(#bt)"/>
+<text x="322.5" y="433" class="l" text-anchor="middle" fill="#4cc2ff">Bluetooth</text>
+<rect class="c" x="700" y="56" width="276" height="75" rx="12"/>
+<text x="718" y="90.5" class="h">Training apps</text>
+<text x="718" y="113.5" class="s">Zwift, Kinomap, FitShow, …</text>
+<path class="w" stroke="#4cc2ff" d="M589 96H696" marker-end="url(#bt)" marker-start="url(#bt)"/>
+<text x="642.5" y="87" class="l" text-anchor="middle" fill="#4cc2ff">Bluetooth</text>
+<rect class="c" x="700" y="143" width="276" height="75" rx="12"/>
+<text x="718" y="177.5" class="h">Zwift over Wi-Fi</text>
+<text x="718" y="200.5" class="s">also Rouvy and MyWhoosh</text>
+<path class="w" stroke="#3ccf7e" d="M589 183H696" marker-end="url(#wf)" marker-start="url(#wf)"/>
+<text x="642.5" y="174" class="l" text-anchor="middle" fill="#3ccf7e">Wi-Fi</text>
+<rect class="c" x="700" y="230" width="276" height="75" rx="12"/>
+<text x="718" y="264.5" class="h">Sports watch</text>
+<text x="718" y="287.5" class="s">Garmin, Polar, Coros, Suunto</text>
+<path class="w" stroke="#4cc2ff" d="M589 270H696" marker-end="url(#bt)"/>
+<text x="642.5" y="261" class="l" text-anchor="middle" fill="#4cc2ff">Bluetooth</text>
+<rect class="c" x="700" y="317" width="276" height="75" rx="12"/>
+<text x="718" y="351.5" class="h">Any browser</text>
+<text x="718" y="374.5" class="s">Dashboard, tablet, programs</text>
+<path class="w" stroke="#3ccf7e" d="M589 357H696" marker-end="url(#wf)" marker-start="url(#wf)"/>
+<text x="642.5" y="348" class="l" text-anchor="middle" fill="#3ccf7e">Wi-Fi</text>
+<rect class="c" x="700" y="404" width="276" height="75" rx="12"/>
+<text x="718" y="438.5" class="h">Home Assistant</text>
+<text x="718" y="461.5" class="s">Sensors, control, automations</text>
+<path class="w" stroke="#3ccf7e" d="M589 444H696" marker-end="url(#wf)" marker-start="url(#wf)"/>
+<text x="642.5" y="435" class="l" text-anchor="middle" fill="#3ccf7e">MQTT</text>
+<rect class="c" x="700" y="491" width="276" height="75" rx="12"/>
+<text x="718" y="525.5" class="h">Workout uploads</text>
+<text x="718" y="548.5" class="s">Strava, intervals.icu, …</text>
+<path class="w" stroke="#f5b942" d="M589 531H696" marker-end="url(#net)"/>
+<text x="642.5" y="522" class="l" text-anchor="middle" fill="#f5b942">Internet</text>
+<path class="w" stroke="#a9b3c0" d="M40 604H76"/><path d="M34 604l10-5v10zM82 604l-10-5v10z" fill="#a9b3c0"/>
+<text x="94" y="609" class="s">data and control</text>
+<path class="w" stroke="#a9b3c0" d="M236 604H272"/><path d="M280 604l-10-5v10z" fill="#a9b3c0"/>
+<text x="292" y="609" class="s">data only</text>
+<text x="976" y="609" class="s" text-anchor="end">Bluetooth: the treadmill plus two others at a time</text>
+</svg>

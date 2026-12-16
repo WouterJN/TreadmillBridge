@@ -20,17 +20,7 @@ exported or uploaded wherever you like). No app, no cloud, no account.
 
 ![Treadmill Bridge in action: dashboard, tablet mode, programs, workout history and settings](docs/demo.gif)
 
-```
-                                                    ┌──►  FTMS apps (Zwift, Kinomap, QZ, …)
- Treadmill  ◄── BLE ──►  ESP32 Treadmill  ◄── BLE ──┼──►  FitShow app
- (FTMS, FitShow,            Bridge                  └──►  Sports watch as footpod (optional)
-  WalkingPad and                │
-  other brands)                 ├── Wi-Fi ◄──►  Zwift over Wi-Fi (DIRCON, optional)
-                                ├── MQTT  ◄──►  Home Assistant (auto-discovery)
-                                ├── Wi-Fi ◄──►  Web dashboard, tablet mode, programs
-                                ├── HTTPS  ──►  Strava, intervals.icu, Runalyze, … (optional)
-                                └── BLE   ◄───  Heart-rate strap (optional)
-```
+![How it works: your treadmill (FTMS, FitShow, WalkingPad and 20+ other brands) and optional heart-rate strap and foot sensor connect to the bridge over Bluetooth. The bridge shares them with training apps and sports watches over Bluetooth, Zwift and any browser over Wi-Fi, Home Assistant over MQTT, and Strava and other upload services over the internet.](docs/how-it-works.svg)
 
 ## What you can do with it
 
