@@ -20,6 +20,7 @@ cat <<'MD'
 |---|---|
 | `treadmill-bridge-full.bin` / `treadmill-bridge-ota.bin` | Classic ESP32 (ESP32 DevKit, ESP32-PICO, …) |
 | `treadmill-bridge-esp32s3-full.bin` / `-ota.bin` | ESP32-S3 boards |
+| `treadmill-bridge-esp32s3-octal-full.bin` / `-ota.bin` | ESP32-S3 boards with 8 MB octal PSRAM (N8R8, N16R8, XIAO ESP32S3) |
 | `treadmill-bridge-esp32c3-full.bin` / `-ota.bin` | ESP32-C3 boards |
 | `SHA256SUMS.txt` | Checksums |
 

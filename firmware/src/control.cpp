@@ -334,8 +334,8 @@ bool controlSetTarget(float speedKmh, int incline, String& error, bool fromProgr
   // Arming is only needed to START; a running belt can always be adjusted.
   if (gPhase == Phase::Idle && relayAppConnected()) {
     // Workout started from an app connected to the bridge: adjust speed/incline on the treadmill directly with
-    // FitShow 53 02 (the command the FitShow app itself uses; translated for brands). Start/stop stay with the app;
-    // STOP here always works.
+    // FitShow 53 02 (the command the FitShow app itself uses; translated for brands). Starting stays with the app;
+    // STOP from the bridge is still sent (controlStop).
     float spd = 0;
     bool moving = false, running = false;
     if (!beltReport(spd, moving, running) || !running) { error = "no workout running in the app"; return false; }

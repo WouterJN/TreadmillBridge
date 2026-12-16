@@ -150,6 +150,7 @@ static String statusJson() {
   j += ",\"fitshow\":" + String(treadmillHasFitshow() ? "true" : "false");
   j += ",\"ftms_control\":" + String(treadmillHasFtmsControl() ? "true" : "false");
   j += ",\"brand\":\"" + String(treadmillBrand()) + "\"";
+  j += ",\"stop_by\":\"" + String(treadmillStopBy()) + "\"";
   j += ",\"app_connected\":" + String(relayAppConnected() ? "true" : "false");
   j += ",\"treadmill\":\"" + jsonEsc(treadmillStateText()) + "\"";
   j += ",\"relay\":\"" + jsonEsc(relayStateText()) + "\"";

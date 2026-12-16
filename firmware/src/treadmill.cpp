@@ -2298,6 +2298,18 @@ const char* treadmillBrand() { return treadmillConnected() ? kBrandNames[gBrand]
 bool treadmillHasFtmsControl() { return treadmillConnected() && gFtmsCp; }
 bool treadmillHasFtms() { return treadmillConnected() && gHasFtms; }
 
+// Keep in step with the stop in wifiControl and brControl, and with the Start / stop column of the README.
+const char* treadmillStopBy() {
+  if (gWifiMode) return "console";
+  if (gBrand == BR_KICKRUN) return "paddle";
+  if (gBrand != BR_NONE) {
+    bool can = gBrWrite && !(gBrand == BR_SPIRIT && gSpiritModel == brands::spirit::XT_OTHER) &&
+               !(gBrand == BR_ESLINKER && !gEsang);
+    return can ? "bridge" : "console";
+  }
+  return treadmillHasFitshow() || treadmillHasFtmsControl() ? "bridge" : "console";
+}
+
 // A FitShow control payload (53 ..): sent as is to a FitShow treadmill, translated for the others. False = not
 // sent (status-only brands have nothing to send it to).
 bool treadmillFitshowControl(const uint8_t* payload, size_t len) {

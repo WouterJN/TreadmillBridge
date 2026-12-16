@@ -711,7 +711,7 @@ function render(j){S=j;renderTablet(j);const c=j.control,m=metrics(j);lim=c.limi
  $('b-start').disabled=!((c.armed||!needArm)&&c.phase==='idle'&&j.connected&&!j.app_connected);
  if((running()||paused())&&Date.now()-dirty>4000){tSpeed=clampSp(c.target_kmh);tInc=clampIn(c.target_incline);showTargets()}
  else if(appRun()&&Date.now()-dirty>4000){tSpeed=clampSp(m.speed);tInc=clampIn(m.inc);showTargets()}
- const msg=$('msg');if(j.app_connected&&!running())banner(msg,T(appRun()?'App workout: speed and incline changes here are sent to the treadmill too.':'An app is connected: start the workout in the app.')+' '+T('STOP here always works.'),'info');
+ const msg=$('msg');if(j.app_connected&&!running())banner(msg,T(appRun()?'App workout: speed and incline changes here are sent to the treadmill too.':'An app is connected: start the workout in the app.')+' '+T(!j.connected?'':j.stop_by==='console'?'This treadmill can only be stopped on its own console.':j.stop_by==='paddle'?'STOP here waits for a push on the treadmill\'s paddle.':'STOP works here too.'),'info');
  else if(msg.classList.contains('info'))banner(msg,'');
  if(!j._cached)hbWant=running();
  const kv=[['Treadmill',j.treadmill],['FitShow relay',j.relay],['Home Assistant',j.mqtt],['Zwift over Wi-Fi',j.dircon],['IP address',j.ip],['Wi-Fi signal',j.rssi+' dBm'],

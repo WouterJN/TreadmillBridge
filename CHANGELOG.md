@@ -3,7 +3,7 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
-## [Unreleased]
+## [0.19.0] - 2026-12-16
 
 ### New
 - More treadmills: **Sperax P3 Max** (with incline), **KingSmith** C2 / G1 / G1 Pro / MX16 / X21 / K12 Pro / K9,
@@ -52,6 +52,8 @@ update when its version is higher than the installed one.
   turn up, like the treadmill search, and say when the setting must be turned on and saved first.
 - Error texts say "an app" instead of "the FitShow app": any app connected to the bridge counts.
   The Home Assistant sensor "FitShow app connected" is now called "App connected"; its entity ID stays the same.
+- The dashboard says what STOP does on your treadmill: it stops the belt, it waits for the treadmill's paddle (Wahoo
+  KICKR RUN), or the treadmill can only be stopped on its own console. Before, it said that STOP always works.
 
 ## [0.18.0] - 2026-12-14
 
