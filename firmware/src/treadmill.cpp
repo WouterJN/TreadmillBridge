@@ -373,6 +373,10 @@ bool ftmsNotTreadmill(const NimBLEAdvertisedDevice* dev, const NimBLEUUID& ftmsU
 }
 
 class ScanCallbacks : public NimBLEScanCallbacks {
+  // The found devices are only freed here, in the BLE task itself: freeing them from the loop (a scan started with
+  // "clear the results") can hit a device this task is still handing to onResult, and crash.
+  void onScanEnd(const NimBLEScanResults&, int) override { NimBLEDevice::getScan()->clearResults(); }
+
   std::vector<std::string> seen_;  // addresses already logged once ("seen ..." lines)
 
   // Runs in the BLE task for every advertisement (and scan response): keep it short, no blocking calls.
@@ -511,8 +515,7 @@ void attemptFailed(uint32_t skipMs) {
 
 void startScan() {
   if (gScansPaused) return;
-  NimBLEScan* scan = NimBLEDevice::getScan();
-  if (!scan->isScanning()) scan->start(5000, false, true);  // 5 s windows, restarted by loop
+  bleScanStart(5000);  // 5 s windows, restarted by loop
 }
 
 // ---------- connection ----------
@@ -2466,7 +2469,13 @@ void bleScansPause(bool on) {
   if (!on) return;
   NimBLEScan* scan = NimBLEDevice::getScan();
   if (scan->isScanning()) scan->stop();
+  delay(100);  // the BLE task may still be busy with the last device
   scan->clearResults();
+}
+
+void bleScanStart(uint32_t ms) {
+  NimBLEScan* scan = NimBLEDevice::getScan();
+  if (!scan->isScanning()) scan->start(ms, true);  // true = leave the earlier results alone, see onScanEnd
 }
 
 bool bleScansPaused() { return gScansPaused; }

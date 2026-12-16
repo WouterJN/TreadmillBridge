@@ -36,6 +36,7 @@ bool treadmillConnected();
 // No new Bluetooth scans (treadmill search, heart-rate strap) while on: frees RAM for an HTTPS connection.
 void bleScansPause(bool on);
 bool bleScansPaused();
+void bleScanStart(uint32_t ms);  // the only way to start a scan (safe with the BLE task); nothing if one runs already
 bool treadmillHasFitshow();
 bool treadmillHasFtmsControl();
 bool treadmillHasFtms();  // treadmill offers FTMS (0x1826) itself

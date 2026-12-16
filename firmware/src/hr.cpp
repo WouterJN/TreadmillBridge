@@ -83,8 +83,7 @@ void hrNoteAdvert(const NimBLEAdvertisedDevice* dev) {
 
 void hrScanNow() {
   if (bleScansPaused()) return;
-  NimBLEScan* scan = NimBLEDevice::getScan();
-  if (!scan->isScanning()) scan->start(10000, false, true);
+  bleScanStart(10000);
 }
 
 // Every loop: keeps the chosen strap connected. Connects asynchronously (the loop keeps running) only when the
@@ -127,8 +126,7 @@ void hrLoop() {
   // not seen recently: search a little (shares the radio with Wi-Fi and the treadmill)
   if ((int32_t)(now - gNextScan) >= 0) {
     gNextScan = now + 30000;
-    NimBLEScan* scan = NimBLEDevice::getScan();
-    if (!scan->isScanning()) scan->start(4000, false, true);
+    bleScanStart(4000);
   }
 }
 

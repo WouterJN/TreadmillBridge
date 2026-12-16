@@ -90,8 +90,7 @@ void podNoteAdvert(const NimBLEAdvertisedDevice* dev) {
 
 void podScanNow() {
   if (bleScansPaused()) return;
-  NimBLEScan* scan = NimBLEDevice::getScan();
-  if (!scan->isScanning()) scan->start(10000, false, true);
+  bleScanStart(10000);
 }
 
 void podLoop() {
@@ -139,8 +138,7 @@ void podLoop() {
   }
   if ((int32_t)(now - gSearchAt) >= 0) {  // not seen lately: look for it a little
     gSearchAt = now + 30000;
-    NimBLEScan* scan = NimBLEDevice::getScan();
-    if (!scan->isScanning()) scan->start(4000, false, true);
+    bleScanStart(4000);
   }
 }
 

@@ -15,6 +15,7 @@ update when its version is higher than the installed one.
 - **Tablet mode on a phone**: everything fits, and STOP is always in view.
 - **Speed and incline** can be changed from the page and Home Assistant when the belt was started on the treadmill
   itself, for example after a program.
+- A crash while the bridge was searching for a treadmill that is switched off.
 - A crash when a phone with the page open fell behind (locked, weak Wi-Fi).
 - A workout is kept in the history when the bridge loses power or restarts halfway.
 - STOP at high speed is no longer reported as not confirmed while the belt is still slowing down.
