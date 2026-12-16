@@ -28,6 +28,7 @@
   esp-web-install-button button[slot="activate"] { font: 600 17px system-ui, sans-serif; background: var(--accent); color: #04121c;
     border: 0; border-radius: 10px; padding: 14px 28px; cursor: pointer; }
   .warn { color: #fbbf24; }
+  .how { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 14px; }
   .dim { color: var(--dim); font-size: 14px; }
 </style>
 </head>
@@ -35,6 +36,10 @@
 <main>
   <h1>Treadmill Bridge</h1>
   <p class="ver">Web installer · firmware {{VERSION}} · <a href="https://github.com/WouterJN/TreadmillBridge">GitHub</a></p>
+
+  <p>A small ESP32 board between your treadmill and everything else: training apps, Zwift, sports watches, Home
+    Assistant and your browser, all at the same time.</p>
+  <a href="how-it-works.svg"><img class="how" src="how-it-works.svg" width="1000" height="640" alt="Your treadmill and optional sensors connect to the bridge; the bridge connects to training apps, sports watches, the browser, Home Assistant and upload services."></a>
 
   <div class="card install">
     <esp-web-install-button manifest="manifest.json">
@@ -53,7 +58,7 @@
   </div>
 
   <div class="card">
-    <h2>How it works</h2>
+    <h2>How to install</h2>
     <ol>
       <li>Connect an ESP32, ESP32-S3 or ESP32-C3 board with at least 4 MB flash to this computer with a USB data cable.
         The installer picks the right firmware for the chip.</li>

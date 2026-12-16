@@ -5,7 +5,7 @@ name: Web installer
 on:
   push:
     branches: [main]
-    paths: ["site/**", "scripts/site.sh"]
+    paths: ["site/**", "scripts/site.sh", "docs/how-it-works.svg"]
   workflow_dispatch:
 
 permissions:

@@ -174,7 +174,7 @@ void sendDiscovery() {
   String on = ",\"pl_on\":\"ON\",\"pl_off\":\"OFF\"";
   announce("binary_sensor", "connected", "Treadmill connected",
            String("\"stat_t\":\"") + kState + "\",\"val_tpl\":\"{{ value_json.connected }}\",\"dev_cla\":\"connectivity\"" + on);
-  announce("binary_sensor", "app_connected", "FitShow app connected",
+  announce("binary_sensor", "app_connected", "App connected",
            String("\"stat_t\":\"") + kState + "\",\"val_tpl\":\"{{ value_json.app }}\",\"ic\":\"mdi:cellphone-link\"" + on);
   announce("binary_sensor", "running", "Belt running",
            String("\"stat_t\":\"") + kState + "\",\"val_tpl\":\"{{ value_json.running }}\",\"dev_cla\":\"running\"" + on);

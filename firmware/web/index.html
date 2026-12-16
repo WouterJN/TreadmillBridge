@@ -379,7 +379,7 @@ repeat 4          ... lines ... end</pre>
    <div class="tile"><div class="l">Steps</div><div class="v" id="st-steps">–</div></div>
    <div class="tile"><div class="l">Workouts</div><div class="v" id="st-wo">–</div></div>
   </div>
-  <p class="note">Counted by the bridge for every workout (bridge, Home Assistant, FitShow app or console) and kept in its flash.
+  <p class="note">Counted by the bridge for every workout (bridge, Home Assistant, an app or console) and kept in its flash.
   Home Assistant makes day / week / month totals from these sensors.</p></div>
  <div class="card"><h2>Current workout</h2><div class="kv" id="st-cur"></div></div>
  <div class="card"><h2>Last workout</h2><div class="kv" id="st-last"></div></div>
@@ -702,12 +702,12 @@ function render(j){S=j;renderTablet(j);const c=j.control,m=metrics(j);lim=c.limi
  const fs=j.fitshow_status||{},pb=$('prob');
  if(j.connected&&(fs.state_code===5||fs.state_code===6))banner(pb,fs.state_code===5?T('Treadmill FAULT{c}: check the console.',{c:fs.code!==undefined?' ('+T('code')+' '+fs.code+')':''}):'Safety key removed or treadmill in sleep mode.');
  else banner(pb,'');
- $('src').textContent=m.src?(T('Data')+': '+m.src+(j.app_connected?' · '+T('FitShow app connected through the bridge'):'')):'No live data';
+ $('src').textContent=m.src?(T('Data')+': '+m.src+(j.app_connected?' · '+T('app connected through the bridge'):'')):'No live data';
  const arm=$('b-arm'),needArm=lim.require_arm!==false;arm.style.display=needArm?'':'none';$('armhint').style.display=needArm?'':'none';arm.classList.toggle('armed',c.armed);arm.textContent=c.armed?(T('Armed')+' '+fmtT(c.armed_left_s)):'Arm';
  $('b-start').disabled=!((c.armed||!needArm)&&c.phase==='idle'&&j.connected&&!j.app_connected);
  if((running()||paused())&&Date.now()-dirty>4000){tSpeed=clampSp(c.target_kmh);tInc=clampIn(c.target_incline);showTargets()}
  else if(appRun()&&Date.now()-dirty>4000){tSpeed=clampSp(m.speed);tInc=clampIn(m.inc);showTargets()}
- const msg=$('msg');if(j.app_connected&&!running())banner(msg,T(appRun()?'FitShow app workout: speed and incline changes here are sent to the treadmill too.':'The FitShow app is connected: start the workout in the app.')+' '+T('STOP here always works.'),'info');
+ const msg=$('msg');if(j.app_connected&&!running())banner(msg,T(appRun()?'App workout: speed and incline changes here are sent to the treadmill too.':'An app is connected: start the workout in the app.')+' '+T('STOP here always works.'),'info');
  else if(msg.classList.contains('info'))banner(msg,'');
  if(!j._cached)hbWant=running();
  const kv=[['Treadmill',j.treadmill],['FitShow relay',j.relay],['Home Assistant',j.mqtt],['Zwift over Wi-Fi',j.dircon],['IP address',j.ip],['Wi-Fi signal',j.rssi+' dBm'],

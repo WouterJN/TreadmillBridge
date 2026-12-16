@@ -13,7 +13,7 @@ training apps, Zwift over Wi-Fi, sports watches, Home Assistant, a heart-rate st
 
 Most treadmills accept one Bluetooth connection, speak one protocol, and keep their data to themselves.
 Treadmill Bridge takes that one connection and shares it. It is a **bridge** (one treadmill, many listeners),
-a **translator** (a dozen treadmill protocols become standard FTMS, so Zwift and Kinomap work), a **coach**
+a **translator** (more than 20 treadmill protocols become standard FTMS, so Zwift and Kinomap work), a **coach**
 (interval, hill and heart-rate programs, run by the bridge itself), a **remote control** (from Home Assistant, the
 browser or an app), a **dashboard** (on a phone, tablet or laptop) and a **logbook** (every workout as a chart,
 exported or uploaded wherever you like). No app, no cloud, no account.
@@ -21,6 +21,17 @@ exported or uploaded wherever you like). No app, no cloud, no account.
 ![Treadmill Bridge in action: dashboard, tablet mode, programs, workout history and settings](docs/demo.gif)
 
 ![How it works: your treadmill (FTMS, FitShow, WalkingPad and 20+ other brands) and optional heart-rate strap and foot sensor connect to the bridge over Bluetooth. The bridge shares them with training apps and sports watches over Bluetooth, Zwift and any browser over Wi-Fi, Home Assistant over MQTT, and Strava and other upload services over the internet.](docs/how-it-works.svg)
+
+## Quick start
+
+1. **Get an ESP32 board** for a few euros ([which one?](#which-esp32-should-i-buy)) and check that your
+   [treadmill is supported](#supported-treadmills).
+2. **Install from your browser:** plug the board into your computer, open the
+   **[web installer](https://wouterjn.github.io/TreadmillBridge/)** in Chrome or Edge, click *Install* and pick your Wi-Fi.
+3. **Switch on the treadmill** and open `http://treadmill-bridge.local`. The bridge finds the treadmill by itself; in your
+   training app, choose **"&lt;treadmill&gt; Bridge"**.
+
+More detail, and the steps for Home Assistant, watches and uploads: [Getting started](#getting-started).
 
 ## What you can do with it
 
@@ -57,7 +68,10 @@ applies to treadmills that have one. Whatever your treadmill speaks, your apps s
 | **FitShow** (service `FFF0`) | ✅ | ✅ | ✅ | ✅ | The FitShow app keeps working |
 | **Both FTMS and FitShow** | ✅ | ✅ | ✅ | ✅ | You choose which one your apps get |
 
-**Brand protocols** — recognised by the treadmill's Bluetooth name or service
+<details>
+<summary><b>Brand protocols: WalkingPad, KingSmith, PitPat, Sperax, Merach, Domyos, Spirit, Sole, Echelon, Technogym, Wahoo, Bowflex and more</b> (click for the full table)</summary>
+
+Recognised by the treadmill's Bluetooth name or service.
 
 | Treadmill | Read | Start / stop | Speed | Incline | Notes |
 |---|:-:|:-:|:-:|:-:|---|
@@ -88,6 +102,8 @@ applies to treadmills that have one. Whatever your treadmill speaks, your apps s
 | **Nautilus / Schwinn** | ✅ | — | — | — | Their speed cannot be set over Bluetooth |
 | **True / Assault / WdWay** (older True modules) | ✅ | — | — | — |  |
 | **Octane Zero Runner** — ZR7, ZR8 | ✅ | — | — | — | Speed from its pace |
+
+</details>
 
 **Over Wi-Fi and without Bluetooth**
 

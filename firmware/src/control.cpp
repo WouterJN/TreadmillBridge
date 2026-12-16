@@ -430,7 +430,7 @@ void controlLoop() {
       if (!gStopPause) {
         event("belt stopped");
       } else if (relayAppConnected()) {
-        event("paused (resume in the FitShow app)");
+        event("paused (resume in the app)");
       } else if (gProto == Proto::FitShow && st == fitshow::STATE_PAUSED) {
         return enterPaused("paused");
       } else if (gProto == Proto::Ftms && gWasMoving) {

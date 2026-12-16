@@ -296,7 +296,7 @@ static void handleSettingsPost() {
 
 static bool idleForRestart(String& err) {
   if (strcmp(controlPhase(), "idle") != 0) { err = "the belt is controlled by the bridge: stop first"; return false; }
-  if (relayAppConnected()) { err = "the FitShow app is connected: disconnect it first"; return false; }
+  if (relayAppConnected()) { err = "an app is connected: disconnect it first"; return false; }
   return true;
 }
 

@@ -50,6 +50,7 @@ update when its version is higher than the installed one.
   dot and their section is marked in the menu. The heart-rate strap and foot sensor search now list devices as they
   turn up, like the treadmill search, and say when the setting must be turned on and saved first.
 - Error texts say "an app" instead of "the FitShow app": any app connected to the bridge counts.
+  The Home Assistant sensor "FitShow app connected" is now called "App connected"; its entity ID stays the same.
 
 ## [0.18.0] - 2026-12-14
 

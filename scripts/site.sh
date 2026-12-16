@@ -9,6 +9,7 @@ OUT=${3:?}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$OUT"
 cp "$ROOT/site/index.html" "$OUT/index.html"
+cp "$ROOT/docs/how-it-works.svg" "$OUT/"  # the graph of the README
 sed -i "s/{{VERSION}}/$VERSION/g" "$OUT/index.html"
 BUILDS=""
 for spec in "treadmill-bridge-full.bin ESP32" "treadmill-bridge-esp32s3-full.bin ESP32-S3" \
