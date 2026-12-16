@@ -35,7 +35,7 @@ More detail, and the steps for Home Assistant, watches and uploads: [Getting sta
 
 ## What you can do with it
 
-- **Ride Zwift or Kinomap on a treadmill that doesn't support them.** FitShow, WalkingPad and other brands show up
+- **Use Zwift or Kinomap on a treadmill that doesn't support them.** FitShow, WalkingPad and other brands show up
   in your app as a standard FTMS treadmill, over Bluetooth or over Wi-Fi. **Zwift hills** (beta): the treadmill's
   incline follows the route in Zwift.
 - **Train with a plan, without a phone.** Intervals, hills, a 5 km tempo run or "keep my heart rate at 130": the
@@ -174,10 +174,12 @@ Most treadmills that work with Zwift, Kinomap or the FitShow app speak one of th
   "Maintenance done" button.
 
 **Stay safe**
-- **STOP always works**, without a password, from every screen, Home Assistant and apps.
+- **STOP is always available**, without a password, from every screen, Home Assistant and apps (a few treadmills can
+  only be stopped on the treadmill itself: see [Safety](#safety)).
 - **Pause and resume** — pause keeps the workout; resume continues at the same speed and incline.
 - **Optional automatic stop** when the page or Home Assistant controlling the belt goes silent (off by default).
-- **Limits** for speed, incline and run time, never above what the treadmill reports itself. Programs obey them too.
+- **Limits** for speed, incline and run time; speed and incline also never go above what the treadmill itself reports.
+  Programs obey them too.
 - **Optional arming**: a remote start only works shortly after "Arm".
 - **Automatic return to the previous firmware** after repeated crashes.
 
@@ -216,10 +218,10 @@ Most treadmills that work with Zwift, Kinomap or the FitShow app speak one of th
 - An ESP32 board with Bluetooth LE and at least 4 MB flash, powered by USB: an **ESP32-S3 with PSRAM**
   (recommended), a classic **ESP32** (DevKit, ESP32-PICO, …) or an **ESP32-C3**. These cost a few euros. See
   [Which ESP32 should I buy?](#which-esp32-should-i-buy)
-- A Bluetooth treadmill from the list above.
+- A treadmill from [the list above](#supported-treadmills), or any treadmill plus a Bluetooth foot sensor.
 - Chrome or Edge on a computer for the web installer (or [PlatformIO](https://platformio.org/) to build it yourself).
-- Optional: Home Assistant with an MQTT broker (e.g. the Mosquitto app), a heart-rate strap, accounts for the
-  upload services you want.
+- Optional: Home Assistant with an MQTT broker (e.g. the Mosquitto app), a heart-rate strap, a foot sensor,
+  accounts for the upload services you want.
 
 ### Which ESP32 should I buy?
 
@@ -236,11 +238,11 @@ Why the S3 with PSRAM: the RAM *inside* the chip is about the same on the S3 and
 is the PSRAM and flash on the module ("N16R8" = 16 MB flash, 8 MB PSRAM). All features work on all three boards,
 within a 4 MB flash layout. When the board has PSRAM, the bridge finds it by itself at start: large buffers, and on
 the S3 also the Bluetooth buffers, move there. That leaves more of the chip's own RAM for HTTPS, which must stay
-there; uploads that would otherwise briefly restart the bridge without Bluetooth (e.g. to Strava) can then more
-often run straight away. The PSRAM type is fixed in the firmware file: S3 modules with 8 MB PSRAM (R8) use
-*octal* PSRAM and have their own install button and file (`treadmill-bridge-esp32s3-octal-…`); the normal S3 file
-is for 2 MB PSRAM (R2) and boards without PSRAM. Both files run on every S3 board, only the PSRAM would stay unused.
-The dashboard (Bridge tab) shows how much PSRAM the bridge found.
+there; uploads to intervals.icu and Runalyze then more often run without a restart. The PSRAM type is fixed in the
+firmware file: S3 modules with 8 MB PSRAM (R8) use *octal* PSRAM and have their own install button and file
+(`treadmill-bridge-esp32s3-octal-…`); the normal S3 file is for 2 MB PSRAM (R2) and boards without PSRAM. Both files
+run on every S3 board, only the PSRAM would stay unused. The dashboard (Bridge tab) shows how much PSRAM the bridge
+found.
 
 Not suitable: **ESP8266** and **ESP32-S2** (no Bluetooth), **ESP32-C6 / H2** (no firmware for them yet) and
 boards with less than 4 MB flash.
@@ -261,13 +263,19 @@ the ESP32 with a USB cable and click *Install*. Right after installing it asks f
 bridge's setup page, so you can skip step 2.
 
 **Or** download the `-full.bin` for your chip from the [latest release](../../releases/latest)
-(`treadmill-bridge-full.bin` for a classic ESP32, `treadmill-bridge-esp32s3-full.bin` (or `-esp32s3-octal-` for 8 MB PSRAM), `treadmill-bridge-esp32c3-full.bin`)
-and write it at address `0x0` with `esptool.py write_flash 0x0 <file>`.
+and write it at address `0x0` with `esptool.py write_flash 0x0 <file>`:
+
+| Chip | File |
+|---|---|
+| Classic ESP32 | `treadmill-bridge-full.bin` |
+| ESP32-S3 | `treadmill-bridge-esp32s3-full.bin` |
+| ESP32-S3 with 8 MB PSRAM (R8) | `treadmill-bridge-esp32s3-octal-full.bin` |
+| ESP32-C3 | `treadmill-bridge-esp32c3-full.bin` |
 
 **Or build it yourself** with PlatformIO:
 
 ```bash
-git clone <this repository>
+git clone https://github.com/WouterJN/TreadmillBridge.git
 cd TreadmillBridge/firmware
 pio run -e esp32dev -t upload      # first time over USB (esp32s3, esp32s3-octal or esp32c3 for those chips)
 ```
@@ -278,15 +286,17 @@ No configuration file is needed: everything is set in the browser.
 ### 2. Connect to Wi-Fi
 
 (Already done if you used the web installer.) On first start the bridge opens the open hotspot
-**`TreadmillBridge-XXXX`**. Join it with your phone; the setup page opens by itself (otherwise browse to `http://192.168.4.1/setup`). Pick your network, enter its password and
-choose an **admin password** for the web pages. The bridge then connects and shows its IP address.
+**`TreadmillBridge-XXXX`**. Join it with your phone; the setup page opens by itself (otherwise browse to
+`http://192.168.4.1/setup`). Pick your network, enter its password and choose an **admin password** for the web pages.
+The bridge then connects and shows its IP address.
 
 If the bridge cannot reach Wi-Fi for 45 seconds later on, the hotspot comes back so you can fix it.
 
 ### 3. Open the dashboard
 
 Browse to `http://treadmill-bridge.local` or the bridge's IP and log in as **`admin`** with your password.
-Switch on the treadmill: the bridge finds it by itself. With more treadmills around, choose yours under
+Switch on the treadmill: the bridge finds it by itself. With more treadmills around, it takes the one it was connected
+to before, otherwise the one with the strongest signal. To fix the choice, pick yours under
 **Settings → Treadmill & safety → Find**.
 
 **Treadmill not found?** Make sure it is switched on and not connected to its own app or another phone. If it still
@@ -316,9 +326,9 @@ a statistics graph, or you can add **utility meter** helpers such as "km today" 
 
 In your training app, connect to **"&lt;treadmill&gt; Bridge"** instead of the treadmill itself:
 
-- **FTMS apps** (Zwift, Kinomap, QZ, and others that support Bluetooth treadmills): pick the bridge as your
+- **FTMS apps** (Zwift, Kinomap and others that support Bluetooth treadmills): pick the bridge as your
   treadmill. Speed, distance and incline come in live; apps that control the treadmill can set speed and incline.
-- **FitShow app**: everything works as before (not for a WalkingPad: use an FTMS app instead).
+- **FitShow app**: works as before with a treadmill that speaks FitShow. With other treadmills, use an FTMS app.
 
 Home Assistant keeps reading along, and can adjust speed and incline during an app workout.
 Under **Settings → Apps & watches → FTMS for apps** you choose whether apps get the treadmill's own FTMS ("auto")
@@ -337,7 +347,7 @@ and foot sensor.
 ### 7. Programs
 
 Open the **Programs** tab. Press **Start** next to a program, or **Edit** to see and change it; **New** starts an
-empty one, and **Import a file** reads a `.zwo`, `.gpx` or `.txt`. The preview next to the editor shows the profile
+empty one, and **Import a file** reads a `.zwo`, `.gpx`, `.xml` or `.txt`. The preview next to the editor shows the profile
 and any mistakes while you type. A program line is a duration or distance, a speed and an optional incline:
 
 ```
@@ -368,13 +378,16 @@ Under **Settings → Uploads & sharing**, open a service and follow its steps:
 - **Webhook** — any URL that accepts a JSON summary (for example a Home Assistant webhook or n8n).
 - **Notification** — ntfy (topic), Pushover (user and app token) or Telegram (bot token and chat ID).
 
-Each workout is sent after it ends. Uploads that need more memory than is free next to Bluetooth happen in a short
-upload mode right after the workout (the bridge restarts for about a minute while the belt is idle).
+Every workout of 1 minute or longer is uploaded about 2 minutes after the belt stops, once no app is connected.
+intervals.icu, Runalyze, ntfy.sh and `http://` addresses on your own network are normally sent while the bridge keeps
+running. The others (Strava, SportTracks, Smashrun, Pushover, Telegram and `https://` webhooks) need more memory: the
+bridge restarts into a short upload mode, about 30 s without Bluetooth.
 
 ### 9. Zwift over Wi-Fi (optional)
 
 Turn on **Settings → Apps & watches → Zwift over Wi-Fi**, save and restart. In Zwift's pairing screen the bridge
-appears as a treadmill on the network (on the same Wi-Fi as Zwift), next to any Bluetooth devices.
+appears as a treadmill on the network (on the same Wi-Fi as Zwift), next to any Bluetooth devices. Rouvy and MyWhoosh
+can find it the same way. It needs the app relay (same settings section, on by default).
 
 ### 10. Zwift hills (beta, optional)
 
@@ -410,13 +423,15 @@ or upload the `-ota.bin` for your chip from the release (or your own `.pio/build
 
 ## Settings
 
-All settings live in the browser and are stored on the ESP32. Settings marked ↻ take effect after a restart; the
-page offers the restart after saving.
+All settings live in the browser and are stored on the ESP32. Settings with a **restart** label take effect
+after a restart; the page offers it after saving.
 
-- **Treadmill** — *Treadmill & safety*: which treadmill (or a ProForm / NordicTrack Wi-Fi console), maximum speed, incline and run time, auto-stop, arming.
+- **Treadmill** — *Treadmill & safety*: which treadmill (or a ProForm / NordicTrack Wi-Fi console), maximum
+  speed, incline and run time, auto-stop, arming.
   *Workout*: start speed, speed and incline presets, maintenance interval, programs (threshold speed for Zwift
   workouts, incline strength, your changes hold) and running power (body weight).
-- **Connections** — *Apps & watches*: app relay, name in apps, FTMS for apps, footpod, Zwift over Wi-Fi, Zwift hills (beta) and hill strength.
+- **Connections** — *Apps & watches*: app relay, name in apps, FTMS for apps, footpod, Zwift over Wi-Fi,
+  Zwift hills (beta) and hill strength.
   *Sensors*: heart-rate strap (picker, heart rate to apps) and foot sensor (picker). *Home Assistant*: MQTT broker and login.
 - **Uploads & sharing** — Strava, intervals.icu, Runalyze, SportTracks, Smashrun, webhook and notification, each
   with its status.
@@ -433,6 +448,9 @@ You are controlling a moving belt from a distance. Please:
 - Keep the treadmill's **safety key** attached and within reach. The console's stop button and the safety key
   always work, independent of the bridge.
 - **STOP** works from the web page (also with space or Esc), tablet mode, Home Assistant and apps, without a password.
+- **Some treadmills cannot be stopped by the bridge.** Where the [table](#supported-treadmills) shows — under
+  *Start / stop*, STOP, auto-stop and the run-time limit have no effect on the belt: use the console. A **Wahoo KICKR
+  RUN** waits for a push on its paddle before it stops.
 - **Auto-stop** (Settings → Treadmill & safety, off by default): when the belt was started from the bridge, it
   stops by itself if the controlling page or Home Assistant goes silent for a set time (e.g. 20 s). Turn it on if a
   phone or tablet controls the belt while nobody may be watching it. Bridges set up before version 0.16 keep it on.
@@ -444,14 +462,16 @@ Treadmill Bridge gets better with every treadmill, watch and app it meets. Thing
 
 - **Your treadmill.** Does it work? Which model, which protocol, what works and what doesn't? Please file a
   [treadmill report](../../issues/new?template=treadmill_report.yml): **Bridge → Treadmill report → Make report**
-  collects everything needed and opens the issue for you, also for treadmills the bridge does not support yet. Especially welcome: owners of the brands in the list above, and treadmills that need "always translate".
+  collects everything needed and opens the issue for you, also for treadmills the bridge does not support yet.
+  Especially welcome: owners of the brands in the list above, and treadmills that need "always translate".
 - **Your app or watch.** Which apps and watches have you used with the bridge, and how did it go?
 - **Your board.** Reports from ESP32-S3 and ESP32-C3 boards (which board, any quirks).
 - **Other protocols.** Have a treadmill with yet another Bluetooth protocol? Logs from the Log tab and a
   description of the official app help a lot.
 - **Translations and docs.** The web pages are in English, Dutch and German. Another language is mostly one file:
   copy `firmware/web/i18n/nl.json`, translate the right-hand side, and `python3 firmware/scripts/check_i18n.py <lang>`
-  lists anything missing; then open a pull request. Guides, photos of your setup and Home Assistant dashboards and automations are welcome too.
+  lists anything missing; then open a pull request. Guides, photos of your setup and Home
+  Assistant dashboards and automations are welcome too.
 - **Ideas.** Missing something? Open a [feature request](../../issues/new?template=feature_request.yml) or start a
   [discussion](../../discussions).
 
@@ -481,16 +501,18 @@ pio test -e native           # protocol and program unit tests on your computer
 The code is split into small modules in `firmware/src/`: `treadmill` (BLE client and the brand protocols), `relay`
 (BLE server for apps, including the translation to FTMS), `dircon` (Zwift over Wi-Fi), `control` (belt control and
 safety), `program` (programs and heart-rate mode), `mqtt` (Home Assistant), `network` (Wi-Fi, web server, API),
-`stats` (counters, history and tracks), `strava` (uploads and notifications), `live` (WebSocket push), `hr` (heart-rate strap), `update`,
-`settings` and `health`. `web/` holds the dashboard and setup page, gzipped into the firmware at build time, with the
-translations in `web/i18n/`. Protocol and format code lives in `firmware/lib/` (FitShow, FTMS, WalkingPad, Brands,
-Dircon, Workout, Improv, and TCX/FIT export in BridgeUtil), all covered by unit tests.
+`stats` (counters, history and tracks), `strava` (uploads and notifications), `live` (WebSocket push), `hr`
+(heart-rate strap), `pod` (foot sensor), `wifitm` (iFit Wi-Fi consoles), `improv_serial` (Wi-Fi setup from the web
+installer), `update`, `settings`, `log` and `health`. `web/` holds the dashboard and setup page, gzipped into the
+firmware at build time, with the translations in `web/i18n/`. Protocol and format code lives in `firmware/lib/`
+(FitShow, FTMS, WalkingPad, Brands, Safety, Dircon, Workout, Improv, and TCX/FIT export in BridgeUtil), all covered by
+unit tests.
 
-Every push and pull request is built and unit-tested by GitHub Actions. To release: raise `FW_VERSION` in
-`firmware/platformio.ini`, add a section to [CHANGELOG.md](CHANGELOG.md) and push a tag such as `v0.18.0`. The
-release workflow then builds the binaries, creates the GitHub release (which running bridges offer as an update)
-and updates the web installer. A tag such as `v0.18.0-beta.1` becomes a pre-release for the beta channel only.
-Platform and library versions are pinned in `platformio.ini`; raise them on purpose.
+Every push and pull request is built, unit-tested, fuzzed and statically analysed by GitHub Actions. To release: raise
+`FW_VERSION` in `firmware/platformio.ini`, add a section to [CHANGELOG.md](CHANGELOG.md) and push a tag such as
+`v0.18.0`. The release workflow then builds the binaries, creates the GitHub release (which running bridges offer as
+an update) and updates the web installer. A tag such as `v0.18.0-beta.1` becomes a pre-release for the beta channel
+only. Platform and library versions are pinned in `platformio.ini`; raise them on purpose.
 
 ## Disclaimer
 
