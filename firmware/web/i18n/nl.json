@@ -552,4 +552,6 @@
 "{l}: a number from {a} to {b}":"{l}: een getal van {a} tot {b}",
 "{l}: must start with http:// or https://":"{l}: moet beginnen met http:// of https://",
 "Wi-Fi password: 8–63 characters":"Wifiwachtwoord: 8–63 tekens",
-"New password: at least 8 characters":"Nieuw wachtwoord: minstens 8 tekens"}
+"New password: at least 8 characters":"Nieuw wachtwoord: minstens 8 tekens",
+"Search settings":"Instelling zoeken",
+"No setting found. Updates and backup are on the Bridge tab.":"Geen instelling gevonden. Updates en back-up staan op het tabblad Bridge."}

@@ -424,7 +424,7 @@ or upload the `-ota.bin` for your chip from the release (or your own `.pio/build
 ## Settings
 
 All settings live in the browser and are stored on the ESP32. Settings with a **restart** label take effect
-after a restart; the page offers it after saving.
+after a restart; the page offers it after saving. The search field at the top finds a setting by name or description.
 
 - **Treadmill** — *Treadmill & safety*: which treadmill (or a ProForm / NordicTrack Wi-Fi console), maximum
   speed, incline and run time, auto-stop, arming.

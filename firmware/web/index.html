@@ -110,7 +110,9 @@ button.lnk{background:none;border:0;color:var(--mut);text-decoration:underline;p
 input[type=number]{-moz-appearance:textfield;appearance:textfield}input::-webkit-inner-spin-button,input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 /* Settings: one column of rows, section menu on the left */
 #p-settings.act{display:grid;grid-template-columns:180px minmax(0,720px);justify-content:center;align-items:start;gap:24px}
-.snav{position:sticky;top:0;display:flex;flex-direction:column;gap:2px;padding-top:4px;margin:0}
+.sside{position:sticky;top:0;min-width:0}#sfind{width:100%;margin:4px 0 8px}
+.snav{display:flex;flex-direction:column;gap:2px;margin:0}
+#p-settings .miss{display:none!important}.sside:has(#sfind:not(:placeholder-shown)) .sg{display:none}
 .snav a{color:var(--mut);padding:7px 10px;border-radius:8px;font-size:13.5px}.snav a:hover{color:var(--txt)}.snav a.act{background:var(--card2);color:var(--txt)}
 .scol{display:flex;flex-direction:column;gap:16px;min-width:0}
 .scard{padding:6px 18px 8px;scroll-margin-top:8px}.scard h2{margin:12px 0 2px}
@@ -157,7 +159,7 @@ padding:10px 16px;border-radius:10px;opacity:0;transition:.25s;pointer-events:no
  #p-workout{grid-template-columns:1fr;grid-template-rows:auto auto}
  .tiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.tile{padding:6px 8px}
  .f{grid-template-columns:1fr}.f .h{grid-column:1}#p-settings{overflow:visible}
- #p-settings.act{grid-template-columns:minmax(0,1fr);gap:0}.scard{scroll-margin-top:64px}.scard{padding:4px 14px 6px}
+ #p-settings.act{grid-template-columns:minmax(0,1fr);gap:0}.scard{scroll-margin-top:108px}.scard{padding:4px 14px 6px}
  .set:not(:has(.sw)):not(:has(.in)){grid-template-columns:minmax(0,1fr)}.set:has(.in):not(.wide) .c .in{width:120px;flex:0 0 auto}.set:has(.in):not(.wide) .c{justify-content:flex-end}.set .c{justify-content:stretch}.set .c>input,.set .c>select,.set .c .in,.set.wide .c>input,.set.wide .c .in{width:auto;flex:1}
  html,body{overflow:auto}.page{height:auto;min-height:calc(100dvh - var(--hdr) - var(--tab));padding-bottom:calc(var(--tab) + 14px)}
 }
@@ -225,8 +227,8 @@ nav .ic{display:none}
 .shd+.set{border-top:0}
 .scard.svc>h2{cursor:pointer;user-select:none;margin:6px 0;padding:8px 0}
 .scard.svc>h2::before{content:"";width:7px;height:7px;border:solid var(--mut);border-width:0 2px 2px 0;transform:rotate(-45deg);transition:.15s;margin-right:4px}
-.scard.svc.open>h2::before{transform:rotate(45deg)}
-.scard.svc:not(.open)>:not(h2){display:none}
+.scard.svc.open>h2::before,.scard.svc.found>h2::before{transform:rotate(45deg)}
+.scard.svc:not(.open):not(.found)>:not(h2){display:none}
 .scard.svc>h2 .sp{font-size:12.5px;color:var(--mut)}.scard.svc>h2 .sp.on{color:var(--ok)}.scard.svc>h2 .sp.warn{color:var(--warn)}
 @media(max-width:820px){
  header{gap:8px}.tabico{display:flex}
@@ -238,7 +240,8 @@ nav .ic{display:none}
  .fstop{display:block;position:fixed;left:14px;right:14px;bottom:calc(var(--tab) + 10px);z-index:7;background:var(--bad);border-color:var(--bad);color:#fff;font-weight:800;letter-spacing:.12em;font-size:18px;padding:12px;box-shadow:0 6px 24px #000a;transition:opacity .2s}
  .fstop.hide,body:not(.wk) .fstop{opacity:0;pointer-events:none}
  #p-workout{padding-bottom:calc(var(--tab) + 80px)}
- .snav{display:flex;flex-direction:row;position:sticky;top:0;z-index:3;overflow-x:auto;scrollbar-width:none;background:var(--bg);padding:6px 0 8px;gap:6px;margin:0 -14px;padding-left:14px}
+ .sside{z-index:3;background:var(--bg);margin:0 -14px;padding:6px 0 0 14px}#sfind{width:calc(100% - 14px);margin:0}
+ .snav{position:static;height:auto;border:0;background:none;justify-content:flex-start;flex-direction:row;overflow-x:auto;scrollbar-width:none;padding:8px 0;gap:6px}
  .snav .sg{display:none}.snav a{white-space:nowrap;border:1px solid var(--line);border-radius:99px;padding:5px 11px;font-size:13px}
 }
 @media(max-width:480px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}.tile{padding:6px 7px}.tile .v{font-size:19px}.tile .l{font-size:11px}}
@@ -446,8 +449,9 @@ repeat 4          ... lines ... end</pre>
 </section>
 
 <section class="page" id="p-settings">
- <nav class="snav" id="snav"><div class="sg">Treadmill</div><a href="#" data-s="ss-tm">Treadmill &amp; safety</a><a href="#" data-s="ss-wo">Workout</a><div class="sg">Connections</div><a href="#" data-s="ss-app">Apps &amp; watches</a><a href="#" data-s="ss-hr">Sensors</a><a href="#" data-s="ss-ha">Home Assistant</a><div class="sg">Uploads &amp; sharing</div><a href="#" data-s="ss-strava">Strava</a><a href="#" data-s="ss-icu" translate="no">intervals.icu</a><a href="#" data-s="ss-runalyze" translate="no">Runalyze</a><a href="#" data-s="ss-sporttracks" translate="no">SportTracks</a><a href="#" data-s="ss-smashrun" translate="no">Smashrun</a><a href="#" data-s="ss-webhook">Webhook</a><a href="#" data-s="ss-notify">Notification</a><div class="sg">System</div><a href="#" data-s="ss-wifi">Wi-Fi</a><a href="#" data-s="ss-login">Web login</a><a href="#" data-s="ss-lang">Language &amp; time</a><a href="#" data-s="ss-debug">Debug</a></nav>
+ <div class="sside"><input type="search" id="sfind" placeholder="Search settings" aria-label="Search settings" autocomplete="off"><nav class="snav" id="snav"><div class="sg">Treadmill</div><a href="#" data-s="ss-tm">Treadmill &amp; safety</a><a href="#" data-s="ss-wo">Workout</a><div class="sg">Connections</div><a href="#" data-s="ss-app">Apps &amp; watches</a><a href="#" data-s="ss-hr">Sensors</a><a href="#" data-s="ss-ha">Home Assistant</a><div class="sg">Uploads &amp; sharing</div><a href="#" data-s="ss-strava">Strava</a><a href="#" data-s="ss-icu" translate="no">intervals.icu</a><a href="#" data-s="ss-runalyze" translate="no">Runalyze</a><a href="#" data-s="ss-sporttracks" translate="no">SportTracks</a><a href="#" data-s="ss-smashrun" translate="no">Smashrun</a><a href="#" data-s="ss-webhook">Webhook</a><a href="#" data-s="ss-notify">Notification</a><div class="sg">System</div><a href="#" data-s="ss-wifi">Wi-Fi</a><a href="#" data-s="ss-login">Web login</a><a href="#" data-s="ss-lang">Language &amp; time</a><a href="#" data-s="ss-debug">Debug</a></nav></div>
  <div class="scol">
+ <div class="card note miss" id="snone">No setting found. Updates and backup are on the Bridge tab.</div>
  <div class="card scard" id="ss-tm"><h2>Treadmill &amp; safety</h2>
    <div class="set wide"><div class="t"><label for="s-treadmill_address">Treadmill</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span><div class="d">Empty = automatic: the treadmill from before, else the strongest nearby.</div></div><div class="c"><input id="s-treadmill_address" type="text" placeholder="automatic"><button id="b-findtm" type="button" class="sm" style="min-width:9.5em">Find</button></div></div>
    <div id="tmlist" class="chips pick"></div>
@@ -820,11 +824,37 @@ document.querySelectorAll('.scard.svc>h2').forEach(h=>{const sp=document.createE
 // status of an upload service: dot in the menu + text in its folded header; open the ones that are set up (once)
 function svcMark(id,cls,txt){const c=$(id);if(!c)return;const sp=c.querySelector('h2>.sp');if(sp){sp.textContent=txt;sp.className='sp '+cls}
  const d=document.querySelector('#snav a[data-s="'+id+'"] i');if(d)d.className=cls;if(!svcMark.seen)svcMark.seen={};if(!svcMark.seen[id]){svcMark.seen[id]=1;if(cls)c.classList.add('open')}}
-function snavMark(){const ps=$('p-settings'),cards=[...document.querySelectorAll('.scard')];let cur=cards[0];
+function snavMark(){const ps=$('p-settings'),cards=[...document.querySelectorAll('.scard:not(.miss)')];let cur=cards[0];if(!cur)return;
  for(const c of cards)if(c.getBoundingClientRect().top-ps.getBoundingClientRect().top<80)cur=c;
  if(ps.scrollTop+ps.clientHeight>=ps.scrollHeight-4)cur=cards[cards.length-1];
  document.querySelectorAll('#snav a').forEach(a=>a.classList.toggle('act',a.dataset.s===cur.id))}
 $('p-settings').addEventListener('scroll',snavMark);
+// Search: hides (.miss) everything in the settings that does not contain all the typed words. Searched per row: the
+// section name, the sub-heading above it, its own text in the page's language, and the field's id (so the English
+// name works in every language). A match that depends on a switch also shows that switch.
+const fold=t=>t.toLowerCase().normalize('NFD').replace(/[^\p{L}\p{N}.]+/gu,'');
+function findSet(){const words=$('sfind').value.split(/\s+/).map(fold).filter(Boolean);let any=false;
+ const hit=(e,ctx)=>{const t=fold(ctx+' '+e.textContent+' '+[...e.querySelectorAll('[id^="s-"]')].map(x=>x.id.slice(2)).join(' '));return words.every(w=>t.includes(w))};
+ const mark=(e,on)=>e.classList.toggle('miss',!on);
+ const scan=(box,ctx)=>{let head=null,prev=null,prevOn=false,n=0;
+  for(const e of box.children){if(e.matches('h2,.banner'))continue;
+   if(e.matches('.shd')){head=e;mark(e,!words.length);continue}
+   const c=ctx+' '+(head?head.textContent:'');let on;
+   if(e.matches('.pick'))on=prevOn;                                   // search results belong to the row above
+   else if(e.matches('.sub')){const k=scan(e,c);on=k>0||prevOn;
+    if(!k&&prevOn)e.querySelectorAll('.miss').forEach(x=>mark(x,true)); // the switch itself matches: show what it opens
+    if(k&&prev)mark(prev,true)}
+   else{on=hit(e,c);if(e.matches('.set')){prev=e;prevOn=on}}
+   mark(e,on);if(on){n++;if(head)mark(head,true)}}
+  return n};
+ document.querySelectorAll('#snav a').forEach(a=>{const c=$(a.dataset.s),on=scan(c,a.textContent)>0;mark(c,on);mark(a,on);c.classList.toggle('found',on&&words.length>0);any=any||on});
+ for(const id of ['ntf-url-row','ntf-tok-row','ntf-user-row'])if($(id).style.display==='none'&&!$(id).classList.contains('miss'))mark($('s-notify_type').closest('.set'),true);
+ if(!$('s-admin_password').closest('.set').classList.contains('miss'))mark($('s-admin_password2').closest('.set'),true); // needed together
+ mark($('snone'),!any);snavMark()}
+$('sfind').addEventListener('input',()=>{findSet();$('p-settings').scrollTop=0;window.scrollTo(0,0)});
+$('sfind').onkeydown=e=>{if(e.key==='Escape'&&$('sfind').value){e.preventDefault();clearFind()}
+ else if(e.key==='Enter'&&$('sfind').value){const f=[...document.querySelectorAll('.scol .set input,.scol .set select')].find(x=>x.closest('.set').offsetParent);if(f)f.focus()}};
+function clearFind(){if($('sfind').value){$('sfind').value='';findSet()}}
 // time zones: label, POSIX rule, IANA names that use it
 const TZ=[['UK, Ireland, Portugal','GMT0BST,M3.5.0/1,M10.5.0','Europe/London Europe/Dublin Europe/Lisbon Atlantic/Canary Atlantic/Madeira Europe/Jersey Europe/Guernsey Europe/Isle_of_Man'],
  ['Central Europe (Amsterdam, Berlin, Paris, …)','CET-1CEST,M3.5.0,M10.5.0/3','Europe/Amsterdam Europe/Berlin Europe/Brussels Europe/Paris Europe/Madrid Europe/Rome Europe/Vienna Europe/Zurich Europe/Stockholm Europe/Oslo Europe/Copenhagen Europe/Warsaw Europe/Prague Europe/Budapest Europe/Luxembourg Europe/Belgrade Europe/Zagreb Europe/Ljubljana Europe/Bratislava Europe/Monaco Europe/Andorra Europe/Malta Europe/Tirane Europe/Sarajevo Europe/Skopje Europe/Podgorica Europe/Gibraltar Europe/Vaduz Europe/San_Marino Europe/Vatican Europe/Busingen Africa/Ceuta Arctic/Longyearbyen'],
@@ -951,7 +981,7 @@ $('b-findpod').onclick=()=>findDev({btn:'b-findpod',list:'podlist',field:'pod_ad
 // Checks the fields before saving, so a wrong value is shown at its field (red, section opened, focused) instead of
 // only as an error from the bridge. The bridge checks everything again.
 const lab=e=>{const l=document.querySelector('label[for="'+e.id+'"]')||(e.closest('.set')||e).querySelector('.t label');return l?l.textContent.trim():e.id.slice(2)};
-function showBad(e,msg){document.querySelectorAll('#p-settings .set.bad').forEach(r=>r.classList.remove('bad'));
+function showBad(e,msg){clearFind();document.querySelectorAll('#p-settings .set.bad').forEach(r=>r.classList.remove('bad'));
  const r=e.closest('.set'),c=e.closest('.scard');if(c)c.classList.add('open');if(r)r.classList.add('bad');
  (r||e).scrollIntoView({behavior:'smooth',block:'center'});e.focus({preventScroll:true});banner($('smsg'),msg)}
 function badField(){for(const k of SK){const e=$('s-'+k),v=e.validity;

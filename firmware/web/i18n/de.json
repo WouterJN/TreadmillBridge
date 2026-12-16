@@ -552,4 +552,6 @@
 "{l}: a number from {a} to {b}":"{l}: eine Zahl von {a} bis {b}",
 "{l}: must start with http:// or https://":"{l}: muss mit http:// oder https:// beginnen",
 "Wi-Fi password: 8–63 characters":"WLAN-Passwort: 8–63 Zeichen",
-"New password: at least 8 characters":"Neues Passwort: mindestens 8 Zeichen"}
+"New password: at least 8 characters":"Neues Passwort: mindestens 8 Zeichen",
+"Search settings":"Einstellung suchen",
+"No setting found. Updates and backup are on the Bridge tab.":"Keine Einstellung gefunden. Updates und Backup sind im Tab Bridge."}

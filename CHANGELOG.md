@@ -32,6 +32,7 @@ update when its version is higher than the installed one.
   chart shows the scaled incline.
 - **Your changes hold** (optional, off by default): a speed or incline change of your own during a program (on the
   treadmill, the page, Home Assistant or an app) stays until the next step; the program box shows it.
+- **Search in the settings**: type a word and only the matching settings stay, in every language of the page.
 - **For Garmin**: download a program as a Garmin workout (`.fit`): repeats stay repeats, speed or heart-rate
   targets, incline in the step names. Copy it to the watch's `GARMIN/NewFiles` folder.
 
