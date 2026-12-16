@@ -65,6 +65,33 @@ String tlsError(WiFiClientSecure& tls) {
   return String(b);
 }
 
+// Collects an HTTP answer in a std::string, without a second copy of it in memory.
+class StringSink : public Stream {
+ public:
+  explicit StringSink(std::string& out) : out_(out) {}
+  size_t write(uint8_t c) override { return write(&c, 1); }
+  size_t write(const uint8_t* p, size_t n) override {
+    if (out_.size() + n > out_.capacity()) return 0;  // longer than announced: never grow (that needs a copy)
+    out_.append((const char*)p, n);
+    return n;
+  }
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  void flush() override {}
+
+ private:
+  std::string& out_;
+};
+
+// GitHub answers with about 20 kB per release, so never ask for a long list: that does not fit in the memory of an
+// ESP32 (a list of 8 releases, 120 kB, crashed the check). Stable channel: only the latest release. Beta channel:
+// the newest 3, which can include pre-releases.
+const char* releasesUrl() {
+  return cfg.updateBeta ? "https://api.github.com/repos/" UPDATE_REPO "/releases?per_page=3"
+                        : "https://api.github.com/repos/" UPDATE_REPO "/releases/latest";
+}
+
 bool doCheck() {
   WiFiClientSecure tls;
   tls.setCACert(kUpdateRootCAs);
@@ -72,16 +99,14 @@ bool doCheck() {
   HTTPClient http;
   http.setUserAgent("TreadmillBridge/" FW_VERSION);
   http.setTimeout(15000);
-  // The list (not /releases/latest) so the beta channel can see pre-releases too. Plenty of memory here:
-  // update mode runs without Bluetooth.
-  if (!http.begin(tls, "https://api.github.com/repos/" UPDATE_REPO "/releases?per_page=10")) { setState("check failed: no connection"); return false; }
+  if (!http.begin(tls, releasesUrl())) { setState("check failed: no connection"); return false; }
   http.addHeader("Accept", "application/vnd.github+json");
   int code = http.GET();
   if (code < 0) {  // connection error right after Wi-Fi came up: try once more
     logf("UPDATE: %s, retrying", HTTPClient::errorToString(code).c_str());
     http.end();
     delay(3000);
-    if (!http.begin(tls, "https://api.github.com/repos/" UPDATE_REPO "/releases?per_page=10")) { setState("check failed: no connection"); return false; }
+    if (!http.begin(tls, releasesUrl())) { setState("check failed: no connection"); return false; }
     http.addHeader("Accept", "application/vnd.github+json");
     code = http.GET();
   }
@@ -92,11 +117,32 @@ bool doCheck() {
     http.end();
     return false;
   }
-  String j = http.getString();
+  int size = http.getSize();  // -1 = not announced (chunked)
+  size_t room = ESP.getMaxAllocHeap();
+  size_t want = size > 0 ? (size_t)size : room / 2;
+  if (want + 8192 > room) {
+    setState("check failed: the answer is too large (" + String(size / 1024) + " kB)");
+    logf("UPDATE: check failed: answer %d bytes, largest free block %u", size, (unsigned)room);
+    http.end();
+    return false;
+  }
+  std::string j;
+  j.reserve(want + 2);
+  j += '[';  // the latest release comes as one object, pickRelease reads a list
+  StringSink sink(j);
+  int got = http.writeToStream(&sink);
   http.end();
+  if (got < 0 || (size > 0 && got != size)) {
+    setState("check failed: incomplete answer");
+    logf("UPDATE: check failed: got %d of %d bytes", got, size);
+    return false;
+  }
+  logf("UPDATE: answer %d bytes, largest free block %u", got, (unsigned)room);
+  if (j.size() > 1 && j[1] == '[') j.erase(0, 1);
+  else j += ']';
   bridge::Release rel;
-  bool ok = bridge::pickRelease(std::string(j.c_str(), j.length()), cfg.updateBeta, OTA_ASSET, rel);
-  j = String();  // free it before a download
+  bool ok = bridge::pickRelease(j, cfg.updateBeta, OTA_ASSET, rel);
+  std::string().swap(j);  // free it before a download
   if (!ok) { setState("check failed: no release found"); return false; }
   gLatest = rel.version.c_str();
   gAsset = rel.asset.c_str();

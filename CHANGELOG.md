@@ -3,6 +3,14 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [0.19.1] - 2026-12-16
+
+### Fixed
+- **Checking for updates** crashed and restarted the bridge, because the list of releases on GitHub no longer fits in
+  its memory. It now asks only for the newest release. A bridge on an older version may not be able to update by
+  itself: download the `-ota.bin` for your chip below and upload it once at `http://<bridge-ip>/update`. Settings and
+  history stay.
+
 ## [0.19.0] - 2026-12-16
 
 ### New
