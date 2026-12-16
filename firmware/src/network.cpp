@@ -22,6 +22,7 @@
 #include "settings.h"
 #include "stats.h"
 #include "strava.h"
+#include "health.h"
 #include "hr.h"
 #include "pod.h"
 #include "treadmill.h"
@@ -506,6 +507,8 @@ static void startServices() {
     r += String("Settings: treadmill ") + (cfg.treadmillAddr.length() ? "chosen" : "first found") +
          ", app relay " + (cfg.relayEnabled ? "on" : "off") + ", FTMS for apps " + (cfg.ftmsMode ? "translate" : "auto") +
          ", footpod " + (cfg.footpod ? "on" : "off") + ", heart-rate strap " + (cfg.hrEnabled ? "on" : "off") + "\n";
+    String crash = healthLastCrash();
+    if (crash.length()) r += "Last crash: " + crash + "\n";
     r += treadmillReport();
     server.send(200, "text/plain; charset=utf-8", r);
   });

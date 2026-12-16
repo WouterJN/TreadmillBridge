@@ -36,6 +36,8 @@ struct Settings {
   int weightKg;           // body weight, for the running power estimate (default 75)
   int inclineScale;       // programs: incline strength in % (100 = as written; e.g. 50 for steep GPX routes)
   bool progManual;        // programs: a speed/incline change of your own holds until the next step (default off)
+  bool progStop;          // programs: the belt stops at the end (default on); off: it runs on at progEndKmh, flat
+  float progEndKmh;       // speed after a program when progStop is off (default 5)
   bool zwiftIncline;      // beta: Zwift sets the incline from the route's gradient (Wahoo run service; restart)
   int zwiftIntensity;     // % of Zwift's gradient that becomes incline (default 100)
   bool runPower;          // send estimated running power to apps (FTMS), Home Assistant and the web page (default on)

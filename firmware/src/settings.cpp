@@ -86,6 +86,8 @@ void settingsLoad() {
   cfg.zwiftIntensity = prefs.getInt("zwint", 100);
   cfg.inclineScale = prefs.getInt("inclsc", 100);
   cfg.progManual = prefs.getBool("progman", false);
+  cfg.progStop = prefs.getBool("progstop", true);
+  cfg.progEndKmh = prefs.getFloat("progend", 5.0f);
   cfg.thresholdKmh = prefs.getFloat("thresh", 10.0f);
   cfg.dircon = prefs.getBool("dircon", false);
   cfg.maintDays = prefs.getInt("maintdays", 90);
@@ -166,6 +168,7 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   flag("run_power", n.runPower, false);
   flag("zwift_incline", n.zwiftIncline, true);
   flag("prog_manual", n.progManual, false);
+  flag("prog_stop", n.progStop, false);
   flag("dircon", n.dircon, true);
   flag("hr_to_apps", n.hrToApps, true);
   flag("update_check", n.updateCheck, false);
@@ -181,6 +184,7 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   f = n.maxRunMin;   if (!num("max_run_min", 0, 600, f)) return false;  n.maxRunMin = (int)f;
   f = n.heartbeatS;  if (!num("heartbeat_s", 5, 120, f)) return false;  n.heartbeatS = (int)f;
   f = n.startSpeed;  if (!num("start_speed", 1, 18, f)) return false;   n.startSpeed = roundf(f * 10) / 10;
+  f = n.progEndKmh;  if (!num("prog_end_kmh", 1, 18, f)) return false;  n.progEndKmh = roundf(f * 10) / 10;
   if (get("speed_presets", v) && !cleanList(v, 1, 18, n.speedPresets)) { error = "speed presets: numbers 1–18"; return false; }
   if (get("incline_presets", v) && !cleanList(v, 0, 15, n.inclinePresets)) { error = "incline presets: numbers 0–15"; return false; }
   if (!str("mqtt_host", n.mqttHost, 64, true, true)) return false;
@@ -322,6 +326,8 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   prefs.putInt("zwint", n.zwiftIntensity);
   prefs.putInt("inclsc", n.inclineScale);
   prefs.putBool("progman", n.progManual);
+  prefs.putBool("progstop", n.progStop);
+  prefs.putFloat("progend", n.progEndKmh);
   prefs.putFloat("thresh", n.thresholdKmh);
   prefs.putBool("dircon", n.dircon);
   prefs.putInt("maintdays", n.maintDays);
@@ -418,6 +424,8 @@ String settingsJson() {
   j += ",\"zwift_intensity\":" + String(cfg.zwiftIntensity);
   j += ",\"incline_scale\":" + String(cfg.inclineScale);
   j += ",\"prog_manual\":" + String(cfg.progManual ? "true" : "false");
+  j += ",\"prog_stop\":" + String(cfg.progStop ? "true" : "false");
+  j += ",\"prog_end_kmh\":" + String(cfg.progEndKmh, 1);
   j += ",\"threshold_kmh\":" + String(cfg.thresholdKmh, 1);
   j += ",\"dircon\":" + String(cfg.dircon ? "true" : "false");
   j += ",\"maint_days\":" + String(cfg.maintDays);

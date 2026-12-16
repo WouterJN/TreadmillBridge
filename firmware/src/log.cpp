@@ -53,18 +53,27 @@ String logDump() {
 }
 
 // Lines with sequence number >= since (what the page has not seen yet); next = the number to ask for next time.
-// If since is older than the buffer, it starts at the oldest line still there.
+// If since is older than the buffer, it starts at the oldest line still there. At most about kChunk bytes at a time
+// (the rest follows with the next call): the whole buffer at once does not always fit in the free memory.
 String logSince(uint32_t since, uint32_t& next) {
   String out;
   if (!gMutex) return out;
   xSemaphoreTake(gMutex, portMAX_DELAY);
   uint32_t oldest = gSeq - gCount;
   if (since < oldest) since = oldest;
-  for (uint32_t seq = since; seq < gSeq; seq++) {
-    out += gLines[seq % kLines];
-    out += '\n';
+  constexpr size_t kChunk = 3000;
+  size_t bytes = 0;
+  uint32_t end = since;
+  while (end < gSeq && bytes < kChunk) bytes += strlen(gLines[end++ % kLines]) + 1;
+  if (out.reserve(bytes)) {
+    for (uint32_t seq = since; seq < end; seq++) {
+      out += gLines[seq % kLines];
+      out += '\n';
+    }
+    next = end;
+  } else {
+    next = since;  // no memory now: try again later
   }
-  next = gSeq;
   xSemaphoreGive(gMutex);
   return out;
 }

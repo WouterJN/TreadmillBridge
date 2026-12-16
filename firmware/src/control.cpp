@@ -53,6 +53,7 @@ int gTargetIncline = 0;
 bool gTargetSent = false;
 int gStopTries = 0;          // stop / pause commands sent in this Stopping phase
 uint32_t gLastStopTx = 0;
+float gStopSpeed = 0;        // belt speed at the last stop command: lower now = it is slowing down
 bool gStopPause = false;     // the Stopping phase is a pause, not a stop
 bool gResuming = false;      // Starting after a real (state 10) pause: no user data, the treadmill keeps its counters
 bool gResumed = false;       // Starting after any pause (keeps the run time)
@@ -332,18 +333,31 @@ bool controlResume(String& error) {
 // New target speed / incline (clamped). fromProgram: set by a running program, which does not count as a heartbeat.
 bool controlSetTarget(float speedKmh, int incline, String& error, bool fromProgram) {
   // Arming is only needed to START; a running belt can always be adjusted.
-  if (gPhase == Phase::Idle && relayAppConnected()) {
-    // Workout started from an app connected to the bridge: adjust speed/incline on the treadmill directly with
-    // FitShow 53 02 (the command the FitShow app itself uses; translated for brands). Starting stays with the app;
-    // STOP from the bridge is still sent (controlStop).
+  if (gPhase == Phase::Idle) {
+    // The belt runs, but the bridge did not start it: started in an app connected to the bridge, or on the treadmill
+    // itself (also after a program, or after the bridge restarted). Adjust it directly; the phase stays Idle, so
+    // the bridge's own auto-stop does not apply. STOP from the bridge is still sent (controlStop).
+    const bool app = relayAppConnected();
     float spd = 0;
     bool moving = false, running = false;
-    if (!beltReport(spd, moving, running) || !running) { error = "no workout running in the app"; return false; }
-    if (!treadmillHasFitshow()) { error = "treadmill has no FitShow service"; return false; }
+    if (!beltReport(spd, moving, running) || !running) {
+      error = app ? "no workout running in the app" : "the belt is not running";
+      return false;
+    }
+    if (treadmillHasFitshow()) {
+      gProto = Proto::FitShow;  // only for this one command
+    } else if (!app && treadmillHasFtmsControl() && (!gLastStopTx || millis() - gLastStopTx > 15000)) {
+      gProto = Proto::Ftms;     // plain FTMS cannot tell "slowing down after a stop" from "running": wait that out
+      ftmsSend({0x00});         // request control
+    } else {
+      error = app ? "treadmill has no FitShow service" : "the belt is stopping";
+      return false;
+    }
     gTargetSpeed = clampSpeed(speedKmh);
     gTargetIncline = clampIncline(incline);
-    fsSend({fitshow::CMD_CONTROL, 0x02, (uint8_t)(gTargetSpeed * 10 + 0.5f), (uint8_t)gTargetIncline});
-    event("app workout: target " + String(gTargetSpeed, 1) + " km/h incline " + String(gTargetIncline));
+    sendTarget();
+    gProto = Proto::None;
+    event(String(app ? "app" : "treadmill") + " workout: target " + String(gTargetSpeed, 1) + " km/h incline " + String(gTargetIncline));
     return true;
   }
   if (gPhase == Phase::Paused) {  // remembered for the resume
@@ -352,7 +366,7 @@ bool controlSetTarget(float speedKmh, int incline, String& error, bool fromProgr
     event("paused: resume at " + String(gTargetSpeed, 1) + " km/h incline " + String(gTargetIncline));
     return true;
   }
-  if (gPhase != Phase::Running && gPhase != Phase::Starting) { error = "belt not started by the bridge"; return false; }
+  if (gPhase != Phase::Running && gPhase != Phase::Starting) { error = "the belt is stopping"; return false; }
   const float prevSpeed = gTargetSpeed;
   const int prevIncline = gTargetIncline;
   gTargetSpeed = clampSpeed(speedKmh);
@@ -379,6 +393,8 @@ void controlStop(bool pause, const char* reason) {
   gStopPause = pause;
   gResuming = false;
   gStopTries = 0;
+  bool moving = false, running = false;
+  if (!beltReport(gStopSpeed, moving, running)) gStopSpeed = 0;
   setPhase(Phase::Stopping);
   sendStop();
   event(String(pause ? "PAUSE" : "STOP") + " (" + reason + ")");
@@ -448,6 +464,10 @@ void controlLoop() {
     } else if (fresh && !moving) {
       // still, but not confirmed yet: no need to send it again
     } else if (now - gLastStopTx > 2000) {
+      // A fast belt needs longer than 4 tries to come to a stand: while it slows down the stop works, so keep
+      // sending it without counting (at most 60 s).
+      if (fresh && speed < gStopSpeed - 0.15f && now - gPhaseSince < 60000) gStopTries = 1;
+      gStopSpeed = speed;
       if (gStopTries < 4) {
         sendStop();
       } else if (gStopPause) {  // the treadmill does not take the pause command: stop it for real

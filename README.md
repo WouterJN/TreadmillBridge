@@ -144,6 +144,7 @@ Most treadmills that work with Zwift, Kinomap or the FitShow app speak one of th
 - **Incline strength** — scales the incline of every program (handy for steep GPX routes): 50 % makes a 10 % hill 5 %.
 - **Your changes hold** (optional) — change the speed or incline during a program, on the treadmill or anywhere
   else, and the program leaves it until the next step.
+- **After a program** — the belt stops, or runs on at a speed you choose until you press STOP.
 - **For Garmin** — download a program as a Garmin workout (`.fit`, repeats kept as repeats, incline in the step
   names) and copy it to the watch's `GARMIN/NewFiles` folder over USB.
 - **On the dashboard** — the whole program as a profile (speed, incline, heart-rate zones), where you are, the next
@@ -154,7 +155,7 @@ Most treadmills that work with Zwift, Kinomap or the FitShow app speak one of th
 - **Web dashboard** — live workout view, controls, programs, speed/incline/heart-rate graph, statistics, log and
   settings. Works on a phone, tablet or desktop, and installs nothing. Live data is pushed to the page (WebSocket),
   with polling as a fallback.
-- **Tablet mode** — full screen with huge numbers, the program ahead, a big STOP button and speed and incline buttons.
+- **Tablet mode** — full screen with huge numbers, the program ahead, a big STOP button, your speed presets and speed and incline buttons. Also fits a phone.
 - **In your language** — English, Dutch (Nederlands) and German (Deutsch); it follows your device, or pick one under
   Settings → Language & time.
 - **Extra values appear automatically** when your treadmill reports them: average speed, elevation gain, kcal/h,

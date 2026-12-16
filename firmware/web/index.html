@@ -74,7 +74,7 @@ button:hover{border-color:#3a4452}button:active{transform:scale(.97)}button:disa
 @media(max-width:820px){.ped{grid-template-columns:1fr}.pi .pmini{display:none}}
 #tm .tprg{display:none;height:clamp(70px,15vh,170px);gap:12px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:8px 12px;flex:0 0 auto}
 #tm .tprg.on{display:flex}#tm .tprg canvas{flex:1 1 auto;min-width:0;height:100%}
-#tm .tprg .pi{flex:0 0 32%;display:flex;flex-direction:column;justify-content:center;min-width:0;gap:4px}
+#tm .tprg .pi{flex:0 0 34%;display:flex;flex-direction:column;justify-content:center;min-width:0;gap:4px}
 #tm .tprg .pn{font-size:clamp(15px,2.6vh,28px);font-weight:700}#tm .tprg .pl{font-size:clamp(12px,1.9vh,20px);color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (orientation:portrait){#tm .tprg{flex-direction:column;height:clamp(110px,20vh,220px)}#tm .tprg .pi{flex:0 0 auto}}
 #p-programs{grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));grid-auto-rows:max-content;align-content:start;align-items:start}
@@ -204,7 +204,30 @@ table.hist{width:100%;border-collapse:collapse;font-size:13px}table.hist th,tabl
  #tm .spd{font-size:clamp(56px,min(16vh,26vw),300px)}#tm .tme{font-size:clamp(28px,min(6vh,12vw),110px)}
  #tm .t .v{font-size:clamp(22px,min(5vh,9vw),84px)}
  #tm .ctl{grid-template-columns:repeat(4,1fr)}#tm .ctl .mid{grid-column:1/-1;order:5}}
-@media (max-width:600px){#tm .t.inc{padding-right:14px}#tm .ib{display:none}#tm .ctl .incb{display:block;grid-column:span 2;font-size:20px;padding:1.4vh 0}#tm .ctl .incb.noinc{display:none}#tm .ctl button{padding:1.5vh 0;font-size:clamp(18px,3vh,30px)}#tm .spd{font-size:min(13vh,26vw)}#tm .tme{font-size:min(5.5vh,12vw)}#tm{gap:10px}}
+#tm .tsp{display:flex;gap:8px;flex:0 0 auto;overflow-x:auto;scrollbar-width:none}#tm .tsp:empty{display:none}
+#tm .tsp button{flex:1 0 48px;min-height:44px;padding:1vh 4px;font-size:clamp(17px,2.6vh,26px);font-weight:700;border-radius:12px}#tm .tsp .sel{border-color:var(--acc);color:var(--acc)}
+#tm .ctl,#tm .top{flex:0 0 auto}
+/* phone upright: the middle scrolls if it must, the buttons with STOP always stay in view */
+@media (max-width:600px) and (orientation:portrait){#tm{gap:8px;padding-left:12px;padding-right:12px}#tm .top button{padding:6px 14px;font-size:16px}
+ #tm .main{display:flex;flex-direction:column;gap:8px;overflow-y:auto}
+ #tm .hero{flex:1 0 auto;flex-direction:row;justify-content:space-evenly;padding:8px 10px;border-radius:16px}
+ #tm .spd{font-size:min(19vw,13vh);letter-spacing:-2px}#tm .tme{font-size:min(10.5vw,7vh);margin:0}#tm .st{display:none}#tm .tsp{gap:5px}#tm .tsp button{flex-basis:36px;padding:0}
+ #tm .grid{flex:0 0 auto;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}#tm .t{padding:6px 10px;border-radius:12px}#tm .t .l{font-size:12px}#tm .t .v{font-size:min(6.6vw,28px)}
+ #tm .t.inc{padding-right:10px}#tm .ib{display:none}
+ #tm .tprg{height:auto;gap:4px;padding:6px 10px}#tm .tprg canvas{flex:0 0 auto;width:100%;height:clamp(64px,12vh,120px)}#tm .tprg .pi{gap:1px}#tm .tprg .pn{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#tm .tprg .pl{font-size:12.5px}
+ #tm .ctl{gap:8px}#tm .ctl button{padding:0;min-height:clamp(42px,6.6vh,56px);font-size:20px;border-radius:12px}#tm .ctl .incb{display:block;grid-column:span 2;font-size:17px}#tm .ctl .incb.noinc{display:none}
+ #tm .ctl .mid button{min-height:clamp(50px,8vh,68px);font-size:24px}}
+@media (max-width:600px) and (max-height:640px) and (orientation:portrait){#tm .tprg canvas{display:none}}
+/* tablet upright */
+@media (min-width:601px) and (orientation:portrait){#tm .main{grid-template-rows:minmax(0,1fr) auto}#tm .hero{flex-direction:row;justify-content:space-evenly}#tm .st{display:none}#tm .spd{font-size:min(13vh,18vw)}#tm .tme{font-size:min(8vh,11vw);margin:0}
+ #tm .grid{grid-template-columns:repeat(3,minmax(0,1fr))}#tm .t .v{font-size:min(4.2vh,5.2vw)}#tm .ib button{width:44px;height:44px}#tm .t.inc{padding-right:108px}#tm .ib{right:8px;gap:6px}
+ #tm .tprg{height:auto}#tm .tprg canvas{flex:0 0 auto;width:100%;height:13vh}}
+/* phone on its side */
+@media (max-height:480px) and (orientation:landscape){#tm{gap:6px;padding-top:6px;padding-bottom:max(6px,env(safe-area-inset-bottom));padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
+ #tm .top button{padding:3px 12px;font-size:14px}#tm .main{gap:8px}#tm .hero{flex-direction:row;gap:18px;border-radius:12px}#tm .spd{font-size:min(19vh,9vw);letter-spacing:-2px}#tm .tme{font-size:min(12vh,5vw);margin:0}#tm .st{display:none}
+ #tm .grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}#tm .t{padding:2px 8px;border-radius:10px}#tm .t .l{font-size:11px;line-height:1.1}#tm .t .v{font-size:min(6.5vh,20px)}#tm .t.inc{padding-right:8px}#tm .ib{display:none}
+ #tm .tprg{height:54px;padding:4px 10px;border-radius:12px}#tm .tprg .pn{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#tm .tprg .pl{font-size:11.5px}
+ #tm .tsp button{min-height:34px;padding:0;font-size:16px}#tm .ctl{grid-template-columns:repeat(2,1fr) 2.2fr repeat(4,1fr);gap:6px}#tm .ctl button{padding:0;min-height:44px;font-size:17px;border-radius:12px}#tm .ctl .incb{display:block;font-size:13px}#tm .ctl .incb.noinc{display:none}}
 
 /* look */
 .card{background:linear-gradient(180deg,#1a1f26,#171b21)}
@@ -467,12 +490,16 @@ repeat 4          ... lines ... end</pre>
  </div>
  <div class="card scard" id="ss-wo"><h2>Workout</h2>
    <div class="set"><div class="t"><label for="s-start_speed">Start speed</label><div class="d">Speed when you press Start.</div></div><div class="c"><div class="in"><input id="s-start_speed" type="number" step="0.1" min="1" max="18"><span>km/h</span></div></div></div>
-   <div class="set"><div class="t"><label for="s-speed_presets">Speed presets</label><div class="d">Quick buttons on the dashboard, comma-separated.</div></div><div class="c"><input id="s-speed_presets" type="text" placeholder="3,5,8,10"></div></div>
+   <div class="set"><div class="t"><label for="s-speed_presets">Speed presets</label><div class="d">Quick buttons on the dashboard and in tablet mode, comma-separated.</div></div><div class="c"><input id="s-speed_presets" type="text" placeholder="3,5,8,10"></div></div>
    <div class="set"><div class="t"><label for="s-incline_presets">Incline presets</label></div><div class="c"><input id="s-incline_presets" type="text" placeholder="0,2,4,6"></div></div>
    <div class="shd">Programs &amp; power</div>
    <div class="set"><div class="t"><label for="s-threshold_kmh">Threshold speed</label><div class="d">Your speed at “100 %” in Zwift workout files (.zwo).</div></div><div class="c"><div class="in"><input id="s-threshold_kmh" type="number" step="0.1" min="3" max="25"><span>km/h</span></div></div></div>
    <div class="set"><div class="t"><label for="s-incline_scale">Incline strength</label><div class="d">Scales the incline of every program, like a route's steepness: 50 % makes a 10 % hill 5 %. 100 % = as written.</div></div><div class="c"><div class="in"><input id="s-incline_scale" type="number" step="5" min="0" max="200" placeholder="100"><span>%</span></div></div></div>
    <div class="set"><div class="t"><label for="s-prog_manual">Your changes hold</label><div class="d">When you change the speed or incline during a program (on the treadmill, here, in Home Assistant or an app), the program leaves it until the next step. Off: ramps and heart-rate steps carry on setting the speed.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-prog_manual"><span></span></label></div></div>
+   <div class="set"><div class="t"><label for="s-prog_stop">Stop after a program</label><div class="d">On: the belt stops when a program is finished. Off: it keeps running, flat, at the speed below, until you press STOP.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-prog_stop"><span></span></label></div></div>
+   <div class="sub" data-dep="!prog_stop">
+   <div class="set"><div class="t"><label for="s-prog_end_kmh">Speed after a program</label><div class="d">For example a walking pace to cool down.</div></div><div class="c"><div class="in"><input id="s-prog_end_kmh" type="number" step="0.1" min="1" max="18"><span>km/h</span></div></div></div>
+   </div>
    <div class="set"><div class="t"><label for="s-run_power">Running power</label><div class="d">Estimated from speed, incline and weight. Sent to apps (FTMS) and Home Assistant.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-run_power"><span></span></label></div></div>
    <div class="sub" data-dep="run_power">
    <div class="set"><div class="t"><label for="s-weight_kg">Body weight</label></div><div class="c"><div class="in"><input id="s-weight_kg" type="number" step="1" min="20" max="250"><span>kg</span></div></div></div>
@@ -623,6 +650,7 @@ repeat 4          ... lines ... end</pre>
   </div>
  </div>
  <div class="tprg" id="tm-prg"><canvas id="tm-pchart"></canvas><div class="pi"><div class="pn" id="tm-pnow"></div><div class="pl" id="tm-pnext"></div></div></div>
+ <div class="tsp" id="tm-sp" translate="no"></div>
  <div class="ctl">
   <button type="button" data-tsp="-0.5">−0.5</button><button type="button" data-tsp="-0.1">−0.1</button>
   <div class="mid"><button type="button" class="stp" id="tm-stop">STOP</button><button type="button" class="pz" id="tm-pz" hidden>Pause</button></div>
@@ -653,19 +681,21 @@ document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>show(b.dataset
 const running=()=>S&&S.control&&(S.control.phase==='running'||S.control.phase==='starting');
 const paused=()=>S&&S.control&&S.control.phase==='paused';
 const appRun=()=>S&&S.app_connected&&!running()&&metrics(S).speed>0;
+// the belt runs, but the bridge did not start it (an app, or the treadmill's own console): speed and incline work too
+const extRun=()=>{if(!S||!S.connected||!S.control||S.control.phase!=='idle')return false;const m=metrics(S);return m.speed>0&&(S.app_connected||m.state==='running')};
 const clampSp=v=>Math.min(lim.max_kmh,Math.max(1,Math.round(v*10)/10)),clampIn=v=>Math.min(lim.max_incline,Math.max(0,Math.round(v)));
 function showTargets(){$('tsp').innerHTML=tSpeed.toFixed(1)+'<small> km/h</small>';$('tin').innerHTML=tInc+'<small> %</small>';
- document.querySelectorAll('#spchips button').forEach(b=>b.classList.toggle('sel',+b.dataset.v===tSpeed));
+ document.querySelectorAll('#spchips button,#tm-sp button').forEach(b=>b.classList.toggle('sel',+b.dataset.v===tSpeed));
  document.querySelectorAll('#inchips button').forEach(b=>b.classList.toggle('sel',+b.dataset.v===tInc))}
 function setTarget(sp,inc){tSpeed=clampSp(sp);tInc=clampIn(inc);showTargets();dirty=Date.now();
- if(running()||paused()||appRun()){clearTimeout(sendT);sendT=setTimeout(()=>post('/api/control/target?speed='+tSpeed+'&incline='+tInc),350)}}
+ if(running()||paused()||extRun()){clearTimeout(sendT);sendT=setTimeout(()=>post('/api/control/target?speed='+tSpeed+'&incline='+tInc),350)}}
 document.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>setTarget(tSpeed+ +b.dataset.sp,tInc));
 document.querySelectorAll('[data-in]').forEach(b=>b.onclick=()=>setTarget(tSpeed,tInc+ +b.dataset.in));
 function chips(){const key=lim.speed_presets+'|'+lim.incline_presets+'|'+lim.max_kmh+'|'+lim.max_incline;if(key===presetKey)return;presetKey=key;
  const L=(s,max)=>String(s||'').split(',').map(Number).filter(v=>!isNaN(v)&&v<=max);
- $('spchips').innerHTML=L(lim.speed_presets,lim.max_kmh).map(v=>'<button data-v="'+v+'">'+v+'</button>').join('');
+ $('tm-sp').innerHTML=$('spchips').innerHTML=L(lim.speed_presets,lim.max_kmh).map(v=>'<button data-v="'+v+'">'+v+'</button>').join('');
  $('inchips').innerHTML=L(lim.incline_presets,lim.max_incline).map(v=>'<button data-v="'+v+'">'+v+' %</button>').join('');
- $('spchips').querySelectorAll('button').forEach(b=>b.onclick=()=>setTarget(+b.dataset.v,tInc));
+ document.querySelectorAll('#spchips button,#tm-sp button').forEach(b=>b.onclick=()=>setTarget(+b.dataset.v,tInc));
  $('inchips').querySelectorAll('button').forEach(b=>b.onclick=()=>setTarget(tSpeed,+b.dataset.v));showTargets()}
 $('b-stop').onclick=()=>{post('/api/control/stop');toast('STOP sent')};
 $('b-pause').onclick=async()=>{if(paused()){if(await post('/api/control/resume'))toast(T('Resuming at {v} km/h',{v:tSpeed.toFixed(1)}));refresh()}
@@ -710,7 +740,7 @@ function render(j){S=j;renderTablet(j);const c=j.control,m=metrics(j);lim=c.limi
  const arm=$('b-arm'),needArm=lim.require_arm!==false;arm.style.display=needArm?'':'none';$('armhint').style.display=needArm?'':'none';arm.classList.toggle('armed',c.armed);arm.textContent=c.armed?(T('Armed')+' '+fmtT(c.armed_left_s)):'Arm';
  $('b-start').disabled=!((c.armed||!needArm)&&c.phase==='idle'&&j.connected&&!j.app_connected);
  if((running()||paused())&&Date.now()-dirty>4000){tSpeed=clampSp(c.target_kmh);tInc=clampIn(c.target_incline);showTargets()}
- else if(appRun()&&Date.now()-dirty>4000){tSpeed=clampSp(m.speed);tInc=clampIn(m.inc);showTargets()}
+ else if(extRun()&&Date.now()-dirty>4000){tSpeed=clampSp(m.speed);tInc=clampIn(m.inc);showTargets()}
  const msg=$('msg');if(j.app_connected&&!running())banner(msg,T(appRun()?'App workout: speed and incline changes here are sent to the treadmill too.':'An app is connected: start the workout in the app.')+' '+T(!j.connected?'':j.stop_by==='console'?'This treadmill can only be stopped on its own console.':j.stop_by==='paddle'?'STOP here waits for a push on the treadmill\'s paddle.':'STOP works here too.'),'info');
  else if(msg.classList.contains('info'))banner(msg,'');
  if(!j._cached)hbWant=running();
@@ -805,7 +835,7 @@ async function restart(){if(!confirm(T('Restart the bridge? The page reconnects 
  toast(r.ok?'Restarting…':r.error)}
 $('b-restart').onclick=restart;$('b-restart2').onclick=restart;
 // settings
-const SK=['weight_kg','run_power','threshold_kmh','incline_scale','prog_manual','zwift_incline','zwift_intensity','dircon','require_arm','auto_stop','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','pod_enabled','pod_address','footpod','maint_km','maint_days','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid','web_login','debug','wifi_treadmill','strava_client_id','strava_auto','icu_auto','runalyze_auto','sporttracks_client_id','sporttracks_auto','smashrun_client_id','smashrun_auto','webhook_url','notify_type','notify_url','notify_user'];
+const SK=['weight_kg','run_power','threshold_kmh','incline_scale','prog_manual','prog_stop','prog_end_kmh','zwift_incline','zwift_intensity','dircon','require_arm','auto_stop','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','pod_enabled','pod_address','footpod','maint_km','maint_days','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid','web_login','debug','wifi_treadmill','strava_client_id','strava_auto','icu_auto','runalyze_auto','sporttracks_client_id','sporttracks_auto','smashrun_client_id','smashrun_auto','webhook_url','notify_type','notify_url','notify_user'];
 const PW=['mqtt_password','wifi_password','admin_password','admin_password2','strava_client_secret','icu_api_key','runalyze_token','sporttracks_client_secret','smashrun_client_secret','notify_token'];
 // secrets are never sent to the page: only whether one is set (shown as the placeholder)
 const PWSET={mqtt_password:'mqtt_password_set',wifi_password:'wifi_password_set',strava_client_secret:'strava_secret_set',icu_api_key:'icu_key_set',
@@ -818,7 +848,7 @@ function unsaved(){const ch=SK.filter(k=>gv(k)!==snap[k]).concat(PW.filter(k=>k!
  const rows=new Set(ch.map(k=>$('s-'+k).closest('.set')));document.querySelectorAll('#p-settings .set').forEach(r=>r.classList.toggle('chg',rows.has(r)));
  document.querySelectorAll('#snav a').forEach(a=>{const c=$(a.dataset.s);a.classList.toggle('chg',!!(c&&c.querySelector('.set.chg')))});
  $('dirty').textContent=n?T(n>1?'{n} unsaved changes':'{n} unsaved change',{n}):T('No changes');$('sbar').classList.toggle('dirty',n>0);$('b-save').disabled=!n;$('b-reload').disabled=!n;return n}
-function deps(){document.querySelectorAll('[data-dep]').forEach(r=>r.classList.toggle('off',!$('s-'+r.dataset.dep).checked))}
+function deps(){document.querySelectorAll('[data-dep]').forEach(r=>{const k=r.dataset.dep,no=k[0]==='!';r.classList.toggle('off',$('s-'+(no?k.slice(1):k)).checked===no)})}
 document.querySelectorAll('#snav a').forEach(a=>{a.appendChild(document.createElement('i'));a.onclick=e=>{e.preventDefault();const c=$(a.dataset.s);c.classList.add('open');c.scrollIntoView({behavior:'smooth',block:'start'})}});
 document.querySelectorAll('.scard.svc>h2').forEach(h=>{const sp=document.createElement('span');sp.className='sp';h.appendChild(sp);h.onclick=e=>{if(e.target.closest('a,button,input'))return;h.parentNode.classList.toggle('open');snavMark()}});
 // status of an upload service: dot in the menu + text in its folded header; open the ones that are set up (once)

@@ -269,6 +269,11 @@ void programLoop() {
     if (gStarted) gRun.tick(dt, spd, freshHr(), controlMaxSpeed());
     gStarted = true;
     if (gRun.done()) {
+      String err;
+      // Setting "Stop after a program" off: run on at the chosen speed, flat. The belt stays under the bridge's
+      // control (page, limits, auto-stop), and STOP ends it.
+      if (!cfg.progStop && controlSetTarget(cfg.progEndKmh, 0, err, true))
+        return finish("finished: " + String(gProg.name.c_str()) + ", the belt runs on at " + String(controlTargetSpeed(), 1) + " km/h");
       controlStop(false, "program finished");
       return finish("finished: " + String(gProg.name.c_str()));
     }

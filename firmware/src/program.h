@@ -4,7 +4,8 @@
 // Workout programs run by the bridge (see lib/Workout): stored in flash (LittleFS /p), started from the web page.
 // Every speed / incline change goes through control.cpp, so the limits, STOP-always and the optional auto-stop
 // (heartbeat from the page or Home Assistant) apply as with manual control. A program never starts the belt by
-// itself: only "Start" (the same arming rule as the normal Start) does. At the end the belt stops.
+// itself: only "Start" (the same arming rule as the normal Start) does. At the end the belt stops, or runs on at a
+// chosen speed (setting prog_stop off).
 
 void programSetup();  // after statsSetup (LittleFS)
 void programLoop();

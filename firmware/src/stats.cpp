@@ -50,6 +50,17 @@ void saveHistory() {
 }
 uint32_t gZeroSince = 0;
 
+Record curRecord() {
+  return Record{gCurStart, gCur.timeS, gCur.distanceM, gCur.steps, (uint16_t)min<uint32_t>(gCur.kcal, 65535),
+                (uint16_t)(gCur.avgKmh * 100), (uint16_t)(gCur.maxKmh * 100)};
+}
+void addHistory(const Record& r) {
+  memmove(gHist + 1, gHist, sizeof(Record) * (kHistory - 1));
+  gHist[0] = r;
+  if (gHistCount < kHistory) gHistCount++;
+  saveHistory();
+}
+
 // maintenance: total distance and date of the last "done"
 double gMaintM = 0;
 uint32_t gMaintDate = 0;
@@ -150,6 +161,14 @@ void save() {
   prefs.putUInt("steps", gTot.steps);
   prefs.putUInt("wo", gTot.workouts);
   prefs.putBytes("last", &gLast, sizeof(gLast));
+  // The running workout too: after a power cut or crash it still gets into the history (statsSetup).
+  if (gActive) {
+    gCur.avgKmh = gCur.timeS ? gCur.distanceM * 3.6f / gCur.timeS : 0;
+    Record r = curRecord();
+    prefs.putBytes("cur", &r, sizeof(r));
+  } else if (prefs.isKey("cur")) {
+    prefs.remove("cur");
+  }
   prefs.end();
   gDirty = false;
   gLastSave = millis();
@@ -173,11 +192,7 @@ void finishWorkout(const char* why) {
     gCur.endedUptimeS = millis() / 1000;
     gCur.valid = true;
     gLast = gCur;
-    memmove(gHist + 1, gHist, sizeof(Record) * (kHistory - 1));
-    gHist[0] = Record{gCurStart, gCur.timeS, gCur.distanceM, gCur.steps, (uint16_t)min<uint32_t>(gCur.kcal, 65535),
-                      (uint16_t)(gCur.avgKmh * 100), (uint16_t)(gCur.maxKmh * 100)};
-    if (gHistCount < kHistory) gHistCount++;
-    saveHistory();
+    addHistory(curRecord());
     saveTrack(gCur, gCurStart);
     stravaWorkoutFinished(gCurStart, gCur.timeS);
     logf("STATS: workout finished (%s): %u m, %u s, %u kcal, %u steps, avg %.1f km/h, max %.1f km/h", why,
@@ -206,6 +221,8 @@ void statsSetup() {
     prefs.getBytes("hist", gHist, hb);
     gHistCount = hb / sizeof(Record);
   }
+  Record cut{};
+  bool haveCut = prefs.isKey("cur") && prefs.getBytes("cur", &cut, sizeof(cut)) == sizeof(cut);
   bool haveMaint = prefs.isKey("mkm");
   gMaintM = prefs.getDouble("mkm", 0);
   gMaintDate = prefs.getUInt("mdate", 0);
@@ -220,6 +237,16 @@ void statsSetup() {
     logf("STATS: track storage %u of %u kB used", (unsigned)(LittleFS.usedBytes() / 1024), (unsigned)(LittleFS.totalBytes() / 1024));
   } else {
     logf("STATS: track storage NOT available (workouts are not kept for export)");
+  }
+  if (haveCut) {  // the bridge went off during a workout: keep what was saved of it (no track)
+    if (cut.timeS >= 30 || cut.distanceM >= 50) {
+      addHistory(cut);
+      gLast = Workout{};
+      gLast.distanceM = cut.distanceM; gLast.timeS = cut.timeS; gLast.kcal = cut.kcal; gLast.steps = cut.steps;
+      gLast.avgKmh = cut.avg100 / 100.0f; gLast.maxKmh = cut.max100 / 100.0f; gLast.valid = true;
+      logf("STATS: the bridge went off during a workout: %u m, %u s kept", (unsigned)cut.distanceM, (unsigned)cut.timeS);
+    }
+    save();  // removes "cur"
   }
   gLast.endedUptimeS = 0;  // uptime of an earlier boot means nothing now
   logf("STATS: %.2f km, %u workouts, %.0f kcal, %u h %u min in total", gTot.distanceM / 1000, (unsigned)gTot.workouts,

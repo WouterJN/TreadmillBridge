@@ -3,6 +3,20 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [0.19.2] - 2026-12-16
+
+### New
+- **Tablet mode**: quick buttons for your speed presets.
+- **After a program** (Settings → Workout): the belt stops, as before, or runs on at a speed you choose.
+
+### Fixed
+- **Tablet mode on a phone**: everything fits, and STOP is always in view.
+- **Speed and incline** can be changed from the page and Home Assistant when the belt was started on the treadmill
+  itself, for example after a program.
+- A crash when a phone with the page open fell behind (locked, weak Wi-Fi).
+- A workout is kept in the history when the bridge loses power or restarts halfway.
+- STOP at high speed is no longer reported as not confirmed while the belt is still slowing down.
+
 ## [0.19.1] - 2026-12-16
 
 ### Fixed

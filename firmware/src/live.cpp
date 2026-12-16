@@ -14,7 +14,9 @@ namespace {
 constexpr int kMaxClients = 3;
 constexpr uint32_t kTokenMs = 30000;
 constexpr uint32_t kStatusEveryMs = 1000;
-constexpr size_t kMaxQueued = 16384;  // a client that falls this far behind is dropped (its page polls instead)
+constexpr size_t kMaxQueued = 8192;   // never more than this waits for one client
+constexpr uint32_t kStalledMs = 10000; // a client that takes nothing this long (phone locked) is dropped
+constexpr size_t kKeepFree = 12288;   // below this largest free block the live data waits: the rest goes first
 
 struct Token {
   String value;
@@ -31,6 +33,7 @@ struct LiveClient {
   uint8_t rx[128];       // a small incoming frame
   size_t rxLen = 0;
   std::string out;       // bytes waiting for the socket (sent without blocking)
+  uint32_t sentAt = 0;   // last time the socket took something, or nothing was waiting
 };
 LiveClient gClients[kMaxClients];
 
@@ -76,19 +79,35 @@ bool flush(LiveClient& k) {
     int r = ::send(fd, k.out.data(), k.out.size(), MSG_DONTWAIT);
     if (r > 0) {
       k.out.erase(0, (size_t)r);
+      k.sentAt = millis();
       continue;
     }
     if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return true;  // try again next loop
     return false;
   }
+  k.sentAt = millis();
+  if (k.out.capacity() > 64) std::string().swap(k.out);  // nothing waits: give the memory back
+  return true;
+}
+
+// Room for n more bytes? std::string ends the program when it cannot get memory, so ask first.
+bool room(LiveClient& k, size_t n) {
+  size_t need = k.out.size() + n;
+  if (need > kMaxQueued) return false;
+  if (need <= k.out.capacity()) return true;
+  if (ESP.getMaxAllocHeap() < need + 1024) return false;
+  k.out.reserve(need);
   return true;
 }
 
 bool queue(LiveClient& k, const char* data, size_t n) {
-  if (k.out.size() + n > kMaxQueued) return false;
+  if (!room(k, n)) return false;
   k.out.append(data, n);
   return flush(k);
 }
+
+// Ready for new data: everything before it is gone. A slow client just skips updates instead of piling them up.
+bool ready(LiveClient& k) { return k.open && k.out.empty(); }
 
 // One unmasked server frame (text 0x1, pong 0xA, close 0x8), queued. False if the client cannot take it.
 bool sendFrame(LiveClient& k, uint8_t op, const char* data, size_t n) {
@@ -104,9 +123,10 @@ bool sendFrame(LiveClient& k, uint8_t op, const char* data, size_t n) {
     h[3] = (char)n;
     hl = 4;
   }
-  std::string f(h, hl);
-  if (n) f.append(data, n);
-  return queue(k, f.data(), f.size());
+  if (!room(k, hl + n)) return false;
+  k.out.append(h, hl);  // header and data straight into the queue: no extra copy
+  if (n) k.out.append(data, n);
+  return flush(k);
 }
 
 bool sendText(LiveClient& k, const String& s) { return sendFrame(k, 0x1, s.c_str(), s.length()); }
@@ -141,6 +161,7 @@ void handshake(LiveClient& k) {
   k.logNext = si >= 0 ? (uint32_t)path.substring(si + 2).toInt() : 0;  // the page already has the lines before this
   k.req = "";
   k.open = true;
+  k.sentAt = millis();
   if (gStatus && !sendText(k, "S" + gStatus())) drop(k);
 }
 
@@ -235,31 +256,35 @@ void liveLoop() {
       handshake(k);
       continue;
     }
-    if (!flush(k)) {
+    if (!flush(k) || millis() - k.sentAt > kStalledMs) {
       drop(k);
       continue;
     }
     receive(k);
     any |= k.open;
   }
-  if (!any) return;
+  if (!any || ESP.getMaxAllocHeap() < kKeepFree) return;
   uint32_t now = millis();
   static uint32_t lastLog = 0;
   if (now - lastLog >= 500) {  // new log lines, per client
     lastLog = now;
     for (LiveClient& k : gClients) {
-      if (!k.open) continue;
+      if (!ready(k)) continue;
       uint32_t next = 0;
       String text = logSince(k.logNext, next);
       if (next == k.logNext && text.isEmpty()) continue;
       k.logNext = next;
-      if (!sendText(k, "L" + String(next) + "\n" + text)) drop(k);
+      text = "L" + String(next) + "\n" + text;
+      if (!sendText(k, text)) drop(k);
     }
   }
   if (now - gLastStatus >= kStatusEveryMs && gStatus) {
     gLastStatus = now;
+    bool want = false;
+    for (LiveClient& k : gClients) want |= ready(k);
+    if (!want) return;
     String s = "S" + gStatus();
     for (LiveClient& k : gClients)
-      if (k.open && !sendText(k, s)) drop(k);
+      if (ready(k) && !sendText(k, s)) drop(k);
   }
 }

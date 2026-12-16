@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <Preferences.h>
+#include <esp_core_dump.h>
 #include <esp_ota_ops.h>
 #include <esp_system.h>
 
@@ -12,6 +13,34 @@ const int kMaxCrashes = 3;                // crashes in a row before going back 
 const uint32_t kHealthyAfterMs = 120000;  // running this long = this firmware is fine, the count goes back to 0
 bool gMarked = false;
 }  // namespace
+
+// The last crash, from the dump the ESP32 keeps in its own flash partition (it survives updates and power-off): the
+// program addresses, to look up in that version's firmware.elf. "" = none.
+String healthLastCrash() {
+  if (esp_core_dump_image_check() != ESP_OK) return "";
+  auto* s = (esp_core_dump_summary_t*)malloc(sizeof(esp_core_dump_summary_t));
+  if (!s) return "";
+  String r;
+  if (esp_core_dump_get_summary(s) == ESP_OK) {
+    char b[24];
+    r = "task " + String(s->exc_task) + ", firmware " + String((const char*)s->app_elf_sha256).substring(0, 16);
+    snprintf(b, sizeof(b), ", at 0x%08lx", (unsigned long)s->exc_pc);
+    r += b;
+#if CONFIG_IDF_TARGET_ARCH_XTENSA
+    snprintf(b, sizeof(b), ", cause %lu, from", (unsigned long)s->ex_info.exc_cause);
+    r += b;
+    for (uint32_t i = 0; i < s->exc_bt_info.depth && i < 16; i++) {
+      snprintf(b, sizeof(b), " 0x%08lx", (unsigned long)s->exc_bt_info.bt[i]);
+      r += b;
+    }
+#else
+    snprintf(b, sizeof(b), ", from 0x%08lx", (unsigned long)s->ex_info.ra);
+    r += b;
+#endif
+  }
+  free(s);
+  return r;
+}
 
 // At boot: count the crash (panic / watchdog) that caused this start; a normal start or power-on resets the count.
 // At kMaxCrashes the other OTA slot (the previous firmware) is made the boot partition and the ESP32 restarts.

@@ -125,7 +125,7 @@
 "Start speed":"Starttempo",
 "Speed when you press Start.":"Tempo, wenn du Start drückst.",
 "Speed presets":"Tempo-Tasten",
-"Quick buttons on the dashboard, comma-separated.":"Schnelltasten auf dem Dashboard, durch Kommas getrennt.",
+"Quick buttons on the dashboard and in tablet mode, comma-separated.":"Schnelltasten auf dem Dashboard und im Tablet-Modus, durch Kommas getrennt.",
 "Incline presets":"Steigungs-Tasten",
 "Time zone":"Zeitzone",
 "For the dates in the workout history.":"Für die Daten im Trainingsverlauf.",
@@ -556,4 +556,10 @@
 "Wi-Fi password: 8–63 characters":"WLAN-Passwort: 8–63 Zeichen",
 "New password: at least 8 characters":"Neues Passwort: mindestens 8 Zeichen",
 "Search settings":"Einstellung suchen",
-"No setting found. Updates and backup are on the Bridge tab.":"Keine Einstellung gefunden. Updates und Backup sind im Tab Bridge."}
+"No setting found. Updates and backup are on the Bridge tab.":"Keine Einstellung gefunden. Updates und Backup sind im Tab Bridge.",
+"Stop after a program":"Nach einem Programm stoppen",
+"On: the belt stops when a program is finished. Off: it keeps running, flat, at the speed below, until you press STOP.":"Ein: Das Band stoppt, wenn ein Programm fertig ist. Aus: Es läuft flach mit dem Tempo unten weiter, bis du STOP drückst.",
+"Speed after a program":"Tempo nach einem Programm",
+"For example a walking pace to cool down.":"Zum Beispiel ein Gehtempo zum Abkühlen.",
+"the belt is not running":"das Band läuft nicht",
+"the belt is stopping":"das Band hält gerade an"}

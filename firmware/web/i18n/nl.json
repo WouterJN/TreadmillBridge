@@ -125,7 +125,7 @@
 "Start speed":"Startsnelheid",
 "Speed when you press Start.":"Snelheid als je op Start drukt.",
 "Speed presets":"Snelheidsknoppen",
-"Quick buttons on the dashboard, comma-separated.":"Snelknoppen op het dashboard, gescheiden door komma's.",
+"Quick buttons on the dashboard and in tablet mode, comma-separated.":"Snelknoppen op het dashboard en in de tabletmodus, gescheiden door komma's.",
 "Incline presets":"Hellingknoppen",
 "Time zone":"Tijdzone",
 "For the dates in the workout history.":"Voor de datums in de trainingsgeschiedenis.",
@@ -556,4 +556,10 @@
 "Wi-Fi password: 8–63 characters":"Wifiwachtwoord: 8–63 tekens",
 "New password: at least 8 characters":"Nieuw wachtwoord: minstens 8 tekens",
 "Search settings":"Instelling zoeken",
-"No setting found. Updates and backup are on the Bridge tab.":"Geen instelling gevonden. Updates en back-up staan op het tabblad Bridge."}
+"No setting found. Updates and backup are on the Bridge tab.":"Geen instelling gevonden. Updates en back-up staan op het tabblad Bridge.",
+"Stop after a program":"Stoppen na een programma",
+"On: the belt stops when a program is finished. Off: it keeps running, flat, at the speed below, until you press STOP.":"Aan: de band stopt als een programma klaar is. Uit: hij loopt vlak door op de snelheid hieronder, tot je op STOP drukt.",
+"Speed after a program":"Snelheid na een programma",
+"For example a walking pace to cool down.":"Bijvoorbeeld een wandeltempo om af te koelen.",
+"the belt is not running":"de band loopt niet",
+"the belt is stopping":"de band stopt net"}
