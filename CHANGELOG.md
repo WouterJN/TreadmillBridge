@@ -7,6 +7,8 @@ update when its version is higher than the installed one.
 
 ### New
 - **Tablet mode**: quick buttons for your speed presets.
+- **Changing speed or incline** shows the new setpoint at once (in blue), and the measured value again after 4 seconds.
+  The first tap is sent without delay.
 - **After a program** (Settings → Workout): the belt stops, as before, or runs on at a speed you choose.
 
 ### Fixed

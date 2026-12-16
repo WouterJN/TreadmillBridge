@@ -207,6 +207,7 @@ table.hist{width:100%;border-collapse:collapse;font-size:13px}table.hist th,tabl
 #tm .tsp{display:flex;gap:8px;flex:0 0 auto;overflow-x:auto;scrollbar-width:none}#tm .tsp:empty{display:none}
 #tm .tsp button{flex:1 0 48px;min-height:44px;padding:1vh 4px;font-size:clamp(17px,2.6vh,26px);font-weight:700;border-radius:12px}#tm .tsp .sel{border-color:var(--acc);color:var(--acc)}
 #tm .ctl,#tm .top{flex:0 0 auto}
+#speed.setp,#t-inc.setp,#tm #tm-spd.setp,#tm #tm-inc.setp{color:var(--acc)}
 /* phone upright: the middle scrolls if it must, the buttons with STOP always stay in view */
 @media (max-width:600px) and (orientation:portrait){#tm{gap:8px;padding-left:12px;padding-right:12px}#tm .top button{padding:6px 14px;font-size:16px}
  #tm .main{display:flex;flex-direction:column;gap:8px;overflow-y:auto}
@@ -687,8 +688,20 @@ const clampSp=v=>Math.min(lim.max_kmh,Math.max(1,Math.round(v*10)/10)),clampIn=v
 function showTargets(){$('tsp').innerHTML=tSpeed.toFixed(1)+'<small> km/h</small>';$('tin').innerHTML=tInc+'<small> %</small>';
  document.querySelectorAll('#spchips button,#tm-sp button').forEach(b=>b.classList.toggle('sel',+b.dataset.v===tSpeed));
  document.querySelectorAll('#inchips button').forEach(b=>b.classList.toggle('sel',+b.dataset.v===tInc))}
-function setTarget(sp,inc){tSpeed=clampSp(sp);tInc=clampIn(inc);showTargets();dirty=Date.now();
- if(running()||paused()||extRun()){clearTimeout(sendT);sendT=setTimeout(()=>post('/api/control/target?speed='+tSpeed+'&incline='+tInc),350)}}
+// A change shows at once as the new setpoint (blue) in the big numbers, and after HOLD ms as the measured value again.
+const HOLD=4000,wait=ms=>new Promise(r=>setTimeout(r,ms));let holdSp=0,holdIn=0,want=null,sending=false,seenSp=0,seenAt=0;
+const held=t=>Date.now()-t<HOLD&&(running()||extRun());
+const shownSp=m=>held(holdSp)?tSpeed:m.speed,shownIn=m=>held(holdIn)?tInc:+m.inc;
+function bigNumbers(){if(!S)return;const m=metrics(S);$('speed').innerHTML=shownSp(m).toFixed(1)+'<small>km/h</small>';$('t-inc').innerHTML=shownIn(m).toFixed(0)+'<small>%</small>';
+ for(const [id,t] of [['speed',holdSp],['tm-spd',holdSp],['t-inc',holdIn],['tm-inc',holdIn]])$(id).classList.toggle('setp',held(t));renderTablet(S)}
+function noHold(){want=null;holdSp=holdIn=0;bigNumbers()}
+// The first tap goes out at once; during quick taps only the newest value follows, one request at a time.
+async function sendTargets(){if(sending)return;sending=true;
+ while(want){const u=want;want=null;const ok=await Promise.race([post(u),wait(3000)]);if(ok===false&&!want)noHold();await wait(200)}sending=false}
+function setTarget(sp,inc){const a=tSpeed,b=tInc;tSpeed=clampSp(sp);tInc=clampIn(inc);showTargets();dirty=Date.now();
+ if(tSpeed!==a||held(holdSp))holdSp=dirty;if(tInc!==b||held(holdIn))holdIn=dirty;
+ if(running()||paused()||extRun()){want='/api/control/target?speed='+tSpeed+'&incline='+tInc;sendTargets()}
+ clearTimeout(sendT);sendT=setTimeout(bigNumbers,HOLD+20);bigNumbers()}
 document.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>setTarget(tSpeed+ +b.dataset.sp,tInc));
 document.querySelectorAll('[data-in]').forEach(b=>b.onclick=()=>setTarget(tSpeed,tInc+ +b.dataset.in));
 function chips(){const key=lim.speed_presets+'|'+lim.incline_presets+'|'+lim.max_kmh+'|'+lim.max_incline;if(key===presetKey)return;presetKey=key;
@@ -697,9 +710,9 @@ function chips(){const key=lim.speed_presets+'|'+lim.incline_presets+'|'+lim.max
  $('inchips').innerHTML=L(lim.incline_presets,lim.max_incline).map(v=>'<button data-v="'+v+'">'+v+' %</button>').join('');
  document.querySelectorAll('#spchips button,#tm-sp button').forEach(b=>b.onclick=()=>setTarget(+b.dataset.v,tInc));
  $('inchips').querySelectorAll('button').forEach(b=>b.onclick=()=>setTarget(tSpeed,+b.dataset.v));showTargets()}
-$('b-stop').onclick=()=>{post('/api/control/stop');toast('STOP sent')};
+$('b-stop').onclick=()=>{noHold();post('/api/control/stop');toast('STOP sent')};
 $('b-pause').onclick=async()=>{if(paused()){if(await post('/api/control/resume'))toast(T('Resuming at {v} km/h',{v:tSpeed.toFixed(1)}));refresh()}
- else{post('/api/control/stop?pause=1');toast('Pause sent')}};
+ else{noHold();post('/api/control/stop?pause=1');toast('Pause sent')}};
 $('b-arm').onclick=()=>post(S&&S.control.armed?'/api/control/disarm':'/api/control/arm').then(refresh);
 $('b-start').onclick=async()=>{if(await post('/api/control/start?speed='+tSpeed)){toast(T('Starting at {v} km/h',{v:tSpeed.toFixed(1)}));
  if(tInc)setTimeout(()=>post('/api/control/target?speed='+tSpeed+'&incline='+tInc),300)}refresh()};
@@ -714,17 +727,17 @@ function metrics(j){const m=metrics0(j),c=j.stats&&j.stats.active&&j.stats.curre
 function metrics0(j){const f=j.ftms_data||{},s=j.fitshow_status||{},fr=o=>o.age_ms!==undefined&&o.age_ms<5000,F=fr(f)?f:{},X=fr(s)?s:{};
  return{speed:F.kmh??X.kmh??0,inc:F.incline_pct??X.incline??0,dist:F.distance_m??X.distance_raw??0,secs:F.seconds??X.seconds??0,
  kcal:F.kcal??0,hr:(j.hr_strap&&j.hr_strap.bpm)||F.hr||X.hr||0,steps:X.steps??0,state:X.state||(F.kmh>0?'running':'–'),src:[fr(f)?'FTMS':null,fr(s)?(j.brand||'FitShow'):null].filter(Boolean).join(' + ')}}
-function render(j){S=j;renderTablet(j);const c=j.control,m=metrics(j);lim=c.limits||lim;chips();
+function render(j){S=j;const c=j.control,m=metrics(j);if(m.speed!==seenSp){seenSp=m.speed;seenAt=Date.now()}bigNumbers();lim=c.limits||lim;chips();
  if(!render.done){render.done=1;tSpeed=clampSp(lim.start_kmh||c.target_kmh||2);showTargets()}
  $('ver').textContent='v'+j.version+(j.update&&j.update.available?' · '+T('update')+' '+j.update.latest:'');{const tn=j.connected?(j.treadmill||'').replace(/^connected to /,''):'',mm=tn.match(/^'([^']*)'/);$('tmname').textContent=mm?mm[1]:tn;$('tmname').title=tn}$('hbs').textContent=lim.heartbeat_s;$('hbhint').style.display=lim.auto_stop===false?'none':'';
  pill('p-tm',j.connected?'on':'off');pill('p-app',j.app_connected?'on':'');
  pill('p-mqtt',(j.mqtt||'').startsWith('connected')?'on':(j.mqtt==='disabled'?'':'off'));
  pill('p-wifi',j.rssi>-70?'on':j.rssi>-82?'warn':'off');$('wifit').textContent=j.rssi+' dBm';
- $('speed').innerHTML=m.speed.toFixed(1)+'<small>km/h</small>';$('speed').classList.toggle('run',m.speed>0);
+ $('speed').classList.toggle('run',m.speed>0);
  const st=$('state');st.textContent=j.connected?m.state:'not connected';st.className='state'+(m.state==='running'?' run':(m.state==='stop'||m.state==='start'||m.state==='paused')?' wait':'');
  const pb2=$('b-pause');pb2.textContent=T(paused()?'Resume':'Pause');pb2.classList.toggle('prim',paused());
  $('phase').textContent=T('control')+': '+T(c.phase)+(c.protocol!=='none'?' ('+c.protocol+')':'');
- $('t-inc').innerHTML=(+m.inc).toFixed(0)+'<small>%</small>';$('t-dist').innerHTML=(m.dist/1000).toFixed(2)+'<small>km</small>';
+ $('t-dist').innerHTML=(m.dist/1000).toFixed(2)+'<small>km</small>';
  $('t-time').textContent=fmtT(m.secs);$('t-pace').innerHTML=fmtPace(m.speed)+'<small>/km</small>';
  $('t-kcal').innerHTML=m.kcal+'<small>kcal</small>';$('t-hr').innerHTML=(m.hr||'–')+'<small>bpm</small>';$('t-steps').textContent=m.steps;
  $('t-avg').innerHTML=(m.secs>5&&m.dist?(m.dist/m.secs*3.6).toFixed(1):'–')+'<small>km/h</small>';
@@ -739,7 +752,10 @@ function render(j){S=j;renderTablet(j);const c=j.control,m=metrics(j);lim=c.limi
  $('src').textContent=m.src?(T('Data')+': '+m.src+(j.app_connected?' · '+T('app connected through the bridge'):'')):'No live data';
  const arm=$('b-arm'),needArm=lim.require_arm!==false;arm.style.display=needArm?'':'none';$('armhint').style.display=needArm?'':'none';arm.classList.toggle('armed',c.armed);arm.textContent=c.armed?(T('Armed')+' '+fmtT(c.armed_left_s)):'Arm';
  $('b-start').disabled=!((c.armed||!needArm)&&c.phase==='idle'&&j.connected&&!j.app_connected);
- if((running()||paused())&&Date.now()-dirty>4000){tSpeed=clampSp(c.target_kmh);tInc=clampIn(c.target_incline);showTargets()}
+ if((running()||paused())&&Date.now()-dirty>4000){
+  // changed with the treadmill's own buttons: the next tap counts from the speed it really runs
+  const own=c.phase==='running'&&m.speed>=1&&Math.abs(m.speed-c.target_kmh)>.3&&Date.now()-seenAt>3000;
+  tSpeed=clampSp(own?m.speed:c.target_kmh);tInc=clampIn(c.target_incline);showTargets()}
  else if(extRun()&&Date.now()-dirty>4000){tSpeed=clampSp(m.speed);tInc=clampIn(m.inc);showTargets()}
  const msg=$('msg');if(j.app_connected&&!running())banner(msg,T(appRun()?'App workout: speed and incline changes here are sent to the treadmill too.':'An app is connected: start the workout in the app.')+' '+T(!j.connected?'':j.stop_by==='console'?'This treadmill can only be stopped on its own console.':j.stop_by==='paddle'?'STOP here waits for a push on the treadmill\'s paddle.':'STOP works here too.'),'info');
  else if(msg.classList.contains('info'))banner(msg,'');
@@ -1241,12 +1257,12 @@ document.querySelectorAll('[data-tin]').forEach(b=>b.onclick=()=>setTarget(tSpee
 function renderTablet(j){if(!$('tm').classList.contains('open'))return;const m=metrics(j),c=j.control,run=running()||m.speed>0;
  const now=new Date();$('tm-clock').textContent=pad(now.getHours())+':'+pad(now.getMinutes());
  $('tm-name').textContent=j.connected?'':'treadmill not connected';
- $('tm-spd').innerHTML=(run?m.speed:tSpeed).toFixed(1)+'<small>'+(run||paused()?'km/h':'km/h start')+'</small>';
+ $('tm-spd').innerHTML=(run?shownSp(m):tSpeed).toFixed(1)+'<small>'+(run||paused()?'km/h':'km/h start')+'</small>';
  $('tm-time').textContent=fmtT(m.secs);
  const st=$('tm-st');st.textContent=paused()&&!run?T('paused'):run?T('running')+' · '+T('control')+' '+T(c.phase):(j.connected?T('ready'):'–');st.className='st'+(run?' run':'');
  $('tm-dist').innerHTML=(m.dist/1000).toFixed(2)+'<small>km</small>';$('tm-pace').innerHTML=fmtPace(m.speed)+'<small>/km</small>';
  $('tm-hr').innerHTML=(m.hr||'–')+'<small>bpm</small>';$('tm-kcal').innerHTML=m.kcal+'<small>kcal</small>';
- $('tm-inc').innerHTML=(run?+m.inc:tInc).toFixed(0)+'<small>%</small>';$('tm-inct').classList.toggle('noinc',!lim.max_incline);document.querySelectorAll('#tm .incb').forEach(b=>b.classList.toggle('noinc',!lim.max_incline));$('tm-steps').textContent=m.steps;
+ $('tm-inc').innerHTML=(run?shownIn(m):tInc).toFixed(0)+'<small>%</small>';$('tm-inct').classList.toggle('noinc',!lim.max_incline);document.querySelectorAll('#tm .incb').forEach(b=>b.classList.toggle('noinc',!lim.max_incline));$('tm-steps').textContent=m.steps;
  const pz=$('tm-pz'),pzOn=paused()||(running()&&!j.app_connected);pz.hidden=!pzOn;
  pz.textContent=T(paused()?'RESUME':'Pause');pz.className=paused()?'go':'pz';
  const stp=$('tm-stop'),canStart=!run&&!paused()&&!$('b-start').disabled;
