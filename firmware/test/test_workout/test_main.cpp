@@ -74,6 +74,21 @@ void test_text_errors() {
   TEST_ASSERT_FALSE(parseText("repeat 100\nrepeat 100\n1s 5\nend\nend", p, err));  // too many steps
 }
 
+// The name element in capitals (and mixed case) is found too, without changing the case of the name itself.
+void test_zwo_name_case() {
+  const char* x =
+      "<workout_file><NAME>Hill Run</NAME><sportType>run</sportType><workout>\n"
+      "<SteadyState Duration=\"300\" Power=\"0.75\"/>\n"
+      "</workout></workout_file>";
+  Program p;
+  std::string err;
+  TEST_ASSERT_TRUE_MESSAGE(parse(x, 12, p, err), err.c_str());
+  TEST_ASSERT_EQUAL_STRING("Hill Run", p.name.c_str());
+  const char* y = "<workout_file><Name>A</Name><workout><SteadyState Duration=\"60\" Power=\"0.7\"/></workout></workout_file>";
+  TEST_ASSERT_TRUE_MESSAGE(parse(y, 12, p, err), err.c_str());
+  TEST_ASSERT_EQUAL_STRING("A", p.name.c_str());
+}
+
 void test_zwo() {
   const char* x =
       "<workout_file><author>me</author><name>Run 5x1</name><sportType>run</sportType><workout>\n"
@@ -196,6 +211,32 @@ void test_fit_workout() {
 }
 
 // Long programs: the step list never asks for more than kMaxSteps at once, and a "no memory" answer is an error.
+// A line of only commas (or commas and spaces) is empty, not a crash.
+void test_comma_line() {
+  Program p;
+  std::string e;
+  TEST_ASSERT_TRUE(parseText(",,,\n5:00 6\n , ,\n", p, e));
+  TEST_ASSERT_EQUAL(1, p.steps.size());
+  TEST_ASSERT_FALSE(parseText(",", p, e));  // nothing else: no steps
+}
+
+// A long program gets its steps in one block (as many as lines): one request for memory, no growing.
+void test_steps_one_block() {
+  std::string t = "name: one block\n";
+  for (int i = 0; i < 300; i++) t += "0:30 6\n";
+  static int asks = 0;
+  static size_t asked = 0;
+  roomFor = [](size_t n) { asks++; asked = n; return true; };
+  Program p;
+  std::string e;
+  TEST_ASSERT_TRUE(parseText(t, p, e));
+  roomFor = nullptr;
+  TEST_ASSERT_EQUAL(300, p.steps.size());
+  TEST_ASSERT_EQUAL(1, asks);
+  TEST_ASSERT_EQUAL(302 * sizeof(Step), asked);  // 302 lines: the name, 300 steps and the empty one after the last \n
+  TEST_ASSERT_EQUAL(302, p.steps.capacity());
+}
+
 void test_step_memory() {
   std::string t = "name: long\n";
   for (size_t i = 0; i < kMaxSteps; i++) t += "0:30 6\n";
@@ -220,7 +261,10 @@ int main(int, char**) {
   RUN_TEST(test_text_basic);
   RUN_TEST(test_text_repeat);
   RUN_TEST(test_text_errors);
+  RUN_TEST(test_comma_line);
+  RUN_TEST(test_steps_one_block);
   RUN_TEST(test_step_memory);
+  RUN_TEST(test_zwo_name_case);
   RUN_TEST(test_zwo);
   RUN_TEST(test_rows);
   RUN_TEST(test_runner);

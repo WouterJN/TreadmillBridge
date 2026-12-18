@@ -254,7 +254,7 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
     if (v != n.wifiPass) { n.wifiPass = v; restart = true; }
   }
   if (get("admin_password", v) && v.length()) {
-    if (v.length() < 8) { error = "admin password: at least 8 characters"; return false; }
+    if (v.length() < 8 || v.length() > 64) { error = "admin password: 8–64 characters"; return false; }  // the login check breaks above ~120
     if (v != n.adminPass) { n.adminPass = v; restart = true; }
   }
   flag("web_login", n.webLogin, false);

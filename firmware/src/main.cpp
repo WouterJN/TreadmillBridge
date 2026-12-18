@@ -9,7 +9,7 @@
 //   live.cpp       WebSocket push to the page;  ca.cpp  root certificates for uploads and updates
 //   mqtt.cpp       Home Assistant (MQTT discovery);  dircon.cpp  FTMS over Wi-Fi for Zwift & co.
 //   stats.cpp      totals, history, workout tracks;  program.cpp  workout programs
-//   strava.cpp     uploads / notifications after a workout;  update.cpp  firmware updates from GitHub
+//   strava.cpp     uploads / notifications after a workout;  fwupdate.cpp  firmware updates from GitHub
 //   hr.cpp, pod.cpp  heart-rate strap and foot sensor (extra BLE clients);  wifitm.cpp  iFit Wi-Fi console
 //   settings.cpp   runtime settings in NVS;  health.cpp  crash-loop rollback;  log.cpp  log ring buffer
 //
@@ -33,7 +33,7 @@
 #include "stats.h"
 #include "strava.h"
 #include "treadmill.h"
-#include "update.h"
+#include "fwupdate.h"
 
 #include "config.h"  // includes secrets.h if present (optional)
 

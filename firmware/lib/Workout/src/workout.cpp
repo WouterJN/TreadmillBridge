@@ -1,5 +1,6 @@
 #include "workout.h"
 
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -150,13 +151,24 @@ void eachTag(const std::string& xml, F f) {
   }
 }
 
+// Where needle (lower case) is in s from `from` on, upper or lower case in s. npos when it is not there.
+size_t findNoCase(const std::string& s, const std::string& needle, size_t from) {
+  if (needle.empty() || s.size() < needle.size()) return std::string::npos;
+  for (size_t i = from; i + needle.size() <= s.size(); i++) {
+    size_t k = 0;
+    while (k < needle.size() && (char)tolower((unsigned char)s[i + k]) == needle[k]) k++;
+    if (k == needle.size()) return i;
+  }
+  return std::string::npos;
+}
+
+// The text of <name>…</name> (name in lower case), without a lower-case copy of the whole file.
 std::string elementText(const std::string& xml, const char* name) {
-  std::string l = lower(xml);
   std::string open = std::string("<") + name + ">", close = std::string("</") + name + ">";
-  size_t a = l.find(open);
+  size_t a = findNoCase(xml, open, 0);
   if (a == std::string::npos) return "";
   a += open.size();
-  size_t b = l.find(close, a);
+  size_t b = findNoCase(xml, close, a);
   if (b == std::string::npos) return "";
   return trim(xml.substr(a, b - a));
 }
@@ -184,6 +196,13 @@ bool add(Program& p, const Step& s, std::string& error) {
 
 bool parseText(const std::string& text, Program& out, std::string& error) {
   out = Program();
+  // The steps in one block from the start, as many as there are lines (only repeats make more; then add() grows the
+  // list). Growing step by step leaves the old blocks behind as holes, and a long program would then no longer find a
+  // block big enough in a small memory.
+  size_t lines = 1;
+  for (char c : text) lines += c == '\n';
+  if (lines > kMaxSteps) lines = kMaxSteps;
+  if (lines > 16 && (!roomFor || roomFor(lines * sizeof(Step)))) out.steps.reserve(lines);
   struct Frame { size_t start; int times; };
   std::vector<Frame> stack;
   int lineNo = 0;
@@ -208,6 +227,7 @@ bool parseText(const std::string& text, Program& out, std::string& error) {
       continue;
     }
     std::vector<std::string> w = words(line);
+    if (w.empty()) continue;  // only commas
     std::string w0 = lower(w[0]);
     if (w0 == "repeat" || (w.size() == 2 && lower(w[1]) == "x") || (w.size() == 1 && w0.size() > 1 && w0.back() == 'x')) {
       float n;

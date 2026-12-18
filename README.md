@@ -298,6 +298,8 @@ If the bridge cannot reach Wi-Fi for 45 seconds later on, the hotspot comes back
 ### 3. Open the dashboard
 
 Browse to `http://treadmill-bridge.local` or the bridge's IP and log in as **`admin`** with your password.
+The pages use plain `http://`, so your password and backup files travel unencrypted: keep the bridge on your own
+network and do not make it reachable from the internet.
 Switch on the treadmill: the bridge finds it by itself. With more treadmills around, it takes the one it was connected
 to before, otherwise the one with the strongest signal. To fix the choice, pick yours under
 **Settings → Treadmill & safety → Find**.

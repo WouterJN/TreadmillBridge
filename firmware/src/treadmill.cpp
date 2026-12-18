@@ -26,6 +26,11 @@
 #include "treadmill.h"
 
 #include <NimBLEDevice.h>
+#ifdef USING_NIMBLE_ARDUINO_HEADERS  // as NimBLEScan.cpp does: the event queue of the BLE task
+#include "nimble/porting/nimble/include/nimble/nimble_port.h"
+#else
+#include "nimble/nimble_port.h"
+#endif
 #include <freertos/queue.h>
 
 #include <algorithm>
@@ -415,6 +420,20 @@ bool ftmsNotTreadmill(const NimBLEAdvertisedDevice* dev, const NimBLEUUID& ftmsU
   return type != 0 && !(type & 0x0001);
 }
 
+// Frees the scan results in the BLE task (see ScanCallbacks::onScanEnd for why not in the loop task) after a scan
+// stopped from the loop, which does not end in onScanEnd. The event runs after whatever scan event that task is
+// still busy with; put in again while it waits, it runs once. Only after NimBLEDevice::init().
+ble_npl_event gClearScanEv;
+bool gClearScanInit = false;
+void clearScanEvent(ble_npl_event*) { NimBLEDevice::getScan()->clearResults(); }  // does nothing while a scan runs
+void freeScanResults() {
+  if (!gClearScanInit) {
+    ble_npl_event_init(&gClearScanEv, clearScanEvent, nullptr);
+    gClearScanInit = true;
+  }
+  ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &gClearScanEv);
+}
+
 class ScanCallbacks : public NimBLEScanCallbacks {
   // The found devices are only freed here, in the BLE task itself: freeing them from the loop (a scan started with
   // "clear the results") can hit a device this task is still handing to onResult, and crash.
@@ -530,6 +549,7 @@ bool takePick() {
     p.now = p.now && !cfg.treadmillAddr.length();  // reused below: true = "the treadmill from before"
   }
   NimBLEDevice::getScan()->stop();
+  freeScanResults();
   std::string addr = p.addr.toString();
   // The complete advertisement is logged: the relay copies it, so apps take the bridge for the treadmill.
   logf("chosen %s '%s' rssi=%d%s", addr.c_str(), p.name.c_str(), p.rssi,
@@ -614,16 +634,23 @@ bool isInfoService(NimBLERemoteService* svc) {  // GAP 1800 / Device Information
 // for /services and the report. The 1800 / 180A values are also given to the relay, which shows them to apps.
 void dumpServices() {
   gServices = "";
+  // At most 3000 characters are kept: a device with a huge table (or one that pretends to be a treadmill) cannot
+  // fill the memory this way. Every line still goes to the log.
+  auto keep = [](const String& line) {
+    constexpr size_t kMaxText = 3000;
+    if (gServices.length() < kMaxText) gServices += line + "\n";
+    else if (!gServices.endsWith("…\n")) gServices += "(more services: see the log)\n…\n";
+  };
   logf("GATT services:");
   for (auto* svc : gClient->getServices(true)) {
     String line = "service " + String(svc->getUUID().toString().c_str());
     logf("  %s", line.c_str());
-    gServices += line + "\n";
+    keep(line);
     bool infoSvc = isInfoService(svc);
     for (auto* chr : svc->getCharacteristics(true)) {
       line = "  char " + String(chr->getUUID().toString().c_str()) + chrProps(chr);
       logf("  %s", line.c_str());
-      gServices += line + "\n";
+      keep(line);
       // Read the GAP / Device Information values (name, model, serial, firmware...): the app may use them
       // to identify the treadmill, so the bridge must be able to copy them.
       if (infoSvc && chr->canRead()) {
@@ -631,7 +658,7 @@ void dumpServices() {
         String val = valueLine(v, 64);
         if (chr->getUUID().bitSize() == 16) relaySetValue(reinterpret_cast<const ble_uuid16_t*>(chr->getUUID().getBase())->value, v.data(), v.size());
         logf("%s", val.c_str());
-        gServices += val + "\n";
+        keep(val);
       }
     }
   }
@@ -2049,6 +2076,7 @@ void inspectFinish(bool ok, const String& why) {
 
 void inspectStart() {
   NimBLEDevice::getScan()->stop();
+  freeScanResults();
   gInsp = INSP_LISTENING;
   gInspText = "Device '" + String(gInspName.c_str()) + "' " + maskAddr(gInspAddr) + "\n";
   logf("inspect %s: connecting", gInspAddr.c_str());
@@ -2222,6 +2250,10 @@ void simLoop(uint32_t now) {
 void treadmillSetup() {
   gRxQueue = xQueueCreate(32, sizeof(Packet));
   NimBLEDevice::init(cfg.bridgeName.c_str());  // GAP device name apps see for the relay
+  {
+    std::lock_guard<std::mutex> lk(gCandMx);
+    gNearby.reserve(kMaxNearby);  // once: no doubling (and a moment with both copies) while devices turn up
+  }
   NimBLEScan* scan = NimBLEDevice::getScan();
   scan->setScanCallbacks(&gScanCallbacks, false);
   scan->setActiveScan(true);  // ask for scan responses: that is where names usually are
@@ -2531,9 +2563,10 @@ String treadmillReport() {
   if (gLastStatusLen) r += "Last FitShow status: " + hex(gLastStatusFrame, gLastStatusLen) + "\n";
   if (gLastRawLen) r += "Last raw data: " + hex(gLastRaw, gLastRawLen) + "\n";
   if (gFtmsMachine.length() || gFtmsTraining.length()) r += "FTMS status: " + gFtmsMachine + " / " + gFtmsTraining + "\n";
-  String svc = gServices;
-  if (gTargetAddr.toString() != "00:00:00:00:00:00") svc.replace(gTargetAddr.toString().c_str(), maskAddr(gTargetAddr.toString()));
-  r += "\nServices of the last treadmill the bridge connected to:\n" + svc + "\n";
+  r += "\nServices of the last treadmill the bridge connected to:\n";
+  r += gServices;  // no copy of its own: the address is masked in the whole report below
+  r += "\n";
+  if (gTargetAddr.toString() != "00:00:00:00:00:00") r.replace(gTargetAddr.toString().c_str(), maskAddr(gTargetAddr.toString()));
   {
     std::lock_guard<std::mutex> lk(gCandMx);
     r += "Bluetooth devices nearby (strongest first):\n";
@@ -2571,8 +2604,7 @@ void bleScansPause(bool on) {
   if (!on) return;
   NimBLEScan* scan = NimBLEDevice::getScan();
   if (scan->isScanning()) scan->stop();
-  delay(100);  // the BLE task may still be busy with the last device
-  scan->clearResults();
+  freeScanResults();
 }
 
 void bleScanStart(uint32_t ms) {

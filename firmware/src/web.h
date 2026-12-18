@@ -22,6 +22,16 @@ class Web : public WebServer {
   size_t push(const char* p, size_t n);                        // straight to the browser
   bool chunked() const { return _chunked; }
   void chunksDone() { _chunked = false; }
+  // A request argument without the copy that arg() makes (a program upload is up to 16 kB). Looks in the same
+  // order as WebServer::arg() of Arduino-ESP32 2.0.17: the body's arguments first, then those of the address.
+  const String& argRef(const char* name) const {
+    static const String kNone;
+    for (int i = 0; i < _postArgsLen; i++)
+      if (_postArgs[i].key == name) return _postArgs[i].value;
+    for (int i = 0; i < _currentArgCount; i++)
+      if (_currentArgs[i].key == name) return _currentArgs[i].value;
+    return kNone;
+  }
 
  protected:
   size_t _currentClientWrite(const char* p, size_t n) override { return push(p, n); }

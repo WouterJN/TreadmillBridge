@@ -20,7 +20,7 @@
 #include "ca.h"
 #include "strava_util.h"
 #include "treadmill.h"
-#include "update.h"
+#include "fwupdate.h"
 
 #ifndef FW_VERSION
 #define FW_VERSION "dev"
@@ -262,6 +262,28 @@ struct Header {
   String value;
 };
 
+// An answer of a service is kept up to 8000 characters (enough for every token exchange and error text). What comes
+// after that is read and dropped, so the connection ends normally, and the String grows a few times, not per byte.
+constexpr size_t kMaxReply = 8000;
+class CapSink : public Stream {
+ public:
+  CapSink(String& out, size_t max) : out_(out), max_(max) {}
+  size_t write(uint8_t c) override { return write(&c, 1); }
+  size_t write(const uint8_t* p, size_t n) override {
+    const size_t k = out_.length() < max_ ? std::min(n, max_ - out_.length()) : 0;
+    if (k) out_.concat((const char*)p, k);  // no memory: only the tail is lost
+    return n;
+  }
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  void flush() override {}
+
+ private:
+  String& out_;
+  size_t max_;
+};
+
 int requestWith(const char* ca, const String& url, const char* method, const String& body, const char* type,
                 const std::vector<Header>& headers, String& reply) {
   bool tls = url.startsWith("https://");
@@ -282,8 +304,13 @@ int requestWith(const char* ca, const String& url, const char* method, const Str
   for (auto& h : headers) http.addHeader(h.name, h.value);
   if (body.length() && type) http.addHeader("Content-Type", type);
   int code = http.sendRequest(method, body);
-  reply = code > 0 ? http.getString() : HTTPClient::errorToString(code);
-  if (reply.length() > 8000) reply = reply.substring(0, 8000);
+  if (code > 0) {
+    reply = "";
+    CapSink sink(reply, kMaxReply);
+    http.writeToStream(&sink);  // Content-Length and chunked answers alike; the rest of a long one is dropped
+  } else {
+    reply = HTTPClient::errorToString(code);
+  }
   http.end();
   gLastCode = code;
   return code;
@@ -424,23 +451,34 @@ int readReply(WiFiClientSecure& c, String& body) {
     if (l.startsWith("transfer-encoding:") && l.indexOf("chunked") > 0) chunked = true;
   }
   body = "";
+  // n bytes of the body (n < 0: until the server closes), in blocks: the String grows a few times, not per byte.
+  auto take = [&](long n) {
+    char buf[256];
+    while (n != 0 && millis() - t0 < 60000) {
+      const int av = c.available();
+      if (av <= 0) {
+        if (!c.connected()) break;
+        delay(5);
+        continue;
+      }
+      size_t want = std::min<size_t>(av, sizeof(buf));
+      if (n > 0) want = std::min<size_t>(want, (size_t)n);
+      const int got = c.read((uint8_t*)buf, want);
+      if (got <= 0) break;
+      const size_t keep = body.length() < kMaxReply ? std::min<size_t>(got, kMaxReply - body.length()) : 0;
+      if (keep) body.concat(buf, keep);
+      if (n > 0) n -= got;
+    }
+  };
   if (chunked) {
     while (readLine(line)) {
       long n = strtol(line.c_str(), nullptr, 16);
       if (n <= 0) break;
-      while (n > 0 && millis() - t0 < 60000) {
-        if (c.available()) { if (body.length() < 8000) body += (char)c.read(); else c.read(); n--; }
-        else if (!c.connected()) break;
-        else delay(5);
-      }
+      take(n);
       readLine(line);  // CRLF after the chunk
     }
   } else {
-    while (millis() - t0 < 60000) {
-      if (c.available()) { char ch = c.read(); if (body.length() < 8000) body += ch; }
-      else if (!c.connected()) break;
-      else delay(5);
-    }
+    take(-1);
   }
   return code;
 }
@@ -915,7 +953,7 @@ bool stravaAuthorizeUrl(UploadSvc svc, const String& redirect, String& url, Stri
   return true;
 }
 
-bool stravaSetCode(int& svc, const String& in, String& error) {
+bool stravaSetCode(int& svc, const String& in, String& error, bool needState) {
   std::string code, state, scope, err;
   if (!bridge::stravaCodeFrom(std::string(in.c_str()), code, state, scope, err)) { error = err.c_str(); return false; }
   if (svc < 0) {  // from the state: "<service digit><random>"
@@ -924,6 +962,10 @@ bool stravaSetCode(int& svc, const String& in, String& error) {
   }
   OAuth* o = svc >= 0 && svc < SVC_COUNT ? oa((UploadSvc)svc) : nullptr;
   if (!o) { error = "unknown service"; return false; }
+  if (needState && (state.empty() || o->authState.isEmpty())) {
+    error = "this approval did not start with Connect on this bridge: click Connect again";
+    return false;
+  }
   if (state.size() && String(state.c_str()) != o->authState) {
     error = "this approval belongs to an older Connect click: click Connect again";
     return false;

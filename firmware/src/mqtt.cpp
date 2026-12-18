@@ -18,7 +18,7 @@
 #include "hr.h"
 #include "pod.h"
 #include "treadmill.h"
-#include "update.h"
+#include "fwupdate.h"
 
 namespace {
 

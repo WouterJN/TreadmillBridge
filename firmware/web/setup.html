@@ -46,8 +46,8 @@ if(LG!=='en'){document.documentElement.lang=LG;
 <div class="card"><h2>Status</h2><div id="st" class="mut">loading…</div></div>
 <div class="card" id="pwcard"><h2>Admin password</h2>
  <div class="mut" id="pwhint">Used for the web page (user <b>admin</b>) and firmware updates. At least 8 characters.</div>
- <label for="a1">Password</label><input id="a1" type="password" autocomplete="new-password">
- <label for="a2">Repeat</label><input id="a2" type="password" autocomplete="new-password"></div>
+ <label for="a1">Password</label><input id="a1" type="password" maxlength="64" autocomplete="new-password">
+ <label for="a2">Repeat</label><input id="a2" type="password" maxlength="64" autocomplete="new-password"></div>
 <div class="card"><h2>Wi-Fi network</h2>
  <div class="nets" id="nets"><div class="mut">Searching…</div></div>
  <button id="rescan" style="margin-top:8px">Search again</button>

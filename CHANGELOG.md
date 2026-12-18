@@ -3,6 +3,25 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [0.20.1] - 2026-12-18
+
+### Security
+- A request that is too large, or whose header is too long, is refused before the bridge reads it, and a large upload
+  needs a valid login first. A slow upload no longer holds up the bridge.
+- After a wrong password the next try has to wait 1 second, after five wrong ones in a row 10 seconds.
+- A return from Strava (or another service) is only accepted when it started with *Connect* on this bridge.
+- The admin password is 8 to 64 characters.
+- A firmware upload is refused while the bridge controls the belt, an app is connected or a workout runs.
+- What an unknown Bluetooth device can make the bridge store in its report is limited.
+
+### Fixed
+- A program line with only commas could restart the bridge.
+- A long program (close to 600 steps) was sometimes refused for lack of memory.
+- Building on Windows or macOS: a firmware file had the same name as a library file there (only upper and lower case
+  differed). It is renamed.
+- Memory: a finished program, Bluetooth scan results and replies from upload services no longer keep memory in use,
+  and uploading a program or a `.zwo` workout makes fewer copies.
+
 ## [0.20.0] - 2026-12-18
 
 ### New

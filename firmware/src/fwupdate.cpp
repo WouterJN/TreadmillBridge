@@ -1,4 +1,4 @@
-#include "update.h"
+#include "fwupdate.h"
 
 #include <HTTPClient.h>
 #include <HTTPUpdate.h>
@@ -21,6 +21,13 @@
 #ifndef FW_VERSION
 #define FW_VERSION "dev"
 #endif
+
+bool updateIdleEnough(String& err) {
+  if (strcmp(controlPhase(), "idle") != 0) { err = "the belt is controlled by the bridge: stop first"; return false; }
+  if (relayAppConnected()) { err = "an app is connected: disconnect it first"; return false; }
+  if (statsWorkoutActive()) { err = "a workout is running: wait until it has ended"; return false; }
+  return true;
+}
 
 namespace {
 
@@ -177,17 +184,10 @@ void doInstall() {
   }
 }
 
-bool idleEnough(String& err) {
-  if (strcmp(controlPhase(), "idle") != 0) { err = "the belt is controlled by the bridge: stop first"; return false; }
-  if (relayAppConnected()) { err = "an app is connected: disconnect it first"; return false; }
-  if (statsWorkoutActive()) { err = "a workout is running: wait until it has ended"; return false; }
-  return true;
-}
-
 bool request(Job j, String& err) {
   if (gPending != JOB_NONE) { err = "already restarting for an update job"; return false; }
   if (WiFi.status() != WL_CONNECTED) { err = "no Wi-Fi"; return false; }
-  if (!idleEnough(err)) return false;
+  if (!updateIdleEnough(err)) return false;
   setJob(j);
   gPending = j;
   gRestartAt = millis() + 1500;

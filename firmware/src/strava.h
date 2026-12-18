@@ -38,7 +38,9 @@ void stravaWorkoutFinished(uint32_t start, uint32_t timeS);
 bool stravaAuthorizeUrl(UploadSvc svc, const String& redirect, String& url, String& error);
 // After approving: the code (a pasted address, or the callback's query). svc -1 = from the query's state.
 // Exchanged in upload mode. On success svc is the service it belonged to.
-bool stravaSetCode(int& svc, const String& pastedOrQuery, String& error);
+// needState: the browser came back by itself (GET /strava, /oauth, which any website could open): only with the
+// state of this bridge's own Connect click. A pasted code (POST, same site) may come without one.
+bool stravaSetCode(int& svc, const String& pastedOrQuery, String& error, bool needState = false);
 bool stravaUpload(UploadSvc svc, uint32_t start, String& error);  // queue + send soon (history button, test)
 void stravaDisconnect(UploadSvc svc);
 bool stravaTlsTest(const String& to, bool allRoots, String& json, String& err);  // diagnostic

@@ -166,10 +166,17 @@ void sendSteps(const workout::Program& p, const char* pre = "{") {
   j.put("]}");
 }
 
+// The steps of a long program take up to 19 kB: given back as soon as it is over. gRun still points at gProg, but
+// nothing reads the steps while !gActive (gRun.index() reads only its own counter); start() sets gRun up again.
+void freeProgram() {
+  std::vector<workout::Step>().swap(gProg.steps);
+}
+
 void finish(const String& why) {
   gActive = false;
   gLast = why;
   logf("PROGRAM: %s", why.c_str());
+  freeProgram();
 }
 
 int freshHr() {
@@ -271,8 +278,10 @@ void writeExamples() {
 
 // A long program needs one block of up to 19 kB for its steps: only when that leaves room for Bluetooth, Wi-Fi and TLS.
 bool roomForSteps(size_t bytes) {
-  return heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) >= bytes + 4096 &&
-         heap_caps_get_free_size(MALLOC_CAP_8BIT) >= bytes + 20000;
+  const size_t block = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT), free = heap_caps_get_free_size(MALLOC_CAP_8BIT);
+  if (block >= bytes + 4096 && free >= bytes + 20000) return true;
+  logf("PROGRAM: no room for %u bytes of steps (largest block %u, free %u)", (unsigned)bytes, (unsigned)block, (unsigned)free);
+  return false;
 }
 
 void programSetup() {
@@ -389,10 +398,10 @@ namespace {
 // The program in the request: the form field "text", or the whole body. False: refused, already answered.
 bool programArg(workout::Program& p, std::string& text) {
   {
-    const String t = server.hasArg("text") ? server.arg("text") : server.arg("plain");
+    const String& t = server.argRef(server.hasArg("text") ? "text" : "plain");
     if (t.length() > kMaxFile) return sendErr(413, "program too large (max 16 kB)"), false;
     text.assign(t.c_str(), t.length());
-  }  // that copy is gone before the steps are made
+  }
   std::string e;
   if (!workout::parse(text, cfg.thresholdKmh, p, e)) return sendErr(400, e.c_str()), false;
   return true;
@@ -458,7 +467,7 @@ void handleCheck() {
 // Save (create or replace): text = the program (own format or .zwo), id = optional (to replace one).
 void handleSave() {
   if (!requireAuth()) return;
-  if (!server.arg("text").length() && !server.arg("plain").length()) return sendErr(400, "empty program");
+  if (!server.argRef("text").length() && !server.argRef("plain").length()) return sendErr(400, "empty program");
   workout::Program p;
   std::string text;
   if (!programArg(p, text)) return;
@@ -502,13 +511,22 @@ void handleStart() {
     if (hr < 60 || hr > 220) return sendErr(400, "heart rate must be 60-220");
     String t = "name: Heart rate " + String(hr) + "\n6:00:00 hr " + String(hr) + (mx > 0 ? " max " + String(mx, 1) : "") + "\n";
     std::string pe;
-    if (!workout::parseText(t.c_str(), gProg, pe)) return sendErr(400, pe.c_str());
+    if (!workout::parseText(t.c_str(), gProg, pe)) {
+      freeProgram();
+      return sendErr(400, pe.c_str());
+    }
   } else {
     if (!idArg(id)) return;
-    if (!load(id, gProg, e)) return sendErr(400, e);
+    if (!load(id, gProg, e)) {
+      freeProgram();
+      return sendErr(400, e);
+    }
   }
   gId = id;
-  if (!start(e)) return sendErr(409, e);
+  if (!start(e)) {
+    freeProgram();
+    return sendErr(409, e);
+  }
   sendOk();
 }
 

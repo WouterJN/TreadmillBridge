@@ -611,6 +611,7 @@ void relaySetValue(uint16_t uuid16, const uint8_t* data, size_t len) {
   if (gEmulate && uuid16 >= 0x2acc && uuid16 <= 0x2ada) return;  // our own FTMS values
   auto it = gReadable.find(uuid16);
   if (it == gReadable.end()) return;
+  if (len > 128) len = 128;  // names, serials, ranges: never this long; keeps a strange device from filling memory
   if (uuid16 == 0x2acc && (cfg.hrToApps || cfg.runPower) && len >= 2 && len <= 8) {
     uint8_t f[8];
     memcpy(f, data, len);

@@ -16,5 +16,6 @@ bool updateInstall(String& error);   // restarts into update mode
 bool updateAvailable();
 const String& updateLatest();      // "" until checked
 const String& updateReleaseUrl();
+bool updateIdleEnough(String& error);  // no workout, no app, belt not controlled: fit for an update
 bool updateBusy();          // restart into update mode pending
 void updateJson(String& j);  // added to j

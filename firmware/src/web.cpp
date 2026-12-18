@@ -2,6 +2,7 @@
 
 #include <Update.h>
 #include <WiFi.h>
+#include <libb64/cencode.h>
 #include <lwip/sockets.h>
 
 #include "config.h"
@@ -24,7 +25,7 @@
 #include "strava.h"
 #include "strava_util.h"
 #include "treadmill.h"
-#include "update.h"
+#include "fwupdate.h"
 #include "webui.h"
 
 #ifndef FW_VERSION
@@ -35,6 +36,7 @@ Web server(80);
 
 static const char* kWebUser = "admin";
 static bool gUploadAuthorized = false, gUploadOk = false;
+static String gUploadRefused;  // why a firmware upload was not installed (belt in use)
 
 // ---------- the server itself ----------
 
@@ -42,14 +44,65 @@ static constexpr uint32_t kSilentMs = 5000;   // a connection that sends no requ
 static constexpr uint32_t kCrowdedMs = 1000;  // ... or after this when another one is waiting for its place
 static constexpr long kStalledS = 5;          // a browser that takes nothing for so long is gone
 
-// WebServer reads a request with blocking calls: a browser that sent only half of one would hold up the main loop
-// (and with it the safety checks) until its timeout. So a connection is served once its header is all there.
-static __attribute__((noinline)) bool headerIn(int fd) {
-  char b[1024];
-  const int n = recv(fd, b, sizeof(b), MSG_PEEK | MSG_DONTWAIT);
-  if (n <= 0) return false;
-  if ((size_t)n == sizeof(b)) return true;  // a long header: WebServer reads the rest
-  return memmem(b, n, "\n\r\n", 3) || memmem(b, n, "\n\n", 2);
+// WebServer reads a request with blocking calls, the body too (before any handler checks the login): a browser that
+// sent only part of one would hold up the main loop, and with it the safety checks, and a large body would fill the
+// memory. So a request is looked at in the socket first and served only once its header, and its body (the first
+// 4 kB of a larger one), is all there. Too large, or a larger body without the login: answered without reading it.
+enum class Req : uint8_t { Wait, Serve, TooBig, Login, LongHead };
+static constexpr size_t kMaxBody = 32768;  // a firmware upload (/update) may be larger
+static constexpr size_t kInSocket = 4096;  // fits in what the socket holds (TCP window 5760)
+static constexpr size_t kOpenBody = 2048;  // larger bodies need the login before they are read
+
+static bool loginHeaderOk(const char* v, size_t n);
+
+static __attribute__((noinline)) Req requestIn(int fd) {
+  // A peek shows only the first TCP segment that came in (lwIP), at most 1436 bytes. A browser's header is well under
+  // 1 kB and comes in one segment; a longer one could hide the length or the login, and is refused.
+  char b[1460];
+  const int n = recv(fd, b, sizeof(b) - 1, MSG_PEEK | MSG_DONTWAIT);
+  if (n <= 0) return Req::Wait;
+  b[n] = 0;
+  const char* end = strstr(b, "\r\n\r\n");
+  size_t head = end ? end - b + 4 : 0;
+  if (!end && (end = strstr(b, "\n\n"))) head = end - b + 2;
+  if (!head) return n >= 1024 ? Req::LongHead : Req::Wait;  // shorter: the rest may still come
+  unsigned long len = 0;
+  const char* auth = nullptr;
+  size_t authLen = 0;
+  for (const char* p = strchr(b, '\n'); p && p < b + head; p = strchr(p + 1, '\n')) {
+    const char* l = p + 1;
+    if (!strncasecmp(l, "content-length:", 15)) {
+      len = strtoul(l + 15, nullptr, 10);  // "-1" or too many digits: a huge number, refused below
+    } else if (!strncasecmp(l, "authorization:", 14)) {
+      for (auth = l + 14; *auth == ' '; auth++) {}
+      authLen = strcspn(auth, "\r\n");
+    }
+  }
+  if (!len) return Req::Serve;
+  if (len > kMaxBody && strncmp(b, "POST /update ", 13) != 0) return Req::TooBig;
+  if (len > kOpenBody && cfg.webLogin && cfg.adminPass.length() && !loginHeaderOk(auth, authLen)) return Req::Login;
+  int in = 0;
+  if (lwip_ioctl(fd, FIONREAD, &in) < 0) return Req::Wait;
+  return (size_t)in >= head + std::min<size_t>(len, kInSocket) ? Req::Serve : Req::Wait;
+}
+
+// An answer straight into the socket, for a request that is not read.
+static void refuse(WiFiClient& c, Req why) {
+  const char* r = why == Req::TooBig
+                      ? "HTTP/1.1 413 Payload Too Large\r\nContent-Type: application/json\r\nConnection: close\r\n"
+                        "Content-Length: 40\r\n\r\n{\"ok\":false,\"error\":\"request too large\"}"
+                  : why == Req::LongHead
+                      ? "HTTP/1.1 431 Request Header Fields Too Large\r\nContent-Type: application/json\r\n"
+                        "Connection: close\r\nContent-Length: 39\r\n\r\n{\"ok\":false,\"error\":\"header too large\"}"
+                      : "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Login Required\"\r\n"
+                        "Content-Type: application/json\r\nConnection: close\r\n"
+                        "Content-Length: 35\r\n\r\n{\"ok\":false,\"error\":\"log in first\"}";
+  char drain[256];  // what has arrived is taken first: closing with unread data would reset the connection, and the
+  int k = 0;        // browser could lose this answer
+  while (k++ < 32 && recv(c.fd(), drain, sizeof(drain), MSG_DONTWAIT) > 0) {}
+  ::send(c.fd(), r, strlen(r), MSG_DONTWAIT);
+  logf("web: request refused unread (%s)", why == Req::TooBig ? "too large" : why == Req::LongHead ? "header too large" : "no login");
+  c.stop();
 }
 
 void Web::handleClient() {
@@ -67,7 +120,13 @@ void Web::handleClient() {
       w.since = now;
       if (w.c.fd() < 0) continue;
     }
-    const bool ready = w.c.available() && headerIn(w.c.fd());
+    const Req r = requestIn(w.c.fd());
+    if (r == Req::TooBig || r == Req::Login || r == Req::LongHead) {
+      refuse(w.c, r);
+      w.c = WiFiClient();
+      continue;
+    }
+    const bool ready = r == Req::Serve;
     if (!ready && (now - w.since > kSilentMs || !w.c.connected())) {  // silent, half a request, or gone
       w.c = WiFiClient();
       continue;
@@ -80,7 +139,16 @@ void Web::handleClient() {
     next->c = WiFiClient();
     _currentStatus = HC_WAIT_READ;
     _statusChange = now;
-    return WebServer::handleClient();  // reads the request, calls the handler, closes the connection
+    WebServer::handleClient();  // reads the request, calls the handler, closes the connection
+    // WebServer keeps the arguments (a program upload: its whole text) until the next request; in the meantime they
+    // sit in the middle of the free memory, and the next large request may not find a block big enough.
+    delete[] _currentArgs;
+    _currentArgs = nullptr;
+    _currentArgCount = 0;
+    delete[] _postArgs;
+    _postArgs = nullptr;
+    _postArgsLen = 0;
+    return;
   }
   if (oldest && now - oldest->since > kCrowdedMs && wait_[0].c.fd() >= 0 && wait_[1].c.fd() >= 0 && wait_[2].c.fd() >= 0 &&
       _server.hasClient()) {
@@ -190,9 +258,51 @@ Reply::~Reply() {
 // No admin password yet (first start): nothing that needs a login works until one is set at /setup.
 // With the web login switched off (Settings → Web login) the pages open without a password; the password still
 // exists for firmware updates from PlatformIO (OTA).
+//
+// A wrong password makes the next try wait (1 s, after 5 wrong ones in a row 10 s): guessing takes too long that way.
+// The wait is not a delay (that would hold up the main loop): tries in it are answered "wait" without a check.
+static uint32_t gBadLoginAt = 0;
+static uint8_t gBadLogins = 0;
+static bool gLoginWaits = false;  // the last authOk() did not check: a try too soon after a wrong one
+
+static bool loginWaiting() { return gBadLogins && millis() - gBadLoginAt < (gBadLogins >= 5 ? 10000u : 1000u); }
+
 static bool authOk() {
+  gLoginWaits = false;
   if (cfg.adminPass.length() == 0) return false;
-  return !cfg.webLogin || server.authenticate(kWebUser, cfg.adminPass.c_str());
+  if (!cfg.webLogin) return true;
+  if (!server.hasHeader("Authorization")) return false;  // the first request of a browser: no try yet
+  if (loginWaiting()) {
+    gLoginWaits = true;
+    return false;
+  }
+  if (server.authenticate(kWebUser, cfg.adminPass.c_str())) {
+    gBadLogins = 0;
+    return true;
+  }
+  if (gBadLogins < 255) gBadLogins++;
+  gBadLoginAt = millis();
+  logf("web: wrong password for %s (%u in a row)", server.uri().c_str(), gBadLogins);
+  return false;
+}
+
+// requestIn(): the Authorization header of a request that is not read yet, "Basic <base64 of admin:password>".
+static bool loginHeaderOk(const char* v, size_t n) {
+  if (!v || n < 6 || strncasecmp(v, "Basic ", 6) != 0) return false;
+  if (loginWaiting()) return false;
+  for (v += 6, n -= 6; n && *v == ' '; v++, n--) {}
+  char plain[80], enc[112];
+  const int k = snprintf(plain, sizeof(plain), "%s:%s", kWebUser, cfg.adminPass.c_str());
+  if (k <= 0 || k >= (int)sizeof(plain)) return false;
+  const int m = base64_encode_chars(plain, k, enc);
+  if (m <= 0) return false;
+  uint8_t d = (size_t)m == n ? 0 : 1;
+  for (int i = 0; i < m && i < (int)n; i++) d |= (uint8_t)(v[i] ^ enc[i]);  // same time for every wrong one
+  if (d == 0) return true;
+  if (gBadLogins < 255) gBadLogins++;  // counts like any wrong password: no guessing around the wait this way
+  gBadLoginAt = millis();
+  logf("web: wrong password (%u in a row)", gBadLogins);
+  return false;
 }
 
 // A browser also sends a saved login when ANOTHER website makes the request (cross-site request forgery): a page
@@ -220,6 +330,10 @@ bool requireAuth() {
     return false;
   }
   if (authOk()) return true;
+  if (gLoginWaits) {  // a wrong password itself asks again (401) below
+    sendErr(429, "wrong password: wait a moment before the next try");
+    return false;
+  }
   server.requestAuthentication();
   return false;
 }
@@ -563,7 +677,7 @@ static void handleSetupSave() {
   if (!first && !requireAuth()) return;
   String admin = server.arg("admin_password");
   if (first && admin.length() < 8) return sendErr(400, "choose an admin password of at least 8 characters");
-  if (admin.length() && admin.length() < 8) return sendErr(400, "admin password: at least 8 characters");
+  if (admin.length() && (admin.length() < 8 || admin.length() > 64)) return sendErr(400, "admin password: 8–64 characters");
   String ssid = server.arg("ssid");
   String pass = server.arg("wifi_password");
   ssid.trim();
@@ -722,7 +836,7 @@ static void handleOauthBack() {
     if (server.hasArg(k)) q += String(k) + "=" + bridge::urlEncode(server.arg(k).c_str()).c_str() + "&";
   String err, to = "/?connected=";
   int svc = -1;
-  bool ok = stravaSetCode(svc, q, err);
+  bool ok = stravaSetCode(svc, q, err, true);
   to += svc == SVC_SPORTTRACKS ? "sporttracks" : svc == SVC_SMASHRUN ? "smashrun" : "strava";
   if (!ok) to += String("&error=") + bridge::urlEncode(err.c_str()).c_str();
   redirect(to + "#settings");
@@ -775,6 +889,7 @@ static void handleUpdatePage() {
 static void handleUpdateDone() {
   if (!gUploadAuthorized) return server.requestAuthentication();
   gUploadAuthorized = false;
+  if (gUploadRefused.length()) return server.reply(409, "text/plain", "Update refused: " + gUploadRefused);
   server.reply(gUploadOk ? 200 : 500, "text/plain", gUploadOk ? "Update OK, rebooting..." : "Update FAILED, see /log");
   if (gUploadOk) {
     delay(500);
@@ -787,10 +902,15 @@ static void handleUpdateUpload() {
   if (up.status == UPLOAD_FILE_START) {
     gUploadAuthorized = authOk() && sameSite(false);
     gUploadOk = false;
+    gUploadRefused = "";
     if (!gUploadAuthorized) return;
+    if (!updateIdleEnough(gUploadRefused)) {  // the upload holds up the main loop: not while someone runs
+      logf("web update: refused: %s", gUploadRefused.c_str());
+      return;
+    }
     logf("web update: receiving %s", up.filename.c_str());
     if (!Update.begin(UPDATE_SIZE_UNKNOWN)) logf("web update: begin failed: %s", Update.errorString());
-  } else if (!gUploadAuthorized) {
+  } else if (!gUploadAuthorized || gUploadRefused.length()) {
     return;
   } else if (up.status == UPLOAD_FILE_WRITE) {
     if (Update.write(up.buf, up.currentSize) != up.currentSize) logf("web update: write failed: %s", Update.errorString());
