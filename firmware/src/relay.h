@@ -1,7 +1,7 @@
 #pragma once
 #include <Arduino.h>
 
-String relayZwiftJson();  // Zwift hills (beta): last gradient and the incline set; "null" when off
+void relayZwiftJson(String& j);  // Zwift hills (beta): last gradient and the incline set; "null" when off
 
 #include <string>
 

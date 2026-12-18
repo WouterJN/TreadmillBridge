@@ -1,11 +1,17 @@
 // Run on the laptop: pio test -e native
 #include <string.h>
+#include <time.h>
 
 #include <array>
-#include <vector>
+#include <string>
 #include <unity.h>
+#include <vector>
 
+#include "adv.h"
 #include "bridge_json.h"
+#include "line_ring.h"
+#include "text.h"
+#include "track.h"
 #include "fit.h"
 #include "release_pick.h"
 #include "rsc.h"
@@ -161,12 +167,14 @@ void test_tcx() {
   p.t = 65;
   p.distM = 98;
   p.speed100 = 540;  // 1.5 m/s
-  std::string a = tcxPoint(lap, p);
+  char buf[kTcxPointMax];
+  std::string a(buf, tcxPoint(lap, p, buf));
   TEST_ASSERT_NOT_NULL(strstr(a.c_str(), "<Time>2026-12-08T10:20:09Z</Time><DistanceMeters>98.0</DistanceMeters>"));
   TEST_ASSERT_NULL(strstr(a.c_str(), "HeartRateBpm"));  // no heart rate in this sample
   TEST_ASSERT_NOT_NULL(strstr(a.c_str(), "<ns3:Speed>1.500</ns3:Speed>"));
   p.hr = 131;
-  TEST_ASSERT_NOT_NULL(strstr(tcxPoint(lap, p).c_str(), "<HeartRateBpm><Value>131</Value></HeartRateBpm>"));
+  a.assign(buf, tcxPoint(lap, p, buf));
+  TEST_ASSERT_NOT_NULL(strstr(a.c_str(), "<HeartRateBpm><Value>131</Value></HeartRateBpm>"));
   std::string t = tcxTail(lap);
   TEST_ASSERT_NOT_NULL(strstr(t.c_str(), "1234 steps"));
   TEST_ASSERT_NOT_NULL(strstr(t.c_str(), "</TrainingCenterDatabase>"));
@@ -363,6 +371,163 @@ void test_workout_text() {
   TEST_ASSERT_EQUAL_STRING("192.168.1.5", bridge::urlHost("http://192.168.1.5:8080/hook?x=1").c_str());
 }
 
+static std::string ringRead(const bridge::LineRing<64>& r, uint32_t since, size_t max, uint32_t& next, bool mem = true) {
+  std::string o;
+  next = r.read(since, max, [&](size_t) { return mem; }, [&](char c) { o += c; });
+  return o;
+}
+
+static void test_line_ring() {
+  bridge::LineRing<64> r;
+  uint32_t n = 9;
+  TEST_ASSERT_EQUAL_STRING("", ringRead(r, 0, 100, n).c_str());
+  TEST_ASSERT_EQUAL(0, n);
+  r.add("one");
+  r.add("two\nlines");
+  r.add("");
+  TEST_ASSERT_EQUAL_STRING("one\ntwo lines\n\n", ringRead(r, 0, 100, n).c_str());
+  TEST_ASSERT_EQUAL(3, n);
+  TEST_ASSERT_EQUAL_STRING("", ringRead(r, 3, 100, n).c_str());
+  TEST_ASSERT_EQUAL_STRING("one\n", ringRead(r, 0, 1, n).c_str());  // always at least one line
+  TEST_ASSERT_EQUAL(1, n);
+  TEST_ASSERT_EQUAL_STRING("", ringRead(r, 1, 100, n, false).c_str());  // no memory: the same place again
+  TEST_ASSERT_EQUAL(1, n);
+  for (int i = 3; i < 500; i++) {  // goes round many times; compare with a plain list
+    r.add(("line " + std::to_string(i) + std::string(i % 13, 'x')).c_str());
+    std::string want;
+    for (uint32_t k = r.oldest(); k < r.next(); k++) want += "line " + std::to_string(k) + std::string(k % 13, 'x') + "\n";
+    if (r.oldest() < 3) continue;
+    TEST_ASSERT_TRUE(r.count() >= 3 && want.size() <= 64);
+    TEST_ASSERT_EQUAL_STRING(want.c_str(), ringRead(r, 0, 1000, n).c_str());
+    std::string parts;
+    for (uint32_t at = 0;; at = n) {
+      std::string p = ringRead(r, at, 20, n);
+      if (p.empty()) break;
+      parts += p;
+    }
+    TEST_ASSERT_EQUAL_STRING(want.c_str(), parts.c_str());
+  }
+  r.add(std::string(300, 'y').c_str());  // too long: cut
+  TEST_ASSERT_EQUAL(32 + 1, ringRead(r, r.next() - 1, 100, n).size());
+  TEST_ASSERT_EQUAL_STRING(ringRead(r, 0, 1000, n).c_str(), ringRead(r, 99999, 1000, n).c_str());  // page from before a restart
+}
+
+static size_t trackRoundTrip(const std::vector<bridge::TrackSample>& v, uint16_t every) {
+  bridge::TrackCodec enc(every), dec(every);
+  std::vector<uint8_t> d;
+  for (auto& s : v) {
+    uint8_t b[bridge::TrackCodec::kMaxBytes];
+    size_t n = enc.encode(s, b);
+    TEST_ASSERT_TRUE(n <= sizeof(b));
+    d.insert(d.end(), b, b + n);
+  }
+  size_t at = 0;
+  auto get = [&]() { return at < d.size() ? (int)d[at++] : -1; };
+  bridge::TrackSample s;
+  for (auto& w : v) {
+    TEST_ASSERT_TRUE(dec.decode(s, get));
+    TEST_ASSERT_EQUAL_MEMORY(&w, &s, sizeof(s));
+  }
+  TEST_ASSERT_FALSE(dec.decode(s, get));
+  bridge::TrackCodec cut(every);  // a file that stops halfway: an end, never a wrong sample
+  d.pop_back();
+  at = 0;
+  size_t n = 0;
+  while (cut.decode(s, get)) n++;
+  TEST_ASSERT_EQUAL(v.size() - 1, n);
+  return d.size() + 1;
+}
+
+static void test_track_codec() {
+  std::vector<bridge::TrackSample> v;
+  for (int i = 0; i < 720; i++)  // an hour: steps of speed and incline, a wandering heart rate, distance in 10 m
+    v.push_back({(uint16_t)(i * 5 + (i % 50 == 0)), (uint32_t)(i * 15 / 10 * 10), (uint16_t)(i / 60 % 2 ? 1120 : 1100),
+                 (uint8_t)(120 + i / 20 + i % 3), (int8_t)(i / 90 % 4)});
+  size_t n = trackRoundTrip(v, 5);
+  TEST_ASSERT_TRUE(n < 720 * 3);
+  srand(1);
+  v.clear();
+  for (int i = 0; i < 5000; i++)  // anything goes
+    v.push_back({(uint16_t)rand(), (uint32_t)rand() * 3u, (uint16_t)rand(), (uint8_t)rand(), (int8_t)rand()});
+  v.push_back({65535, 0xFFFFFFFFu, 65535, 255, -128});
+  v.push_back({0, 0, 0, 0, 127});
+  trackRoundTrip(v, 40);
+}
+
+// The dates and speeds in the TCX file, written by hand for speed: the same as the C library makes them.
+void test_tcx_numbers() {
+  uint32_t e = 0;
+  for (int i = 0; i < 20000; i++, e += 214661) {  // every 2.5 days, 1970 to 2106
+    time_t t = (time_t)e;
+    struct tm tmv;
+    char want[24];
+    strftime(want, sizeof(want), "%Y-%m-%dT%H:%M:%SZ", gmtime_r(&t, &tmv));
+    if (isoUtc(e) != want) TEST_FAIL_MESSAGE(want);
+  }
+  TcxLap lap;
+  char got[kTcxPointMax], want[32];
+  for (unsigned v = 0; v < 65536; v++) {
+    TcxPoint p;
+    p.speed100 = (uint16_t)v;
+    TEST_ASSERT_TRUE(tcxPoint(lap, p, got) > 0);
+    snprintf(want, sizeof(want), "<ns3:Speed>%.3f<", v / 360.0);
+    if (!strstr(got, want)) TEST_FAIL_MESSAGE(want);
+  }
+  TcxPoint big;  // the longest one still fits
+  big.t = big.speed100 = 65535;
+  big.hr = 255;
+  big.distM = 4e8;
+  TEST_ASSERT_TRUE(tcxPoint(lap, big, got) > 0);
+}
+
+static std::string text(const char* fmt, std::initializer_list<Arg> a) {
+  std::string s;
+  format([](void* c, const char* p, size_t n) { ((std::string*)c)->append(p, n); }, &s, fmt, a);
+  return s;
+}
+
+void test_text() {
+  uint8_t u8 = 200;
+  int8_t i8 = -5;
+  std::string name = "a\"b\\c\nd";
+  TEST_ASSERT_EQUAL_STRING("{\"a\":200,\"b\":-5,\"c\":true,\"d\":false,\"e\":null}",
+                           text("{\"a\":%,\"b\":%,\"c\":%,\"d\":%,\"e\":%}", {u8, i8, true, false, nullptr}).c_str());
+  TEST_ASSERT_EQUAL_STRING("\"a\\\"b\\\\cd\" 12 %3", text("\"%\" % %%", {esc(name), "12", "%", 3}).c_str());
+  TEST_ASSERT_EQUAL_STRING("a\"b\\c\nd", text("%", {name}).c_str());
+  TEST_ASSERT_EQUAL_STRING("2.00 -1.5 7 0.0 0 12345.679", text("% % % % % %", {{1.999, 2}, {-1.46, 1}, {6.5, 0}, {0.0, 1}, {0, 0}, {12345.6789, 3}}).c_str());
+  TEST_ASSERT_EQUAL_STRING("8.3 nan inf", text("% % %", {{8.25, 1}, {0.0 / 0.0, 1}, {1e300, 1}}).c_str());
+  TEST_ASSERT_EQUAL_STRING("4294967295 -2147483648 0", text("% % %", {4294967295u, -2147483647 - 1, 0}).c_str());
+  TEST_ASSERT_EQUAL_STRING("only 1  left", text("only % % left", {1}).c_str());  // too few values: empty, no garbage
+  TEST_ASSERT_EQUAL_STRING("", text("", {}).c_str());
+  TEST_ASSERT_EQUAL_STRING("", text("%", {""}).c_str());
+}
+
+void test_adv_reader() {
+  // flags, 16-bit services, padding, then the scan response: name, service data; and a cut-off field at the end
+  const uint8_t a[] = {2, 1, 6, 5, 3, 0x26, 0x18, 0xF0, 0xFF, 0, 0, 5, 9, 'T', 'R', '2', '0', 4, 0x16, 0x26, 0x18, 1, 9, 0xFF, 1};
+  AdvReader r(a, sizeof(a));
+  AdvField f;
+  TEST_ASSERT_TRUE(r.next(f));
+  TEST_ASSERT_EQUAL(1, f.type);
+  TEST_ASSERT_EQUAL(1, f.len);
+  TEST_ASSERT_TRUE(r.next(f));
+  TEST_ASSERT_EQUAL(2, advUuidSize(f.type));
+  TEST_ASSERT_EQUAL(4, f.len);
+  TEST_ASSERT_EQUAL(0xF0, f.data[2]);
+  TEST_ASSERT_TRUE(r.next(f));
+  TEST_ASSERT_TRUE(advIsName(f.type));
+  TEST_ASSERT_EQUAL_STRING_LEN("TR20", (const char*)f.data, 4);
+  TEST_ASSERT_TRUE(r.next(f));
+  TEST_ASSERT_EQUAL(2, advServiceDataSize(f.type));
+  TEST_ASSERT_FALSE(r.next(f));
+  AdvReader none(a, 0);
+  TEST_ASSERT_FALSE(none.next(f));
+  for (size_t n = 0; n <= sizeof(a); n++) {  // never past the end, wherever it is cut
+    AdvReader c(a, n);
+    while (c.next(f)) TEST_ASSERT_TRUE(f.data + f.len <= a + n);
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_json_value);
@@ -380,5 +545,10 @@ int main(int, char**) {
   RUN_TEST(test_cadence);
   RUN_TEST(test_strava_code);
   RUN_TEST(test_strava_misc);
+  RUN_TEST(test_line_ring);
+  RUN_TEST(test_track_codec);
+  RUN_TEST(test_tcx_numbers);
+  RUN_TEST(test_text);
+  RUN_TEST(test_adv_reader);
   return UNITY_END();
 }

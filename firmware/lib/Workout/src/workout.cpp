@@ -7,6 +7,8 @@
 
 namespace workout {
 
+bool (*roomFor)(size_t bytes) = nullptr;
+
 namespace {
 
 std::string trim(const std::string& s) {
@@ -160,11 +162,21 @@ std::string elementText(const std::string& xml, const char* name) {
 }
 
 bool add(Program& p, const Step& s, std::string& error) {
-  if (p.steps.size() >= kMaxSteps) {
+  std::vector<Step>& v = p.steps;
+  if (v.size() >= kMaxSteps) {
     error = "too many steps (max " + std::to_string(kMaxSteps) + ")";
     return false;
   }
-  p.steps.push_back(s);
+  if (v.size() == v.capacity()) {  // grows by half, never past kMaxSteps (doubling would ask for 1024 steps at once)
+    size_t want = v.size() + v.size() / 2;
+    want = want < 16 ? 16 : want > kMaxSteps ? kMaxSteps : want;
+    if (roomFor && !roomFor(want * sizeof(Step))) {
+      error = "not enough memory for so many steps";
+      return false;
+    }
+    v.reserve(want);
+  }
+  v.push_back(s);
   return true;
 }
 

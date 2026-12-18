@@ -9,6 +9,7 @@
 #include "control.h"
 #include "fitshow.h"
 #include "ftms.h"
+#include "json.h"
 #include "log.h"
 #include "relay.h"
 #include "program.h"
@@ -35,7 +36,9 @@ bool gPaused = false;  // mqttPause: no broker connection (frees its socket buff
 uint32_t gLastState = 0;
 uint32_t gLastBeat = 0;
 bool gHaOnline = true;
-bool gDiscoverySent = false;
+int gNext = 0;                // discovery: the next entity to announce; kDone = all sent
+constexpr int kDone = 999;
+uint32_t gConnectedAt = 0;
 bool gStartedByHa = false;   // only then does MQTT keep the control heartbeat alive
 float gWantSpeed = 0;  // set from cfg.startSpeed in mqttSetup
 int gWantIncline = 0;
@@ -47,7 +50,7 @@ enum Extra : uint16_t {
   X_POWER = 1 << 5, X_MACHINE = 1 << 6, X_TRAINING = 1 << 7, X_FORCE = 1 << 8, X_KCAL_MIN = 1 << 9, X_CADENCE = 1 << 10,
 };
 uint16_t gExtras = 0;     // seen since boot
-uint16_t gAnnounced = 0;  // announced in discovery
+uint16_t gAnnounced = 0;  // of those: announced in discovery
 struct ExtraVals {
   float avgSpeed = 0, elevUp = 0, met = 0;
   int kcalH = 0, kcalMin = 0, remaining = 0, power = 0, force = 0;
@@ -57,181 +60,199 @@ struct ExtraVals {
 uint8_t gLastCode = 0;
 bool gHaveCode = false;
 
-String uid() {
-  uint64_t mac = ESP.getEfuseMac();
-  char b[13];
-  snprintf(b, sizeof(b), "%04x%08x", (uint16_t)(mac >> 32), (uint32_t)mac);
-  return String(b);
+const char* uid() {
+  static char b[13];
+  if (!b[0]) {
+    uint64_t mac = ESP.getEfuseMac();
+    snprintf(b, sizeof(b), "%04x%08x", (uint16_t)(mac >> 32), (uint32_t)mac);
+  }
+  return b;
 }
 
-String deviceJson() {
-  return String("{\"ids\":[\"treadmill_bridge_") + uid() +
-         "\"],\"name\":\"Treadmill Bridge\",\"mf\":\"DIY\",\"mdl\":\"ESP32 FitShow/FTMS bridge\",\"sw\":\"" FW_VERSION
-         "\",\"cu\":\"http://" + WiFi.localIP().toString() + "/\"}";
+// Straight from the text to the network: PubSubClient's own buffer stays small (it only has to hold commands).
+bool publish(const char* topic, const String& text, bool retained) {
+  return gMqtt.beginPublish(topic, text.length(), retained) &&
+         gMqtt.write((const uint8_t*)text.c_str(), text.length()) == text.length() && gMqtt.endPublish();
 }
-
-// One discovery message. extra = additional JSON members (without leading comma).
-void announce(const char* component, const char* id, const char* name, const String& extra) {
-  String topic = String("homeassistant/") + component + "/treadmill_bridge_" + uid() + "/" + id + "/config";
-  String p = "{\"name\":\"" + String(name) + "\",\"uniq_id\":\"treadmill_bridge_" + uid() + "_" + id +
-             "\",\"obj_id\":\"treadmill_" + id + "\",\"avty_t\":\"" + kAvail + "\",\"dev\":" + deviceJson();
-  if (extra.length()) p += "," + extra;
-  p += "}";
-  if (!gMqtt.publish(topic.c_str(), p.c_str(), true)) logf("MQTT: discovery for %s FAILED (%u bytes)", id, p.length());
-}
-
-String sensor(const char* key, const char* unit, const char* devClass, const char* stateClass, const char* icon) {
-  String e = String("\"stat_t\":\"") + kState + "\",\"val_tpl\":\"{{ value_json." + key + " }}\"";
-  if (unit) e += String(",\"unit_of_meas\":\"") + unit + "\"";
-  if (devClass) e += String(",\"dev_cla\":\"") + devClass + "\"";
-  if (stateClass) e += String(",\"stat_cla\":\"") + stateClass + "\"";
-  if (icon) e += String(",\"ic\":\"") + icon + "\"";
-  return e;
-}
-
-String cmd(const char* name) { return String(kCmd) + name; }
 
 void publishUpdate() {
-  String latest = updateLatest();
-  String j = "{\"installed_version\":\"" FW_VERSION "\",\"latest_version\":\"" + (latest.length() ? latest : String(FW_VERSION)) +
-             "\",\"title\":\"Treadmill Bridge firmware\",\"in_progress\":" + (updateBusy() ? "true" : "false");
-  String url = updateReleaseUrl();
-  if (url.length()) j += ",\"release_url\":\"" + url + "\"";
-  j += "}";
-  gMqtt.publish(kUpdate, j.c_str(), true);
+  String j;
+  put(j, "{\"installed_version\":\"" FW_VERSION "\",\"latest_version\":\"%\",\"title\":\"Treadmill Bridge firmware\",\"in_progress\":%",
+      {updateLatest().length() ? updateLatest().c_str() : FW_VERSION, updateBusy()});
+  if (updateReleaseUrl().length()) put(j, ",\"release_url\":\"%\"", {updateReleaseUrl()});
+  put(j, "}");
+  publish(kUpdate, j, true);
 }
 
-// An empty retained config removes the entity from Home Assistant.
-void removeEntity(const char* component, const char* id) {
-  gMqtt.publish((String("homeassistant/") + component + "/treadmill_bridge_" + uid() + "/" + id + "/config").c_str(), "", true);
+// ---- Home Assistant discovery: one retained message per entity under homeassistant/<component>/... ----
+
+enum Comp : uint8_t { SENSOR, BINARY, SWITCH, NUMBER, BUTTON, UPDATE };
+const char* const kComp[] = {"sensor", "binary_sensor", "switch", "number", "button", "update"};
+enum When : uint8_t {
+  ALWAYS,
+  SEEN,       // only once the treadmill has sent that value (gExtras)
+  ARMING,     // only while arming is required
+  MAINT, MAINT_KM, MAINT_DAYS,  // only while a maintenance interval is set
+};
+struct Entity {
+  Comp comp;
+  When when;
+  uint16_t extra;     // SEEN: which value
+  const char* id;
+  const char* name;
+  const char* key;    // its value in the state message (nullptr: none)
+  const char* unit;
+  const char* cls;    // device class
+  const char* state;  // state class
+  const char* icon;
+  const char* cmd;    // command topic
+  const char* cat;    // entity category
+};
+#define MEAS "measurement"
+#define TOTAL "total_increasing"
+#define DIAG "diagnostic"
+const Entity kEntities[] = {
+    {SENSOR, ALWAYS, 0, "speed", "Speed", "speed", "km/h", "speed", MEAS, nullptr, nullptr, nullptr},
+    {SENSOR, ALWAYS, 0, "incline", "Incline", "incline", "%", nullptr, MEAS, "slope-uphill", nullptr, nullptr},
+    {SENSOR, ALWAYS, 0, "distance", "Distance", "distance", "m", "distance", TOTAL, nullptr, nullptr, nullptr},
+    {SENSOR, ALWAYS, 0, "elapsed", "Workout time", "elapsed", "s", "duration", MEAS, nullptr, nullptr, nullptr},
+    {SENSOR, ALWAYS, 0, "kcal", "Calories", "kcal", "kcal", nullptr, TOTAL, "fire", nullptr, nullptr},
+    {SENSOR, ALWAYS, 0, "heart_rate", "Heart rate", "hr", "bpm", nullptr, MEAS, "heart-pulse", nullptr, nullptr},
+    {SENSOR, ALWAYS, 0, "steps", "Steps", "steps", "steps", nullptr, TOTAL, "shoe-print", nullptr, nullptr},
+    {SENSOR, ALWAYS, 0, "treadmill_state", "Treadmill state", "fs_state", nullptr, nullptr, nullptr, "run", nullptr, nullptr},
+    {SENSOR, ALWAYS, 0, "control_phase", "Control phase", "phase", nullptr, nullptr, nullptr, "state-machine", nullptr, nullptr},
+    {SENSOR, ALWAYS, 0, "program", "Program", "program", nullptr, nullptr, nullptr, "format-list-numbered", nullptr, nullptr},
+    {SENSOR, ALWAYS, 0, "last_event", "Last control event", "event", nullptr, nullptr, nullptr, "message-text", nullptr, DIAG},
+    {SENSOR, ALWAYS, 0, "rssi", "Wi-Fi signal", "rssi", "dBm", "signal_strength", MEAS, nullptr, nullptr, DIAG},
+    // health
+    {SENSOR, ALWAYS, 0, "ip", "IP address", "ip", nullptr, nullptr, nullptr, "ip-network", nullptr, DIAG},
+    {SENSOR, ALWAYS, 0, "uptime", "Uptime", "uptime", "s", "duration", nullptr, "timer-outline", nullptr, DIAG},
+    {SENSOR, ALWAYS, 0, "free_memory", "Free memory", "heap", "kB", "data_size", MEAS, "memory", nullptr, DIAG},
+    {SENSOR, ALWAYS, 0, "firmware", "Firmware", "fw", nullptr, nullptr, nullptr, "chip", nullptr, DIAG},
+    {SENSOR, ALWAYS, 0, "restart_reason", "Last restart reason", "reset", nullptr, nullptr, nullptr, "restart-alert", nullptr, DIAG},
+    {SENSOR, ALWAYS, 0, "mqtt_connects", "MQTT connects since boot", "mqtt_connects", nullptr, nullptr, nullptr, "lan-connect", nullptr, DIAG},
+    {SENSOR, ALWAYS, 0, "wifi_ssid", "Wi-Fi network", "ssid", nullptr, nullptr, nullptr, "wifi", nullptr, DIAG},
+    {BUTTON, ALWAYS, 0, "restart", "Restart bridge", nullptr, nullptr, "restart", nullptr, nullptr, "restart", DIAG},
+    // long-term counters (total_increasing: HA makes day/week/month statistics from these)
+    {SENSOR, ALWAYS, 0, "total_distance", "Total distance", "tot_km", "km", "distance", TOTAL, "counter", nullptr, nullptr},
+    {SENSOR, ALWAYS, 0, "total_calories", "Total calories", "tot_kcal", "kcal", nullptr, TOTAL, "fire-circle", nullptr, nullptr},
+    {SENSOR, ALWAYS, 0, "total_time", "Total time", "tot_h", "h", "duration", TOTAL, "timer", nullptr, nullptr},
+    {SENSOR, ALWAYS, 0, "total_steps", "Total steps", "tot_steps", "steps", nullptr, TOTAL, "shoe-print", nullptr, nullptr},
+    {SENSOR, ALWAYS, 0, "workouts", "Workouts", "workouts", nullptr, nullptr, TOTAL, "counter", nullptr, nullptr},
+    {SENSOR, ALWAYS, 0, "last_workout_distance", "Last workout distance", "last_km", "km", "distance", nullptr, "map-marker-distance", nullptr, nullptr},
+    {SENSOR, ALWAYS, 0, "last_workout_time", "Last workout time", "last_min", "min", "duration", nullptr, "timer-check", nullptr, nullptr},
+    {SENSOR, ALWAYS, 0, "last_workout_calories", "Last workout calories", "last_kcal", "kcal", nullptr, nullptr, "fire", nullptr, nullptr},
+    {SENSOR, ALWAYS, 0, "last_workout_avg_speed", "Last workout average speed", "last_avg", "km/h", "speed", nullptr, nullptr, nullptr, nullptr},
+    {BINARY, ALWAYS, 0, "problem", "Problem", "problem", nullptr, "problem", nullptr, nullptr, nullptr, nullptr},
+    {SENSOR, ALWAYS, 0, "fault_code", "Fault code", "fault_code", nullptr, nullptr, nullptr, "alert-circle-outline", nullptr, DIAG},
+    {SENSOR, ALWAYS, 0, "pace", "Pace", "pace", nullptr, nullptr, nullptr, "timer-sand", nullptr, nullptr},
+    // optional values
+    {SENSOR, SEEN, X_AVG_SPEED, "avg_speed", "Average speed", "avg_speed", "km/h", "speed", MEAS, nullptr, nullptr, nullptr},
+    {SENSOR, SEEN, X_ELEVATION, "elevation_gain", "Elevation gain", "elevation", "m", "distance", TOTAL, "elevation-rise", nullptr, nullptr},
+    {SENSOR, SEEN, X_KCAL_H, "kcal_per_hour", "Calories per hour", "kcal_h", "kcal/h", nullptr, MEAS, "fire", nullptr, nullptr},
+    {SENSOR, SEEN, X_KCAL_MIN, "kcal_per_minute", "Calories per minute", "kcal_min", "kcal/min", nullptr, MEAS, "fire", nullptr, nullptr},
+    {SENSOR, SEEN, X_MET, "met", "MET", "met", nullptr, nullptr, MEAS, "run-fast", nullptr, nullptr},
+    {SENSOR, SEEN, X_REMAINING, "remaining_time", "Remaining time", "remaining", "s", "duration", nullptr, "timer-sand-complete", nullptr, nullptr},
+    {SENSOR, SEEN, X_POWER, "power", "Power", "power", "W", "power", MEAS, nullptr, nullptr, nullptr},
+    {SENSOR, SEEN, X_CADENCE, "cadence", "Cadence", "cadence", "spm", nullptr, MEAS, "shoe-print", nullptr, nullptr},
+    {SENSOR, SEEN, X_FORCE, "force", "Force on belt", "force", "N", nullptr, MEAS, "weight", nullptr, nullptr},
+    {SENSOR, SEEN, X_MACHINE, "machine_status", "Machine status", "machine", nullptr, nullptr, nullptr, "information-outline", nullptr, DIAG},
+    {SENSOR, SEEN, X_TRAINING, "training_status", "Training status", "training", nullptr, nullptr, nullptr, "clipboard-pulse-outline", nullptr, nullptr},
+    {BINARY, ALWAYS, 0, "connected", "Treadmill connected", "connected", nullptr, "connectivity", nullptr, nullptr, nullptr, nullptr},
+    {BINARY, ALWAYS, 0, "app_connected", "App connected", "app", nullptr, nullptr, nullptr, "cellphone-link", nullptr, nullptr},
+    {BINARY, ALWAYS, 0, "running", "Belt running", "running", nullptr, "running", nullptr, nullptr, nullptr, nullptr},
+    // controls (all through control.cpp)
+    {SWITCH, ARMING, 0, "armed", "Control armed", "armed", nullptr, nullptr, nullptr, "shield-key", "arm", nullptr},
+    {SENSOR, ARMING, 0, "arm_left", "Control armed time left", "armed_left", "s", "duration", nullptr, nullptr, nullptr, DIAG},
+    {SWITCH, ALWAYS, 0, "require_arm", "Arming required", "require_arm", nullptr, nullptr, nullptr, "shield-lock-outline", "require_arm", "config"},
+    {NUMBER, ALWAYS, 0, "target_speed", "Target speed", "target_speed", "km/h", nullptr, nullptr, "speedometer", "speed", nullptr},
+    {NUMBER, ALWAYS, 0, "target_incline", "Target incline", "target_incline", nullptr, nullptr, nullptr, "slope-uphill", "incline", nullptr},
+    {BUTTON, ALWAYS, 0, "start", "Start", nullptr, nullptr, nullptr, nullptr, "play", "start", nullptr},
+    {BUTTON, ALWAYS, 0, "stop", "Stop", nullptr, nullptr, nullptr, nullptr, "stop", "stop", nullptr},
+    {BUTTON, ALWAYS, 0, "pause", "Pause", nullptr, nullptr, nullptr, nullptr, "pause", "pause", nullptr},
+    {BUTTON, ALWAYS, 0, "resume", "Resume", nullptr, nullptr, nullptr, nullptr, "play-pause", "resume", nullptr},
+    // maintenance reminder
+    {SENSOR, MAINT_KM, 0, "maintenance_km_left", "Maintenance in", "maint_km", "km", "distance", nullptr, "oil", nullptr, nullptr},
+    {SENSOR, MAINT_DAYS, 0, "maintenance_days_left", "Maintenance in days", "maint_days", "d", "duration", nullptr, "calendar-clock", nullptr, nullptr},
+    {BINARY, MAINT, 0, "maintenance_due", "Maintenance due", "maint_due", nullptr, "problem", nullptr, "oil", nullptr, nullptr},
+    {BUTTON, MAINT, 0, "maintenance_done", "Maintenance done", nullptr, nullptr, nullptr, nullptr, "check-circle-outline", "maint_done", nullptr},
+    // firmware update (GitHub releases): install from HA
+    {UPDATE, ALWAYS, 0, "firmware_update", "Firmware", nullptr, nullptr, "firmware", nullptr, nullptr, "update", "config"},
+};
+#undef MEAS
+#undef TOTAL
+#undef DIAG
+constexpr int kNEntities = sizeof(kEntities) / sizeof(kEntities[0]);
+
+bool wanted(const Entity& e) {
+  switch (e.when) {
+    case SEEN: return gAnnounced & e.extra;
+    case ARMING: return cfg.requireArm;
+    case MAINT: return statsMaintEnabled();
+    case MAINT_KM: return cfg.maintKm > 0;
+    case MAINT_DAYS: return cfg.maintDays > 0;
+    default: return true;
+  }
 }
 
-// Home Assistant discovery: one retained config message per entity under homeassistant/<component>/... Optional
-// entities (gExtras) only once the treadmill has sent that value; entities no longer wanted get an empty config.
-void sendDiscovery() {
-  // sensors
-  announce("sensor", "speed", "Speed", sensor("speed", "km/h", "speed", "measurement", nullptr));
-  announce("sensor", "incline", "Incline", sensor("incline", "%", nullptr, "measurement", "mdi:slope-uphill"));
-  announce("sensor", "distance", "Distance", sensor("distance", "m", "distance", "total_increasing", nullptr));
-  announce("sensor", "elapsed", "Workout time", sensor("elapsed", "s", "duration", "measurement", nullptr));
-  announce("sensor", "kcal", "Calories", sensor("kcal", "kcal", nullptr, "total_increasing", "mdi:fire"));
-  announce("sensor", "heart_rate", "Heart rate", sensor("hr", "bpm", nullptr, "measurement", "mdi:heart-pulse"));
-  announce("sensor", "steps", "Steps", sensor("steps", "steps", nullptr, "total_increasing", "mdi:shoe-print"));
-  announce("sensor", "treadmill_state", "Treadmill state", sensor("fs_state", nullptr, nullptr, nullptr, "mdi:run"));
-  announce("sensor", "control_phase", "Control phase", sensor("phase", nullptr, nullptr, nullptr, "mdi:state-machine"));
-  announce("sensor", "program", "Program", sensor("program", nullptr, nullptr, nullptr, "mdi:format-list-numbered"));
-  announce("sensor", "last_event", "Last control event",
-           sensor("event", nullptr, nullptr, nullptr, "mdi:message-text") + ",\"ent_cat\":\"diagnostic\"");
-  announce("sensor", "rssi", "Wi-Fi signal",
-           sensor("rssi", "dBm", "signal_strength", "measurement", nullptr) + ",\"ent_cat\":\"diagnostic\"");
-
-  // health (diagnostic)
-  String diag = ",\"ent_cat\":\"diagnostic\"";
-  announce("sensor", "ip", "IP address", sensor("ip", nullptr, nullptr, nullptr, "mdi:ip-network") + diag);
-  announce("sensor", "uptime", "Uptime", sensor("uptime", "s", "duration", nullptr, "mdi:timer-outline") + diag);
-  announce("sensor", "free_memory", "Free memory", sensor("heap", "kB", "data_size", "measurement", "mdi:memory") + diag);
-  announce("sensor", "firmware", "Firmware", sensor("fw", nullptr, nullptr, nullptr, "mdi:chip") + diag);
-  announce("sensor", "restart_reason", "Last restart reason",
-           sensor("reset", nullptr, nullptr, nullptr, "mdi:restart-alert") + diag);
-  announce("sensor", "mqtt_connects", "MQTT connects since boot",
-           sensor("mqtt_connects", nullptr, nullptr, nullptr, "mdi:lan-connect") + diag);
-  announce("sensor", "wifi_ssid", "Wi-Fi network", sensor("ssid", nullptr, nullptr, nullptr, "mdi:wifi") + diag);
-  announce("button", "restart", "Restart bridge",
-           String("\"cmd_t\":\"") + cmd("restart") + "\",\"dev_cla\":\"restart\"" + diag);
-
-  // long-term counters (total_increasing: HA makes day/week/month statistics from these)
-  announce("sensor", "total_distance", "Total distance", sensor("tot_km", "km", "distance", "total_increasing", "mdi:counter"));
-  announce("sensor", "total_calories", "Total calories", sensor("tot_kcal", "kcal", nullptr, "total_increasing", "mdi:fire-circle"));
-  announce("sensor", "total_time", "Total time", sensor("tot_h", "h", "duration", "total_increasing", "mdi:timer"));
-  announce("sensor", "total_steps", "Total steps", sensor("tot_steps", "steps", nullptr, "total_increasing", "mdi:shoe-print"));
-  announce("sensor", "workouts", "Workouts", sensor("workouts", nullptr, nullptr, "total_increasing", "mdi:counter"));
-  announce("sensor", "last_workout_distance", "Last workout distance", sensor("last_km", "km", "distance", nullptr, "mdi:map-marker-distance"));
-  announce("sensor", "last_workout_time", "Last workout time", sensor("last_min", "min", "duration", nullptr, "mdi:timer-check"));
-  announce("sensor", "last_workout_calories", "Last workout calories", sensor("last_kcal", "kcal", nullptr, nullptr, "mdi:fire"));
-  announce("sensor", "last_workout_avg_speed", "Last workout average speed", sensor("last_avg", "km/h", "speed", nullptr, nullptr));
-
-  // always: problem + fault code + pace
-  announce("binary_sensor", "problem", "Problem",
-           String("\"stat_t\":\"") + kState + "\",\"val_tpl\":\"{{ value_json.problem }}\",\"dev_cla\":\"problem\",\"pl_on\":\"ON\",\"pl_off\":\"OFF\"");
-  announce("sensor", "fault_code", "Fault code", sensor("fault_code", nullptr, nullptr, nullptr, "mdi:alert-circle-outline") + diag);
-  announce("sensor", "pace", "Pace", sensor("pace", nullptr, nullptr, nullptr, "mdi:timer-sand"));
-
-  // optional, only once seen
-  if (gExtras & X_AVG_SPEED) announce("sensor", "avg_speed", "Average speed", sensor("avg_speed", "km/h", "speed", "measurement", nullptr));
-  if (gExtras & X_ELEVATION) announce("sensor", "elevation_gain", "Elevation gain", sensor("elevation", "m", "distance", "total_increasing", "mdi:elevation-rise"));
-  if (gExtras & X_KCAL_H) announce("sensor", "kcal_per_hour", "Calories per hour", sensor("kcal_h", "kcal/h", nullptr, "measurement", "mdi:fire"));
-  if (gExtras & X_KCAL_MIN) announce("sensor", "kcal_per_minute", "Calories per minute", sensor("kcal_min", "kcal/min", nullptr, "measurement", "mdi:fire"));
-  if (gExtras & X_MET) announce("sensor", "met", "MET", sensor("met", nullptr, nullptr, "measurement", "mdi:run-fast"));
-  if (gExtras & X_REMAINING) announce("sensor", "remaining_time", "Remaining time", sensor("remaining", "s", "duration", nullptr, "mdi:timer-sand-complete"));
-  if (gExtras & X_POWER) announce("sensor", "power", "Power", sensor("power", "W", "power", "measurement", nullptr));
-  if (gExtras & X_CADENCE) announce("sensor", "cadence", "Cadence", sensor("cadence", "spm", nullptr, "measurement", "mdi:shoe-print"));
-  if (gExtras & X_FORCE) announce("sensor", "force", "Force on belt", sensor("force", "N", nullptr, "measurement", "mdi:weight"));
-  if (gExtras & X_MACHINE) announce("sensor", "machine_status", "Machine status", sensor("machine", nullptr, nullptr, nullptr, "mdi:information-outline") + diag);
-  if (gExtras & X_TRAINING) announce("sensor", "training_status", "Training status", sensor("training", nullptr, nullptr, nullptr, "mdi:clipboard-pulse-outline"));
-  gAnnounced = gExtras;
-
-  // binary sensors
-  String on = ",\"pl_on\":\"ON\",\"pl_off\":\"OFF\"";
-  announce("binary_sensor", "connected", "Treadmill connected",
-           String("\"stat_t\":\"") + kState + "\",\"val_tpl\":\"{{ value_json.connected }}\",\"dev_cla\":\"connectivity\"" + on);
-  announce("binary_sensor", "app_connected", "App connected",
-           String("\"stat_t\":\"") + kState + "\",\"val_tpl\":\"{{ value_json.app }}\",\"ic\":\"mdi:cellphone-link\"" + on);
-  announce("binary_sensor", "running", "Belt running",
-           String("\"stat_t\":\"") + kState + "\",\"val_tpl\":\"{{ value_json.running }}\",\"dev_cla\":\"running\"" + on);
-
-  // controls (all through control.cpp)
-  // "Control armed" and its time left only exist while arming is required (otherwise they are removed)
-  if (cfg.requireArm) {
-    announce("switch", "armed", "Control armed",
-             String("\"stat_t\":\"") + kState + "\",\"val_tpl\":\"{{ value_json.armed }}\",\"cmd_t\":\"" + cmd("arm") +
-                 "\",\"ic\":\"mdi:shield-key\"");
-    announce("sensor", "arm_left", "Control armed time left",
-             sensor("armed_left", "s", "duration", nullptr, nullptr) + ",\"ent_cat\":\"diagnostic\"");
-  } else {
-    removeEntity("switch", "armed");
-    removeEntity("sensor", "arm_left");
+String entityConfig(const Entity& e) {
+  String p;
+  p.reserve(640);
+  put(p, "{\"name\":\"%\",\"uniq_id\":\"treadmill_bridge_%_%\",\"obj_id\":\"treadmill_%\",\"avty_t\":\"%\",\"dev\":{\"ids\":[\"treadmill_bridge_%\"],"
+         "\"name\":\"Treadmill Bridge\",\"mf\":\"DIY\",\"mdl\":\"ESP32 FitShow/FTMS bridge\",\"sw\":\"" FW_VERSION "\",\"cu\":\"http://%/\"}",
+      {e.name, uid(), e.id, e.id, kAvail, uid(), WiFi.localIP().toString()});
+  if (e.key) put(p, ",\"stat_t\":\"%\",\"val_tpl\":\"{{ value_json.% }}\"", {kState, e.key});
+  if (e.cmd) put(p, ",\"cmd_t\":\"%%\"", {kCmd, e.cmd});
+  if (e.unit) put(p, ",\"unit_of_meas\":\"%\"", {e.unit});
+  if (e.cls) put(p, ",\"dev_cla\":\"%\"", {e.cls});
+  if (e.state) put(p, ",\"stat_cla\":\"%\"", {e.state});
+  if (e.icon) put(p, ",\"ic\":\"mdi:%\"", {e.icon});
+  if (e.cat) put(p, ",\"ent_cat\":\"%\"", {e.cat});
+  if (e.comp == BINARY) put(p, ",\"pl_on\":\"ON\",\"pl_off\":\"OFF\"");
+  if (e.comp == UPDATE) put(p, ",\"stat_t\":\"%\",\"pl_inst\":\"install\"", {kUpdate});
+  if (e.comp == NUMBER) {
+    if (!strcmp(e.cmd, "speed")) put(p, ",\"min\":1,\"max\":%,\"step\":0.1,\"mode\":\"box\"", {{controlMaxSpeed(), 1}});
+    else put(p, ",\"min\":0,\"max\":%,\"step\":1,\"mode\":\"box\"", {controlMaxIncline()});
   }
-  announce("switch", "require_arm", "Arming required",
-           String("\"stat_t\":\"") + kState + "\",\"val_tpl\":\"{{ value_json.require_arm }}\",\"cmd_t\":\"" +
-               cmd("require_arm") + "\",\"ic\":\"mdi:shield-lock-outline\",\"ent_cat\":\"config\"");
-  announce("number", "target_speed", "Target speed",
-           String("\"stat_t\":\"") + kState + "\",\"val_tpl\":\"{{ value_json.target_speed }}\",\"cmd_t\":\"" +
-               cmd("speed") + "\",\"min\":1,\"max\":" + String(controlMaxSpeed(), 1) +
-               ",\"step\":0.1,\"unit_of_meas\":\"km/h\",\"mode\":\"box\",\"ic\":\"mdi:speedometer\"");
-  announce("number", "target_incline", "Target incline",
-           String("\"stat_t\":\"") + kState + "\",\"val_tpl\":\"{{ value_json.target_incline }}\",\"cmd_t\":\"" +
-               cmd("incline") + "\",\"min\":0,\"max\":" + String(controlMaxIncline()) +
-               ",\"step\":1,\"mode\":\"box\",\"ic\":\"mdi:slope-uphill\"");
-  announce("button", "start", "Start", String("\"cmd_t\":\"") + cmd("start") + "\",\"ic\":\"mdi:play\"");
-  announce("button", "stop", "Stop", String("\"cmd_t\":\"") + cmd("stop") + "\",\"ic\":\"mdi:stop\"");
-  announce("button", "pause", "Pause", String("\"cmd_t\":\"") + cmd("pause") + "\",\"ic\":\"mdi:pause\"");
-  announce("button", "resume", "Resume", String("\"cmd_t\":\"") + cmd("resume") + "\",\"ic\":\"mdi:play-pause\"");
-  // maintenance reminder: only while an interval is set (otherwise the entities are removed)
-  struct { const char* comp; const char* id; } maint[] = {
-      {"sensor", "maintenance_km_left"}, {"sensor", "maintenance_days_left"}, {"binary_sensor", "maintenance_due"}, {"button", "maintenance_done"}};
-  if (statsMaintEnabled()) {
-    if (cfg.maintKm > 0)
-      announce("sensor", "maintenance_km_left", "Maintenance in", sensor("maint_km", "km", "distance", nullptr, "mdi:oil"));
-    if (cfg.maintDays > 0)
-      announce("sensor", "maintenance_days_left", "Maintenance in days", sensor("maint_days", "d", "duration", nullptr, "mdi:calendar-clock"));
-    announce("binary_sensor", "maintenance_due", "Maintenance due",
-             String("\"stat_t\":\"") + kState + "\",\"val_tpl\":\"{{ value_json.maint_due }}\",\"dev_cla\":\"problem\",\"pl_on\":\"ON\",\"pl_off\":\"OFF\",\"ic\":\"mdi:oil\"");
-    announce("button", "maintenance_done", "Maintenance done", String("\"cmd_t\":\"") + cmd("maint_done") + "\",\"ic\":\"mdi:check-circle-outline\"");
-  }
-  for (auto& m : maint) {  // remove what does not apply
-    bool keep = statsMaintEnabled();
-    if (!strcmp(m.id, "maintenance_km_left")) keep = keep && cfg.maintKm > 0;
-    if (!strcmp(m.id, "maintenance_days_left")) keep = keep && cfg.maintDays > 0;
-    if (!keep) removeEntity(m.comp, m.id);
-  }
+  put(p, "}");
+  return p;
+}
 
-  // firmware update (GitHub releases): install from HA
-  announce("update", "firmware_update", "Firmware",
-           String("\"stat_t\":\"") + kUpdate + "\",\"cmd_t\":\"" + cmd("update") +
-               "\",\"pl_inst\":\"install\",\"dev_cla\":\"firmware\",\"ent_cat\":\"config\"");
-  gDiscoverySent = true;
-  publishUpdate();
-  logf("MQTT: discovery published");
+// What a discovery round announces: everything, or only what changed (a new optional value, the treadmill's range).
+enum Round : uint8_t { R_ALL, R_SEEN, R_NUMBER };
+Round gRound = R_ALL;
+
+bool inRound(const Entity& e) {
+  return gRound == R_ALL || (gRound == R_SEEN ? e.when == SEEN : e.comp == NUMBER);
+}
+
+// A partial round asked for while another round runs: everything again.
+void rediscover(Round r = R_ALL) {
+  gRound = gNext == kDone || gRound == r ? r : R_ALL;
+  gNext = 0;
+}
+
+// One entity at a time, so the bridge keeps working meanwhile; about 3 s for all of them. Entities that do not apply
+// (any more) get an empty message: Home Assistant removes them.
+void discoveryStep() {
+  static uint32_t last = 0;
+  if (gNext == kDone || millis() - last < 40) return;
+  last = millis();
+  if (gNext == 0 && gRound != R_NUMBER) gAnnounced = gExtras;
+  while (gNext < kNEntities &&
+         (!inRound(kEntities[gNext]) || (kEntities[gNext].when == SEEN && !wanted(kEntities[gNext]))))
+    gNext++;
+  if (gNext < kNEntities) {
+    const Entity& e = kEntities[gNext++];
+    char topic[96];
+    snprintf(topic, sizeof(topic), "homeassistant/%s/treadmill_bridge_%s/%s/config", kComp[e.comp], uid(), e.id);
+    if (!publish(topic, wanted(e) ? entityConfig(e) : String(), true)) logf("MQTT: discovery for %s FAILED", e.id);
+    return;
+  }
+  gNext = kDone;
+  if (gRound == R_ALL) publishUpdate();
+  gLastState = 0;  // the values at once
+  logf("MQTT: discovery published%s", gRound == R_SEEN ? " (optional values)" : gRound == R_NUMBER ? " (speed range)" : "");
 }
 
 const char* resetReason() {
@@ -249,14 +270,30 @@ const char* resetReason() {
   }
 }
 
-String esc(const String& s) {
-  String o;
-  for (char c : s) {
-    if (c == '"' || c == '\\') o += '\\';
-    if ((uint8_t)c >= 0x20) o += c;
+// Optional values: remembered once seen, the last value is published ever after.
+void noteExtras(bool haveT, const ftms::TreadmillData& t) {
+  if (haveT) {
+    if (t.hasAvgSpeed) { gX.avgSpeed = t.avgSpeedKmh; gExtras |= X_AVG_SPEED; }
+    if (t.hasElevation) { gX.elevUp = t.elevGainPosM / 10.0f; gExtras |= X_ELEVATION; }
+    if (t.hasEnergy && t.kcalPerHour != 0xFFFF) { gX.kcalH = t.kcalPerHour; gExtras |= X_KCAL_H; }
+    if (t.hasEnergy && t.kcalPerMin != 0xFF) { gX.kcalMin = t.kcalPerMin; gExtras |= X_KCAL_MIN; }
+    if (t.hasMet) { gX.met = t.met; gExtras |= X_MET; }
+    if (t.hasRemaining) { gX.remaining = t.remainingS; gExtras |= X_REMAINING; }
+    if (t.hasForcePower) { gX.power = t.powerW; gX.force = t.forceN; gExtras |= X_POWER | X_FORCE; }
   }
-  return o;
+  uint8_t c;
+  gX.cadence = podCadence(c) ? c : 0;
+  if (podConnected()) gExtras |= X_CADENCE;  // foot sensor
+  int pw = estimatedPowerW();
+  if (pw >= 0) { gX.power = pw; gExtras |= X_POWER; }  // estimate (setting)
+  String mach, train;
+  treadmillFtmsStatus(mach, train);
+  if (mach.length()) { gX.machine = mach; gExtras |= X_MACHINE; }
+  if (train.length()) { gX.training = train; gExtras |= X_TRAINING; }
+  if ((gExtras & ~gAnnounced) && gNext == kDone) rediscover(R_SEEN);  // a new value appeared: announce its sensor
 }
+
+const char* onOff(bool b) { return b ? "ON" : "OFF"; }
 
 // One JSON state message with every sensor value (HA picks its value with a template); every 1 s while the belt
 // runs or an app is connected, else every 5 s.
@@ -269,89 +306,55 @@ void publishState() {
   bool conn = treadmillConnected();
 
   float speed = haveT && t.hasSpeed ? t.speedKmh : (haveS ? s.speedKmh() : 0);
-  String j = "{";
-  j += "\"connected\":\"" + String(conn ? "ON" : "OFF") + "\"";
-  j += ",\"app\":\"" + String(relayAppConnected() ? "ON" : "OFF") + "\"";
-  j += ",\"running\":\"" + String(speed > 0 ? "ON" : "OFF") + "\"";
-  j += ",\"speed\":" + String(speed, 2);
-  j += ",\"incline\":" + String(haveT && t.hasIncline ? t.inclinePct : (haveS ? (float)s.incline : 0), 1);
-  j += ",\"distance\":" + String(haveT && t.hasDistance ? t.distanceM : (haveS ? s.distanceRaw : 0));
-  j += ",\"elapsed\":" + String(haveT && t.hasElapsed ? t.elapsedS : (haveS ? s.seconds : 0));
-  j += ",\"kcal\":" + String(haveT && t.hasEnergy ? t.kcalTotal : 0);
   uint8_t strap = 0;
-  j += ",\"hr\":" + String(hrBpm(strap) ? strap : (haveT && t.hasHeartRate ? t.heartRate : (haveS ? s.heartRate : 0)));
-  j += ",\"steps\":" + String(haveS ? s.steps : 0);
-  j += ",\"fs_state\":\"" + String(!conn ? "disconnected" : haveS ? fitshow::stateName(s.state) : "unknown") + "\"";
+  String j;
+  j.reserve(1400);
+  put(j, "{\"connected\":\"%\",\"app\":\"%\",\"running\":\"%\",\"speed\":%,\"incline\":%,\"distance\":%,\"elapsed\":%,\"kcal\":%,\"hr\":%,"
+         "\"steps\":%,\"fs_state\":\"%\"",
+      {onOff(conn), onOff(relayAppConnected()), onOff(speed > 0), {speed, 2},
+       {haveT && t.hasIncline ? t.inclinePct : (haveS ? (float)s.incline : 0), 1},
+       haveT && t.hasDistance ? t.distanceM : (haveS ? s.distanceRaw : 0), haveT && t.hasElapsed ? t.elapsedS : (haveS ? s.seconds : 0),
+       haveT && t.hasEnergy ? t.kcalTotal : 0, hrBpm(strap) ? strap : (haveT && t.hasHeartRate ? t.heartRate : (haveS ? s.heartRate : 0)),
+       haveS ? s.steps : 0, !conn ? "disconnected" : haveS ? fitshow::stateName(s.state) : "unknown"});
   const Totals& tot = statsTotals();
   const Workout& lw = statsLastWorkout();
-  j += ",\"tot_km\":" + String(tot.distanceM / 1000.0, 3) + ",\"tot_kcal\":" + String(tot.kcal, 0) +
-       ",\"tot_h\":" + String(tot.timeS / 3600.0, 3) + ",\"tot_steps\":" + String(tot.steps) +
-       ",\"workouts\":" + String(tot.workouts);
   // (always published, 0 until the first workout, so HA templates never see a missing key)
-  j += ",\"last_km\":" + String(lw.distanceM / 1000.0, 2) + ",\"last_min\":" + String(lw.timeS / 60.0, 1) +
-         ",\"last_kcal\":" + String(lw.kcal) + ",\"last_avg\":" + String(lw.avgKmh, 1);
+  put(j, ",\"tot_km\":%,\"tot_kcal\":%,\"tot_h\":%,\"tot_steps\":%,\"workouts\":%,\"last_km\":%,\"last_min\":%,\"last_kcal\":%,\"last_avg\":%",
+      {{tot.distanceM / 1000.0, 3}, {tot.kcal, 0}, {tot.timeS / 3600.0, 3}, tot.steps, tot.workouts, {lw.distanceM / 1000.0, 2},
+       {lw.timeS / 60.0, 1}, lw.kcal, {lw.avgKmh, 1}});
   bool problem = haveS && (s.state == 5 || s.state == 6);
   if (haveS && s.hasCode && problem) { gLastCode = s.code; gHaveCode = true; }
-  j += ",\"problem\":\"" + String(problem ? "ON" : "OFF") + "\"";
-  j += ",\"fault_code\":\"" + String(!problem ? "none" : gHaveCode ? String(gLastCode) : "unknown") + "\"";
+  char pace[12] = "-";
   if (speed >= 1.0f) {
     int ps = (int)(3600.0f / speed + 0.5f);
-    char pace[12];
     snprintf(pace, sizeof(pace), "%d:%02d", ps / 60, ps % 60);
-    j += ",\"pace\":\"" + String(pace) + "\"";
-  } else {
-    j += ",\"pace\":\"-\"";
   }
-  // optional values: remember them once seen, always publish the last value afterwards
-  if (haveT) {
-    if (t.hasAvgSpeed) { gX.avgSpeed = t.avgSpeedKmh; gExtras |= X_AVG_SPEED; }
-    if (t.hasElevation) { gX.elevUp = t.elevGainPosM / 10.0f; gExtras |= X_ELEVATION; }
-    if (t.hasEnergy && t.kcalPerHour != 0xFFFF) { gX.kcalH = t.kcalPerHour; gExtras |= X_KCAL_H; }
-    if (t.hasEnergy && t.kcalPerMin != 0xFF) { gX.kcalMin = t.kcalPerMin; gExtras |= X_KCAL_MIN; }
-    if (t.hasMet) { gX.met = t.met; gExtras |= X_MET; }
-    if (t.hasRemaining) { gX.remaining = t.remainingS; gExtras |= X_REMAINING; }
-    if (t.hasForcePower) { gX.power = t.powerW; gX.force = t.forceN; gExtras |= X_POWER | X_FORCE; }
-  }
-  { uint8_t c; gX.cadence = podCadence(c) ? c : 0; if (podConnected()) gExtras |= X_CADENCE; }  // foot sensor
-  { int pw = estimatedPowerW(); if (pw >= 0) { gX.power = pw; gExtras |= X_POWER; } }  // estimate (setting)
-  String mach, train;
-  treadmillFtmsStatus(mach, train);
-  if (mach.length()) { gX.machine = mach; gExtras |= X_MACHINE; }
-  if (train.length()) { gX.training = train; gExtras |= X_TRAINING; }
-  if (gExtras & X_AVG_SPEED) j += ",\"avg_speed\":" + String(gX.avgSpeed, 2);
-  if (gExtras & X_ELEVATION) j += ",\"elevation\":" + String(gX.elevUp, 1);
-  if (gExtras & X_KCAL_H) j += ",\"kcal_h\":" + String(gX.kcalH);
-  if (gExtras & X_KCAL_MIN) j += ",\"kcal_min\":" + String(gX.kcalMin);
-  if (gExtras & X_MET) j += ",\"met\":" + String(gX.met, 1);
-  if (gExtras & X_REMAINING) j += ",\"remaining\":" + String(gX.remaining);
-  if (gExtras & X_POWER) j += ",\"power\":" + String(gX.power);
-  if (gExtras & X_FORCE) j += ",\"force\":" + String(gX.force);
-  if (gExtras & X_CADENCE) j += ",\"cadence\":" + String(gX.cadence);
-  if (gExtras & X_MACHINE) j += ",\"machine\":\"" + esc(gX.machine) + "\"";
-  if (gExtras & X_TRAINING) j += ",\"training\":\"" + esc(gX.training) + "\"";
-  if (gExtras != gAnnounced) gDiscoverySent = false;  // a new value appeared: announce its sensor
-  j += ",\"phase\":\"" + String(controlPhase()) + "\"";
-  j += ",\"armed\":\"" + String(controlArmed() ? "ON" : "OFF") + "\"";
-  j += ",\"require_arm\":\"" + String(cfg.requireArm ? "ON" : "OFF") + "\"";
-  j += ",\"armed_left\":" + String(controlArmedLeftS());
-  j += ",\"target_speed\":" + String(gWantSpeed, 1);
-  j += ",\"target_incline\":" + String(gWantIncline);
-  j += ",\"event\":\"" + esc(controlLastEvent()) + "\"";
-  { String pr = programStateText(); j += ",\"program\":\"" + esc(pr.length() ? pr : String("none")) + "\""; }
-  j += ",\"rssi\":" + String(WiFi.RSSI());
-  j += ",\"ip\":\"" + WiFi.localIP().toString() + "\"";
-  j += ",\"uptime\":" + String(millis() / 1000);
-  j += ",\"heap\":" + String(ESP.getFreeHeap() / 1024);
-  j += ",\"fw\":\"" FW_VERSION "\"";
-  j += ",\"reset\":\"" + String(resetReason()) + "\"";
-  j += ",\"mqtt_connects\":" + String(gConnects);
-  j += ",\"ssid\":\"" + esc(WiFi.SSID()) + "\"";
-  j += ",\"maint_due\":\"" + String(statsMaintDue() ? "ON" : "OFF") + "\"";
-  if (cfg.maintKm > 0) j += ",\"maint_km\":" + String(max(0.0f, statsMaintKmLeft()), 1);
+  put(j, ",\"problem\":\"%\",\"fault_code\":\"%\",\"pace\":\"%\"",
+      {onOff(problem), !problem ? Arg("none") : gHaveCode ? Arg(gLastCode) : Arg("unknown"), pace});
+  noteExtras(haveT, t);
+  if (gExtras & X_AVG_SPEED) put(j, ",\"avg_speed\":%", {{gX.avgSpeed, 2}});
+  if (gExtras & X_ELEVATION) put(j, ",\"elevation\":%", {{gX.elevUp, 1}});
+  if (gExtras & X_KCAL_H) put(j, ",\"kcal_h\":%", {gX.kcalH});
+  if (gExtras & X_KCAL_MIN) put(j, ",\"kcal_min\":%", {gX.kcalMin});
+  if (gExtras & X_MET) put(j, ",\"met\":%", {{gX.met, 1}});
+  if (gExtras & X_REMAINING) put(j, ",\"remaining\":%", {gX.remaining});
+  if (gExtras & X_POWER) put(j, ",\"power\":%", {gX.power});
+  if (gExtras & X_FORCE) put(j, ",\"force\":%", {gX.force});
+  if (gExtras & X_CADENCE) put(j, ",\"cadence\":%", {gX.cadence});
+  if (gExtras & X_MACHINE) put(j, ",\"machine\":\"%\"", {esc(gX.machine)});
+  if (gExtras & X_TRAINING) put(j, ",\"training\":\"%\"", {esc(gX.training)});
+  String prog = programStateText();
+  put(j, ",\"phase\":\"%\",\"armed\":\"%\",\"require_arm\":\"%\",\"armed_left\":%,\"target_speed\":%,\"target_incline\":%,\"event\":\"%\","
+         "\"program\":\"%\",\"rssi\":%,\"ip\":\"%\",\"uptime\":%,\"heap\":%,\"fw\":\"" FW_VERSION "\",\"reset\":\"%\",\"mqtt_connects\":%,"
+         "\"ssid\":\"%\",\"maint_due\":\"%\"",
+      {controlPhase(), onOff(controlArmed()), onOff(cfg.requireArm), controlArmedLeftS(), {gWantSpeed, 1}, gWantIncline,
+       esc(controlLastEvent()), prog.length() ? esc(prog) : Arg("none"), WiFi.RSSI(), WiFi.localIP().toString(), millis() / 1000,
+       ESP.getFreeHeap() / 1024, resetReason(), gConnects, esc(WiFi.SSID()), onOff(statsMaintDue())});
+  if (cfg.maintKm > 0) put(j, ",\"maint_km\":%", {{max(0.0f, statsMaintKmLeft()), 1}});
   int md = statsMaintDaysLeft();
-  if (cfg.maintDays > 0) j += ",\"maint_days\":" + (md == INT32_MIN ? String("null") : String(max(0, md)));
-  j += "}";
-  gMqtt.publish(kState, j.c_str(), false);
+  if (cfg.maintDays > 0) put(j, ",\"maint_days\":%", {md == INT32_MIN ? Arg(nullptr) : Arg(max(0, md))});
+  put(j, "}");
+  publish(kState, j, false);
 }
 
 // Commands from Home Assistant (treadmill_bridge/cmd/<name>). Belt commands go through control.cpp only.
@@ -363,7 +366,8 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
 
   if (t == kHaStatus) {
     gHaOnline = v == "online";
-    if (gHaOnline) gDiscoverySent = false;  // HA restarted: announce again
+    // HA restarted: announce again. (Right after connecting the broker sends the stored "online": nothing new.)
+    if (gHaOnline && millis() - gConnectedAt > 3000) rediscover();
     return;
   }
   if (!t.startsWith(kCmd)) return;
@@ -376,7 +380,7 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
     controlStop(c == "pause", "Home Assistant");
   } else if (c == "require_arm") {
     settingsSetRequireArm(v == "ON");
-    gDiscoverySent = false;  // show or remove "Control armed"
+    rediscover();  // show or remove "Control armed"
   } else if (c == "arm") {
     if (v == "ON") controlArm();
     else { gStartedByHa = false; controlDisarm(); }
@@ -436,7 +440,7 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
 
 // Connects with a last will ("offline" on the availability topic), then subscribes to the commands and HA status.
 void connect() {
-  String client = "treadmill-bridge-" + uid();
+  String client = String("treadmill-bridge-") + uid();
   bool ok = gMqtt.connect(client.c_str(), cfg.mqttUser.c_str(), cfg.mqttPass.c_str(), kAvail, 1, true, "offline");
   if (!ok) {
     logf("MQTT: connect to %s:%d failed (state %d)", cfg.mqttHost.c_str(), cfg.mqttPort, gMqtt.state());
@@ -447,8 +451,10 @@ void connect() {
   gMqtt.publish(kAvail, "online", true);
   gMqtt.subscribe((String(kCmd) + "#").c_str());
   gMqtt.subscribe(kHaStatus);
+  gNet.setNoDelay(true);  // small messages go at once
   gHaOnline = true;
-  gDiscoverySent = false;
+  gConnectedAt = millis();
+  rediscover();
 }
 
 }  // namespace
@@ -460,7 +466,7 @@ void mqttSetup() {
     return;
   }
   gMqtt.setServer(cfg.mqttHost.c_str(), cfg.mqttPort);
-  gMqtt.setBufferSize(1536);
+  gMqtt.setBufferSize(512);  // connecting and commands; our own messages do not go through it
   gMqtt.setKeepAlive(15);
   gMqtt.setSocketTimeout(3);  // don't block the loop (and the safety checks) for long
   gMqtt.setCallback(onMessage);
@@ -483,8 +489,8 @@ void mqttLoop() {
   }
   gMqtt.loop();
   static float announcedMax = -1;  // re-announce when the treadmill's own range becomes known
-  if (controlMaxSpeed() != announcedMax) { announcedMax = controlMaxSpeed(); gDiscoverySent = false; }
-  if (!gDiscoverySent) sendDiscovery();
+  if (controlMaxSpeed() != announcedMax) { announcedMax = controlMaxSpeed(); rediscover(R_NUMBER); }
+  discoveryStep();
 
   // Heartbeat for a belt started from HA: only while the broker link AND HA are alive.
   if (gStartedByHa && gHaOnline && active && now - gLastBeat > 2000) {
@@ -492,9 +498,13 @@ void mqttLoop() {
     controlHeartbeat();
   }
 
-  static String lastUpd;
-  String upd = updateLatest() + (updateBusy() ? "*" : "");
-  if (upd != lastUpd) { lastUpd = upd; publishUpdate(); }
+  static String lastUpd;  // the firmware update entity changed
+  static bool lastBusy = false;
+  if (lastUpd != updateLatest() || lastBusy != updateBusy()) {
+    lastUpd = updateLatest();
+    lastBusy = updateBusy();
+    publishUpdate();
+  }
 
   uint32_t every = active || relayAppConnected() ? 1000 : 5000;
   if (gLastState == 0 || now - gLastState > every) {
@@ -512,7 +522,7 @@ String mqttStateText() {
   return s;
 }
 
-void mqttRediscover() { gDiscoverySent = false; }
+void mqttRediscover() { rediscover(); }
 
 void mqttPause(bool on) {
   if (on == gPaused) return;

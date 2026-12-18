@@ -5,7 +5,8 @@
 //   relay.cpp      BLE server: looks like the treadmill to apps (FitShow app 1:1, FTMS apps passthrough/translated)
 //   control.cpp    the ONLY way the bridge moves the belt (web, Home Assistant, programs): limits, STOP always,
 //                  heartbeat auto-stop
-//   network.cpp    Wi-Fi, web pages + JSON API, OTA;  live.cpp  WebSocket push to the page
+//   network.cpp    Wi-Fi, setup hotspot, mDNS, OTA;  web.cpp  web server, pages + JSON API
+//   live.cpp       WebSocket push to the page;  ca.cpp  root certificates for uploads and updates
 //   mqtt.cpp       Home Assistant (MQTT discovery);  dircon.cpp  FTMS over Wi-Fi for Zwift & co.
 //   stats.cpp      totals, history, workout tracks;  program.cpp  workout programs
 //   strava.cpp     uploads / notifications after a workout;  update.cpp  firmware updates from GitHub

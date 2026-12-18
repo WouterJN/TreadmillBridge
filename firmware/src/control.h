@@ -30,7 +30,7 @@ int controlTargetIncline();   // the incline the bridge last asked for
 // pause = FitShow 53 0A / FTMS 08 02: the belt stops, the workout can be resumed. Always allowed.
 void controlStop(bool pause, const char* reason);
 
-String controlJson();  // state for /api/status
+void controlJson(String& j);  // state for /api/status, added to j
 
 // Short state for MQTT / Home Assistant
 // From PAUSE until the belt runs again after RESUME (the workout continues; the treadmill may reset its counters).
@@ -38,4 +38,4 @@ bool controlInPause();
 const char* controlPhase();  // idle, starting, running, stopping, paused
 bool controlArmed();
 uint32_t controlArmedLeftS();
-String controlLastEvent();  // state for /api/status
+const String& controlLastEvent();

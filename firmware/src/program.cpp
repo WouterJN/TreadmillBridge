@@ -2,7 +2,8 @@
 
 #include <LittleFS.h>
 #include <Preferences.h>
-#include <WebServer.h>
+#include <dirent.h>
+#include <esp_heap_caps.h>
 
 #include "control.h"
 #include "fit_workout.h"
@@ -13,6 +14,7 @@
 #include "stats.h"
 #include "settings.h"
 #include "treadmill.h"
+#include "web.h"
 #include "workout.h"
 
 namespace {
@@ -116,30 +118,27 @@ bool validId(const String& id) {
   return true;
 }
 
-String readFile(const String& id) {
-  File f = LittleFS.open(path(id), "r");
-  if (!f) return "";
-  String s = f.readString();
-  f.close();
+std::string readFile(const String& id) {
+  std::string s;
+  FILE* f = fopen(("/littlefs" + path(id)).c_str(), "r");
+  if (!f) return s;
+  fseek(f, 0, SEEK_END);
+  long n = ftell(f);
+  rewind(f);
+  if (n > 0 && n <= (long)kMaxFile && ESP.getMaxAllocHeap() > (uint32_t)n + 1024) {
+    s.resize(n);
+    s.resize(fread(&s[0], 1, n, f));
+  }
+  fclose(f);
   return s;
 }
 
 bool load(const String& id, workout::Program& p, String& err) {
-  String t = readFile(id);
-  if (!t.length()) { err = "program not found"; return false; }
-  std::string e;
-  if (!workout::parse(std::string(t.c_str(), t.length()), cfg.thresholdKmh, p, e)) { err = e.c_str(); return false; }
+  std::string t = readFile(id), e;
+  if (t.empty()) { err = "program not found"; return false; }
+  if (!workout::parse(t, cfg.thresholdKmh, p, e)) { err = e.c_str(); return false; }
   if (p.name.empty()) p.name = id.c_str();
   return true;
-}
-
-String esc(const String& s) {
-  String o;
-  for (char c : s) {
-    if (c == '"' || c == '\\') o += '\\';
-    if ((uint8_t)c >= 0x20) o += c;
-  }
-  return o;
 }
 
 String fmtTime(uint32_t s) {
@@ -149,27 +148,22 @@ String fmtTime(uint32_t s) {
   return b;
 }
 
-String summary(const String& id, const workout::Program& p) {
-  return "{\"id\":\"" + id + "\",\"name\":\"" + esc(p.name.c_str()) + "\",\"steps\":" + String(p.steps.size()) +
-         ",\"total_s\":" + String(p.totalS) + ",\"total_m\":" + String(p.totalM) + "}";
+void summary(String& j, const String& id, const workout::Program& p) {
+  put(j, "{\"id\":\"%\",\"name\":\"%\",\"steps\":%,\"total_s\":%,\"total_m\":%}", {id, esc(p.name), p.steps.size(), p.totalS, p.totalM});
 }
 
-String num(float v, int dec) { return v == workout::kKeep ? String("null") : String(v, dec); }
+Arg num(float v, int dec) { return v == workout::kKeep ? Arg(nullptr) : Arg(v, dec); }
 
 // Every step, for the charts on the web page: [seconds, metres, speed from, to, incline from, to, hr, hr max].
-String stepsJson(const workout::Program& p) {
-  String j;
-  j.reserve(p.steps.size() * 40 + 96);
-  j = "{\"name\":\"" + esc(p.name.c_str()) + "\",\"total_s\":" + String(p.totalS) + ",\"total_m\":" + String(p.totalM) +
-      ",\"steps\":[";
-  for (size_t i = 0; i < p.steps.size(); i++) {
-    const workout::Step& t = p.steps[i];
-    if (i) j += ',';
-    j += '[';
-    j += String(t.durS) + ',' + String(t.distM) + ',' + num(t.speed0, 1) + ',' + num(t.speed1, 1) + ',' + num(t.incl0, 1) +
-         ',' + num(t.incl1, 1) + ',' + String(t.hr) + ',' + String(t.hrMax, 1) + ']';
+void sendSteps(const workout::Program& p, const char* pre = "{") {
+  Reply j("application/json");
+  j.put("%\"name\":\"%\",\"total_s\":%,\"total_m\":%,\"steps\":[", {pre, esc(p.name), p.totalS, p.totalM});
+  const char* sep = "";
+  for (const workout::Step& t : p.steps) {
+    j.put("%[%,%,%,%,%,%,%,%]", {sep, t.durS, t.distM, num(t.speed0, 1), num(t.speed1, 1), num(t.incl0, 1), num(t.incl1, 1), t.hr, {t.hrMax, 1}});
+    sep = ",";
   }
-  return j + "]}";
+  j.put("]}");
 }
 
 void finish(const String& why) {
@@ -217,13 +211,39 @@ void writeExample(const char* id, const char* text) {
   }
 }
 
-int programCount() {
-  int n = 0;
-  File dir = LittleFS.open(kDir);
-  if (!dir) return 0;
-  for (File f = dir.openNextFile(); f; f = dir.openNextFile()) n += String(f.name()).endsWith(".txt"), f.close();
-  dir.close();
-  return n;
+// The ids of all saved programs.
+std::vector<String> programIds() {
+  std::vector<String> ids;
+  DIR* d = opendir("/littlefs/p");
+  if (!d) return ids;
+  while (struct dirent* e = readdir(d)) {
+    String n = e->d_name;
+    if (n.endsWith(".txt")) ids.push_back(n.substring(0, n.length() - 4));
+  }
+  closedir(d);
+  return ids;
+}
+int programCount() { return (int)programIds().size(); }
+
+// The list of programs for the web page. Reading and checking all files takes a while, so the text is kept until a
+// program or the threshold speed changes.
+String gList;
+float gListThreshold = 0;
+
+const String& programList() {
+  if (gList.length() && gListThreshold == cfg.thresholdKmh) return gList;
+  gList = "";
+  gListThreshold = cfg.thresholdKmh;
+  const char* sep = "";
+  for (const String& id : programIds()) {
+    gList += sep;
+    sep = ",";
+    workout::Program p;
+    String e;
+    if (load(id, p, e)) summary(gList, id, p);
+    else put(gList, "{\"id\":\"%\",\"name\":\"%\",\"error\":\"%\"}", {id, id, esc(e)});
+  }
+  return gList;
 }
 
 void writeExamples() {
@@ -249,7 +269,16 @@ void writeExamples() {
 
 }  // namespace
 
-void programSetup() { writeExamples(); }
+// A long program needs one block of up to 19 kB for its steps: only when that leaves room for Bluetooth, Wi-Fi and TLS.
+bool roomForSteps(size_t bytes) {
+  return heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) >= bytes + 4096 &&
+         heap_caps_get_free_size(MALLOC_CAP_8BIT) >= bytes + 20000;
+}
+
+void programSetup() {
+  workout::roomFor = roomForSteps;
+  writeExamples();
+}
 
 bool programActive() { return gActive; }
 
@@ -259,8 +288,8 @@ void programLoop() {
   static uint32_t last = 0;
   if (now - last < 250) return;
   last = now;
-  String phase = controlPhase();
-  if (phase == "running") {
+  const char* phase = controlPhase();
+  if (!strcmp(phase, "running")) {
     uint32_t dt = now - gLastTick;
     gLastTick = now;
     float spd = 0;
@@ -312,7 +341,7 @@ void programLoop() {
     return;
   }
   gLastTick = now;  // the clock stands still while starting, paused or stopping
-  if (phase == "idle") {
+  if (!strcmp(phase, "idle")) {
     if (gStarted) return finish("stopped at step " + String(gRun.index() + 1) + " of " + String(gProg.steps.size()));
     if (now - gStartAt > 3000) return finish("the belt did not start");
   }
@@ -334,203 +363,177 @@ String programStateText() {
   return s;
 }
 
-String programJson() {
-  String j = "{\"active\":" + String(gActive ? "true" : "false") + ",\"last\":\"" + esc(gLast) + "\"";
+void programJson(String& j) {
+  put(j, "{\"active\":%,\"last\":\"%\"", {gActive, esc(gLast)});
+  size_t i = gRun.index();
   if (gActive) {
-    size_t i = gRun.index();
-    j += ",\"id\":\"" + gId + "\",\"name\":\"" + esc(gProg.name.c_str()) + "\",\"step\":" + String(i + 1) +
-         ",\"steps\":" + String(gProg.steps.size()) + ",\"left_s\":" + String(gRun.stepLeftS()) +
-         ",\"left_m\":" + String(gRun.stepLeftM()) + ",\"elapsed_s\":" + String(gRun.elapsedS()) +
-         ",\"total_s\":" + String(gProg.totalS) + ",\"total_m\":" + String(gProg.totalM) +
-         ",\"distance_m\":" + String((uint32_t)gRun.distanceM()) + ",\"target_kmh\":" + String(effSpeed(), 1) +
-         ",\"target_incline\":" + String(effIncline()) + ",\"incline_scale\":" + String(cfg.inclineScale) +
-         ",\"hold\":\"" + String(gHoldS && gHoldI ? "both" : gHoldS ? "speed" : gHoldI ? "incline" : "") + "\"";
-    if (i < gProg.steps.size() && gProg.steps[i].hr) j += ",\"hr_target\":" + String(gProg.steps[i].hr);
+    put(j, ",\"id\":\"%\",\"name\":\"%\",\"step\":%,\"steps\":%,\"left_s\":%,\"left_m\":%,\"elapsed_s\":%,\"total_s\":%,\"total_m\":%,"
+           "\"distance_m\":%,\"target_kmh\":%,\"target_incline\":%,\"incline_scale\":%,\"end_kmh\":%,\"hold\":\"%\"",
+        {gId, esc(gProg.name), i + 1, gProg.steps.size(), gRun.stepLeftS(), gRun.stepLeftM(), gRun.elapsedS(), gProg.totalS,
+         gProg.totalM, (uint32_t)gRun.distanceM(), {effSpeed(), 1}, effIncline(), cfg.inclineScale,
+         {cfg.progStop ? 0.0f : min(cfg.progEndKmh, controlMaxSpeed()), 1},
+         gHoldS && gHoldI ? "both" : gHoldS ? "speed" : gHoldI ? "incline" : ""});
+    if (i < gProg.steps.size() && gProg.steps[i].hr) put(j, ",\"hr_target\":%", {gProg.steps[i].hr});
     if (i + 1 < gProg.steps.size()) {
       const workout::Step& n = gProg.steps[i + 1];
-      j += ",\"next\":{\"dur_s\":" + String(n.durS) + ",\"dist_m\":" + String(n.distM) +
-           ",\"kmh\":" + (n.speed0 == workout::kKeep ? String("null") : String(n.speed0, 1)) +
-           ",\"incline\":" + (n.incl0 == workout::kKeep ? String("null") : String(n.incl0, 0)) +
-           ",\"hr\":" + String(n.hr) + "}";
+      put(j, ",\"next\":{\"dur_s\":%,\"dist_m\":%,\"kmh\":%,\"incline\":%,\"hr\":%}", {n.durS, n.distM, num(n.speed0, 1), num(n.incl0, 0), n.hr});
     }
   }
-  return j + "}";
+  put(j, "}");
 }
+
+// ---------- web API ----------
 
 namespace {
-WebServer* gSrv = nullptr;
-bool (*gAuth)() = nullptr;
-void send(int code, const String& body) { gSrv->send(code, "application/json", body); }
-void err(int code, const String& e) { send(code, "{\"ok\":false,\"error\":\"" + esc(e) + "\"}"); }
-bool auth() { return gAuth(); }
+
+// The program in the request: the form field "text", or the whole body. False: refused, already answered.
+bool programArg(workout::Program& p, std::string& text) {
+  {
+    const String t = server.hasArg("text") ? server.arg("text") : server.arg("plain");
+    if (t.length() > kMaxFile) return sendErr(413, "program too large (max 16 kB)"), false;
+    text.assign(t.c_str(), t.length());
+  }  // that copy is gone before the steps are made
+  std::string e;
+  if (!workout::parse(text, cfg.thresholdKmh, p, e)) return sendErr(400, e.c_str()), false;
+  return true;
+}
+
+bool idArg(String& id) {
+  id = server.arg("id");
+  if (validId(id)) return true;
+  sendErr(400, "bad id");
+  return false;
+}
+
+void handleList() {
+  if (!requireAuth()) return;
+  Reply out("application/json");
+  String run;
+  programJson(run);
+  out.put("{\"programs\":[%],\"threshold_kmh\":%,\"run\":%}", {programList(), {cfg.thresholdKmh, 1}, run});
+}
+
+void handleGet() {
+  String id;
+  if (!requireAuth() || !idArg(id)) return;
+  std::string t = readFile(id);
+  if (t.empty()) return sendErr(404, "program not found");
+  Reply("text/plain; charset=utf-8").write(t.data(), t.size());
+}
+
+// A saved program as a Garmin workout (FIT): copy it to the watch's GARMIN/NewFiles folder.
+void handleFit() {
+  String id, e;
+  if (!requireAuth() || !idArg(id)) return;
+  workout::Program p;
+  if (!load(id, p, e)) return sendErr(404, e.length() ? e : String("program not found"));
+  std::vector<uint8_t> f;
+  std::string fe;
+  if (!bridge::fitWorkout(p, statsClockValid() ? (uint32_t)time(nullptr) : 0, f, fe)) return sendErr(422, fe.c_str());
+  server.sendHeader("Content-Disposition", "attachment; filename=\"" + id + ".fit\"");
+  server.send_P(200, "application/octet-stream", (const char*)f.data(), f.size());
+}
+
+// Steps of a saved program (id=) or, without id, of the running one: for the profile charts.
+void handleSteps() {
+  if (!requireAuth()) return;
+  if (!server.hasArg("id")) {
+    if (!gActive) return sendErr(404, "no program running");
+    return sendSteps(gProg);
+  }
+  String id, e;
+  if (!idArg(id)) return;
+  workout::Program p;
+  if (!load(id, p, e)) return sendErr(400, e);
+  sendSteps(p);
+}
+
+// Checks a program without saving it (live preview in the editor).
+void handleCheck() {
+  workout::Program p;
+  std::string text;
+  if (requireAuth() && programArg(p, text)) sendSteps(p, "{\"ok\":true,");
+}
+
+// Save (create or replace): text = the program (own format or .zwo), id = optional (to replace one).
+void handleSave() {
+  if (!requireAuth()) return;
+  if (!server.arg("text").length() && !server.arg("plain").length()) return sendErr(400, "empty program");
+  workout::Program p;
+  std::string text;
+  if (!programArg(p, text)) return;
+  String id = server.arg("id");
+  if (!id.length()) id = slug(p.name.length() ? String(p.name.c_str()) : String("program"));
+  if (!validId(id)) return sendErr(400, "bad id");
+  if (!LittleFS.exists(path(id))) {
+    if (programCount() >= kMaxPrograms) return sendErr(409, "too many programs: delete one first");
+    if (LittleFS.totalBytes() - LittleFS.usedBytes() < text.size() + 8192) return sendErr(507, "flash full");
+  }
+  gList = "";
+  File f = LittleFS.open(path(id), "w");
+  if (!f) return sendErr(500, "could not save");
+  const bool ok = f.write((const uint8_t*)text.data(), text.size()) == text.size();
+  f.close();
+  if (!ok) return sendErr(500, "could not save");
+  if (p.name.empty()) p.name = id.c_str();
+  logf("PROGRAM: saved '%s' (%u steps)", p.name.c_str(), (unsigned)p.steps.size());
+  String j = "{\"ok\":true,\"program\":";
+  summary(j, id, p);
+  sendJson(200, j + "}");
+}
+
+void handleDelete() {
+  String id;
+  if (!requireAuth() || !idArg(id)) return;
+  if (gActive && id == gId) return sendErr(409, "this program is running");
+  LittleFS.remove(path(id));
+  gList = "";
+  sendOk();
+}
+
+// Start: id = a saved program, or hr = heart-rate mode (speed follows hr, optional max km/h).
+void handleStart() {
+  if (!requireAuth()) return;
+  if (gActive) return sendErr(409, "a program is already running");
+  String e, id;
+  if (server.hasArg("hr")) {
+    int hr = server.arg("hr").toInt();
+    float mx = server.hasArg("max") ? server.arg("max").toFloat() : 0;
+    if (hr < 60 || hr > 220) return sendErr(400, "heart rate must be 60-220");
+    String t = "name: Heart rate " + String(hr) + "\n6:00:00 hr " + String(hr) + (mx > 0 ? " max " + String(mx, 1) : "") + "\n";
+    std::string pe;
+    if (!workout::parseText(t.c_str(), gProg, pe)) return sendErr(400, pe.c_str());
+  } else {
+    if (!idArg(id)) return;
+    if (!load(id, gProg, e)) return sendErr(400, e);
+  }
+  gId = id;
+  if (!start(e)) return sendErr(409, e);
+  sendOk();
+}
+
+void handleSkip() {
+  if (!requireAuth()) return;
+  if (!gActive) return sendErr(409, "no program running");
+  gRun.skip();
+  logf("PROGRAM: skipped to step %u", (unsigned)(gRun.index() + 1));
+  sendOk();
+}
+
+// Ends the program; the belt keeps running at its speed (STOP stops it).
+void handleEnd() {
+  if (!requireAuth()) return;
+  if (gActive) finish("ended, belt kept running");
+  sendOk();
+}
+
 }  // namespace
 
-void programRegisterApi(WebServer& srv, bool (*authFn)()) {
-  gSrv = &srv;
-  gAuth = authFn;
-  WebServer& server = srv;
-
-  server.on("/api/programs", HTTP_GET, []() {
-    WebServer& server = *gSrv;
-    if (!auth()) return;
-    String j = "{\"programs\":[";
-    File dir = LittleFS.open(kDir);
-    bool first = true;
-    if (dir) {
-      for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
-        String n = f.name();
-        f.close();
-        int slash = n.lastIndexOf('/');
-        if (slash >= 0) n = n.substring(slash + 1);
-        if (!n.endsWith(".txt")) continue;
-        String id = n.substring(0, n.length() - 4);
-        workout::Program p;
-        String e;
-        if (!first) j += ",";
-        first = false;
-        if (load(id, p, e)) j += summary(id, p);
-        else j += "{\"id\":\"" + id + "\",\"name\":\"" + id + "\",\"error\":\"" + esc(e) + "\"}";
-      }
-      dir.close();
-    }
-    j += "],\"threshold_kmh\":" + String(cfg.thresholdKmh, 1) + ",\"run\":" + programJson() + "}";
-    send(200, j);
-  });
-
-  server.on("/api/program", HTTP_GET, []() {
-    WebServer& server = *gSrv;
-    if (!auth()) return;
-    String id = server.arg("id");
-    if (!validId(id)) return err(400, "bad id");
-    String t = readFile(id);
-    if (!t.length()) return err(404, "program not found");
-    server.send(200, "text/plain; charset=utf-8", t);
-  });
-
-  // A saved program as a Garmin workout (FIT): copy it to the watch's GARMIN/NewFiles folder.
-  server.on("/api/program.fit", HTTP_GET, []() {
-    WebServer& server = *gSrv;
-    if (!auth()) return;
-    String id = server.arg("id");
-    if (!validId(id)) return err(400, "bad id");
-    workout::Program p;
-    String e;
-    if (!load(id, p, e)) return err(404, e.length() ? e : String("program not found"));
-    std::vector<uint8_t> f;
-    std::string fe;
-    if (!bridge::fitWorkout(p, statsClockValid() ? (uint32_t)time(nullptr) : 0, f, fe)) return err(422, fe.c_str());
-    server.sendHeader("Content-Disposition", "attachment; filename=\"" + id + ".fit\"");
-    server.send_P(200, "application/octet-stream", (const char*)f.data(), f.size());
-  });
-
-  // Steps of a saved program (id=) or, without id, of the running one: for the profile charts.
-  server.on("/api/program/steps", HTTP_GET, []() {
-    WebServer& server = *gSrv;
-    if (!auth()) return;
-    if (!server.hasArg("id")) {
-      if (!gActive) return err(404, "no program running");
-      return send(200, stepsJson(gProg));
-    }
-    String id = server.arg("id"), e;
-    if (!validId(id)) return err(400, "bad id");
-    workout::Program p;
-    if (!load(id, p, e)) return err(400, e);
-    send(200, stepsJson(p));
-  });
-
-  // Checks a program without saving it (live preview in the editor).
-  server.on("/api/program/check", HTTP_POST, []() {
-    WebServer& server = *gSrv;
-    if (!auth()) return;
-    String text = server.hasArg("text") ? server.arg("text") : server.arg("plain");
-    if (text.length() > kMaxFile) return err(413, "program too large (max 16 kB)");
-    workout::Program p;
-    std::string e;
-    if (!workout::parse(std::string(text.c_str(), text.length()), cfg.thresholdKmh, p, e)) return err(400, e.c_str());
-    String j = stepsJson(p);
-    send(200, "{\"ok\":true," + j.substring(1));
-  });
-
-  // Save (create or replace): text = the program (own format or .zwo), id = optional (to replace one).
-  server.on("/api/program", HTTP_POST, []() {
-    WebServer& server = *gSrv;
-    if (!auth()) return;
-    String text = server.hasArg("text") ? server.arg("text") : server.arg("plain");
-    if (!text.length()) return err(400, "empty program");
-    if (text.length() > kMaxFile) return err(413, "program too large (max 16 kB)");
-    workout::Program p;
-    std::string e;
-    if (!workout::parse(std::string(text.c_str(), text.length()), cfg.thresholdKmh, p, e)) return err(400, e.c_str());
-    String id = server.arg("id");
-    if (!id.length()) id = slug(p.name.length() ? String(p.name.c_str()) : String("program"));
-    if (!validId(id)) return err(400, "bad id");
-    if (!LittleFS.exists(path(id))) {
-      int count = 0;
-      File dir = LittleFS.open(kDir);
-      if (dir) {
-        for (File f = dir.openNextFile(); f; f = dir.openNextFile()) count++, f.close();
-        dir.close();
-      }
-      if (count >= kMaxPrograms) return err(409, "too many programs: delete one first");
-      if (LittleFS.totalBytes() - LittleFS.usedBytes() < text.length() + 8192) return err(507, "flash full");
-    }
-    File f = LittleFS.open(path(id), "w");
-    if (!f) return err(500, "could not save");
-    f.print(text);
-    f.close();
-    if (p.name.empty()) p.name = id.c_str();
-    logf("PROGRAM: saved '%s' (%u steps)", p.name.c_str(), (unsigned)p.steps.size());
-    send(200, "{\"ok\":true,\"program\":" + summary(id, p) + "}");
-  });
-
-  server.on("/api/program/delete", HTTP_POST, []() {
-    WebServer& server = *gSrv;
-    if (!auth()) return;
-    String id = server.arg("id");
-    if (!validId(id)) return err(400, "bad id");
-    if (gActive && id == gId) return err(409, "this program is running");
-    LittleFS.remove(path(id));
-    send(200, "{\"ok\":true}");
-  });
-
-  // Start: id = a saved program, or hr = heart-rate mode (speed follows hr, optional max km/h).
-  server.on("/api/program/start", HTTP_POST, []() {
-    WebServer& server = *gSrv;
-    if (!auth()) return;
-    if (gActive) return err(409, "a program is already running");
-    String e;
-    if (server.hasArg("hr")) {
-      int hr = server.arg("hr").toInt();
-      float mx = server.hasArg("max") ? server.arg("max").toFloat() : 0;
-      if (hr < 60 || hr > 220) return err(400, "heart rate must be 60-220");
-      String t = "name: Heart rate " + String(hr) + "\n6:00:00 hr " + String(hr) + (mx > 0 ? " max " + String(mx, 1) : "") + "\n";
-      std::string pe;
-      if (!workout::parseText(t.c_str(), gProg, pe)) return err(400, pe.c_str());
-      gId = "";
-    } else {
-      String id = server.arg("id");
-      if (!validId(id)) return err(400, "bad id");
-      if (!load(id, gProg, e)) return err(400, e);
-      gId = id;
-    }
-    if (!start(e)) return err(409, e);
-    send(200, "{\"ok\":true}");
-  });
-
-  server.on("/api/program/skip", HTTP_POST, []() {
-    WebServer& server = *gSrv;
-    if (!auth()) return;
-    if (!gActive) return err(409, "no program running");
-    gRun.skip();
-    logf("PROGRAM: skipped to step %u", (unsigned)(gRun.index() + 1));
-    send(200, "{\"ok\":true}");
-  });
-
-  // Ends the program; the belt keeps running at its speed (STOP stops it).
-  server.on("/api/program/end", HTTP_POST, []() {
-    WebServer& server = *gSrv;
-    if (!auth()) return;
-    if (gActive) finish("ended, belt kept running");
-    send(200, "{\"ok\":true}");
-  });
-}
+const Route kProgramRoutes[] = {
+    {"/api/programs", HTTP_GET, handleList},       {"/api/program", HTTP_GET, handleGet},
+    {"/api/program", HTTP_POST, handleSave},       {"/api/program/steps", HTTP_GET, handleSteps},
+    {"/api/program/start", HTTP_POST, handleStart}, {"/api/program/skip", HTTP_POST, handleSkip},
+    {"/api/program/end", HTTP_POST, handleEnd},    {"/api/program/check", HTTP_POST, handleCheck},
+    {"/api/program/delete", HTTP_POST, handleDelete}, {"/api/program.fit", HTTP_GET, handleFit},
+    {nullptr, HTTP_ANY, nullptr},
+};

@@ -20,6 +20,7 @@
 
 #include "config.h"
 #include "fitshow.h"
+#include "json.h"
 #include "log.h"
 #include "program.h"
 #include "safety.h"
@@ -597,12 +598,6 @@ void relaySetup() {
     feat->setValue(f, 2);
   }
 
-  info->start();
-  fs->start();
-  ftms->start();
-  if (hrs) hrs->start();
-  if (rsc) rsc->start();
-  if (wahoo) wahoo->start();
   gServer->start();
   logf("RELAY: GATT server ready, will advertise as '%s' once the treadmill is connected", cfg.bridgeName.c_str());
 #else
@@ -823,15 +818,15 @@ void relayDirconWrite(const uint8_t* data, size_t len) {
 }
 bool relayFitshowAppActive() { return gAppConnections > 0 && gLastFitshowWrite && millis() - gLastFitshowWrite < 5000; }
 bool relayFtmsTranslated() { return gEmulate; }
-String relayZwiftJson() {
+void relayZwiftJson(String& j) {
 #if RELAY_ENABLED
-  if (!cfg.zwiftIncline) return "null";
-  if (!gZwHave) return "{\"grade\":null}";
-  return "{\"grade\":" + String(gZwGrade / 100.0f, 1) + ",\"incline\":" + (gZwSent >= 0 ? String(gZwSent) : String("null")) + ",\"age_s\":" +
-         String((millis() - gZwAt) / 1000) + "}";
-#else
-  return "null";
+  if (cfg.zwiftIncline) {
+    if (!gZwHave) return put(j, "{\"grade\":null}");
+    return put(j, "{\"grade\":%,\"incline\":%,\"age_s\":%}",
+               {{gZwGrade / 100.0f, 1}, gZwSent >= 0 ? Arg(gZwSent) : Arg(nullptr), (millis() - gZwAt) / 1000});
+  }
 #endif
+  put(j, "null");
 }
 
 String relayStateText() {

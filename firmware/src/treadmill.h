@@ -33,6 +33,8 @@ bool treadmillLastFtms(ftms::TreadmillData& out, uint32_t& ageMs);  // standard 
 // ---- Low-level control: the bridge's own control ONLY through control.cpp (safety limits); relay.cpp also uses
 // treadmillFitshowControl for apps whose FTMS commands it translates. ----
 bool treadmillConnected();
+bool treadmillSimulated();  // setting "simulator": a simulated treadmill instead of a real one
+bool treadmillSimButton(const String& name);  // its console: start, stop, faster, slower, up, down; "lost" = no connection for 10 s
 // No new Bluetooth scans (treadmill search, heart-rate strap) while on: frees RAM for an HTTPS connection.
 void bleScansPause(bool on);
 bool bleScansPaused();

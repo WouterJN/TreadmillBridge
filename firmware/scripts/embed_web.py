@@ -2,6 +2,7 @@
 # Edit web/*.html, not the generated header. The gzip has no timestamp, so the same pages give the same firmware.
 import gzip
 import os
+import zlib
 
 try:
     Import("env")  # noqa: F821  (provided by PlatformIO)
@@ -19,7 +20,8 @@ def c_array(name, data):
     for i in range(0, len(data), 24):
         lines.append("  " + ",".join(str(b) for b in data[i:i + 24]) + ",")
     return ("static const uint8_t %s[] PROGMEM = {\n%s\n};\nstatic const size_t %sLen = %d;\n"
-            % (name, "\n".join(lines), name, len(data)))
+            "static const char %sTag[] = \"\\\"%08x\\\"\";\n"  # ETag: the browser keeps the page until it changes
+            % (name, "\n".join(lines), name, len(data), name, zlib.crc32(data)))
 
 
 def build():
@@ -27,6 +29,8 @@ def build():
              "#include <pgmspace.h>\n#include <stddef.h>\n#include <stdint.h>\n"]
     for fn, name in PAGES:
         raw = open(os.path.join(ROOT, "web", fn), "rb").read()
+        if fn.endswith(".html"):  # whole-line // comments and indents stay out of the firmware
+            raw = b"\n".join(l for l in (x.strip() for x in raw.split(b"\n")) if l and not l.startswith(b"//"))
         gz = gzip.compress(raw, compresslevel=9, mtime=0)
         parts.append("\n// %s: %d bytes, gzipped %d bytes\n" % (fn, len(raw), len(gz)))
         parts.append(c_array(name, gz))

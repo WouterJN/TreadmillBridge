@@ -19,6 +19,10 @@ namespace workout {
 constexpr float kKeep = -1000.0f;  // "do not change" (speed or incline)
 constexpr size_t kMaxSteps = 600;
 
+// Asked before the step list grows, with the size of the one block it needs. The firmware checks its free memory
+// here, so a long program on a busy bridge is refused instead of crashing it. nullptr = no check.
+extern bool (*roomFor)(size_t bytes);
+
 struct Step {
   uint32_t durS = 0;   // time-based length; 0 = distance-based
   uint32_t distM = 0;  // distance-based length

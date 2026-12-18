@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "brands.h"
+#include "json.h"
 #include "log.h"
 #include "settings.h"
 #include "treadmill.h"
@@ -179,13 +180,8 @@ String podStateText() {
 String podCandidatesJson() {
   std::lock_guard<std::mutex> lk(gMx);
   String j = "[";
-  for (size_t i = 0; i < gSeen.size(); i++) {
-    String name;
-    for (char ch : gSeen[i].name)
-      if (ch != '"' && ch != '\\' && (uint8_t)ch >= 0x20) name += ch;
-    if (i) j += ",";
-    j += "{\"address\":\"" + String(gSeen[i].addr.c_str()) + "\",\"name\":\"" + name + "\",\"rssi\":" +
-         String(gSeen[i].rssi) + ",\"seen_s_ago\":" + String((millis() - gSeen[i].at) / 1000) + "}";
-  }
+  for (const Seen& c : gSeen)
+    put(j, "%{\"address\":\"%\",\"name\":\"%\",\"rssi\":%,\"seen_s_ago\":%}",
+        {j.length() > 1 ? "," : "", c.addr, esc(c.name), c.rssi, (millis() - c.at) / 1000});
   return j + "]";
 }

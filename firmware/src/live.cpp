@@ -38,7 +38,7 @@ struct LiveClient {
 LiveClient gClients[kMaxClients];
 
 WiFiServer* gServer = nullptr;
-String (*gStatus)() = nullptr;
+void (*gStatus)(String& j) = nullptr;
 uint32_t gLastStatus = 0;
 
 bool useToken(const String& t) {
@@ -109,8 +109,9 @@ bool queue(LiveClient& k, const char* data, size_t n) {
 // Ready for new data: everything before it is gone. A slow client just skips updates instead of piling them up.
 bool ready(LiveClient& k) { return k.open && k.out.empty(); }
 
-// One unmasked server frame (text 0x1, pong 0xA, close 0x8), queued. False if the client cannot take it.
-bool sendFrame(LiveClient& k, uint8_t op, const char* data, size_t n) {
+// One unmasked server frame (text 0x1, pong 0xA, close 0x8), queued: pre + data. False if the client cannot take it.
+bool sendFrame(LiveClient& k, uint8_t op, const char* data, size_t len, const char* pre = "") {
+  size_t pl = strlen(pre), n = pl + len;
   if (n > 0xFFFF) return false;
   char h[4];
   size_t hl = 2;
@@ -125,11 +126,12 @@ bool sendFrame(LiveClient& k, uint8_t op, const char* data, size_t n) {
   }
   if (!room(k, hl + n)) return false;
   k.out.append(h, hl);  // header and data straight into the queue: no extra copy
-  if (n) k.out.append(data, n);
+  k.out.append(pre, pl);
+  if (len) k.out.append(data, len);
   return flush(k);
 }
 
-bool sendText(LiveClient& k, const String& s) { return sendFrame(k, 0x1, s.c_str(), s.length()); }
+bool sendText(LiveClient& k, const char* pre, const String& s) { return sendFrame(k, 0x1, s.c_str(), s.length(), pre); }
 
 void handshake(LiveClient& k) {
   while (k.c.available() && k.req.length() < 1024) k.req += (char)k.c.read();
@@ -162,7 +164,9 @@ void handshake(LiveClient& k) {
   k.req = "";
   k.open = true;
   k.sentAt = millis();
-  if (gStatus && !sendText(k, "S" + gStatus())) drop(k);
+  String s;
+  if (gStatus) gStatus(s);
+  if (!sendText(k, "S", s)) drop(k);
 }
 
 // Frames from the page: "hb" (heartbeat), ping, close. Small and masked (client frames always are).
@@ -192,7 +196,7 @@ void receive(LiveClient& k) {
 
 }  // namespace
 
-void liveBegin(String (*statusJson)()) {
+void liveBegin(void (*statusJson)(String& j)) {
   gStatus = statusJson;
   if (gServer) return;
   gServer = new WiFiServer(kLivePort);
@@ -274,8 +278,9 @@ void liveLoop() {
       String text = logSince(k.logNext, next);
       if (next == k.logNext && text.isEmpty()) continue;
       k.logNext = next;
-      text = "L" + String(next) + "\n" + text;
-      if (!sendText(k, text)) drop(k);
+      char pre[16];
+      snprintf(pre, sizeof(pre), "L%lu\n", (unsigned long)next);
+      if (!sendText(k, pre, text)) drop(k);
     }
   }
   if (now - gLastStatus >= kStatusEveryMs && gStatus) {
@@ -283,8 +288,9 @@ void liveLoop() {
     bool want = false;
     for (LiveClient& k : gClients) want |= ready(k);
     if (!want) return;
-    String s = "S" + gStatus();
+    String s;
+    gStatus(s);
     for (LiveClient& k : gClients)
-      if (ready(k) && !sendText(k, s)) drop(k);
+      if (ready(k) && !sendText(k, "S", s)) drop(k);
   }
 }

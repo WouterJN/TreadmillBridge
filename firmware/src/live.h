@@ -4,11 +4,10 @@
 // needs the normal web login). The page sends "hb" as its heartbeat for the auto-stop. Read-only otherwise: all
 // control stays on the HTTP API (control.cpp).
 #include <Arduino.h>
-#include <WebServer.h>
 
 constexpr uint16_t kLivePort = 81;
 
-void liveBegin(String (*statusJson)());
+void liveBegin(void (*statusJson)(String& j));  // adds the status to j
 void liveLoop();
 String liveNewToken();  // for /api/live/token
 int liveClients();

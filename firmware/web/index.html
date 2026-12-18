@@ -63,7 +63,9 @@ button:hover{border-color:#3a4452}button:active{transform:scale(.97)}button:disa
 #prg .now{font-size:15px;font-weight:600}
 #prg .note .sp{float:right}#prg .bar{display:none}
 .pnext{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:12.5px;color:var(--mut)}.pnext b{font-weight:500;color:var(--txt);font-variant-numeric:tabular-nums}
-.pchart{height:clamp(90px,20vh,200px)}
+.pchart{height:clamp(90px,20vh,200px)}.pchart,#tm-pchart{cursor:pointer}.live,#tm .tprg{position:relative}
+.pcd{display:none;position:absolute;left:16px;right:16px;align-items:center;justify-content:center;gap:.6em;background:#0d3550;border-radius:12px;color:#fff;font-weight:700;font-size:clamp(20px,3.4vw,44px);line-height:1.1;text-align:center;pointer-events:none}
+.pcd.on{display:flex}.pcd b{font-size:1.15em;color:var(--acc);white-space:nowrap}#tm .pcd{inset:0;border-radius:inherit}
 .pline{display:none;font-size:13px;margin:-4px 0 10px}.pline b{font-weight:600}.pline span{color:var(--mut)}
 @media(max-width:820px){.pline.on{display:block}}
 .pi .pmini{width:110px;height:30px;flex:0 0 auto}
@@ -81,6 +83,9 @@ button:hover{border-color:#3a4452}button:active{transform:scale(.97)}button:disa
 .plist{display:flex;flex-direction:column;gap:6px}.plist .pi{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:6px}
 .plist .pi .n{flex:1;min-width:0}.plist .pi .n small{display:block;color:var(--mut)}
 #pg-text{width:100%;min-height:260px;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px;resize:vertical}
+#simbar{display:flex;flex:0 0 auto;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:6px 16px;background:#3a1517;color:#ffb3b5;font-size:13px}
+#simbar .sx{flex:1 1 300px}#simbar b{color:#fff;margin-right:6px}#simbar .sbt{display:none;gap:6px;overflow-x:auto;scrollbar-width:none;max-width:100%}.wk #simbar .sbt{display:flex}
+#simbar button{flex:0 0 auto;min-height:32px;padding:4px 11px;font-size:13px;white-space:nowrap;border-radius:8px}
 .banner{display:none;padding:8px 10px;border-radius:8px;font-size:13px}
 .banner.show{display:block}.banner.err{background:#3a1517;color:#ffb3b5}.banner.info{background:#13283a;color:#a9dcff}.banner.okb{background:#123323;color:#a6f0c6}
 /* Graph */
@@ -312,6 +317,8 @@ if(LG!=='en'){document.documentElement.lang=LG;
  </div>
 </header>
 
+<div id="simbar" style="display:none"><span class="sx"><b>Simulator</b> <span>No real treadmill connected: STOP does not stop a real belt.</span></span>
+ <span class="sbt" title="The buttons on the treadmill itself. Workouts are not kept."><button data-sim="start">Start</button><button data-sim="stop">Stop</button><button data-sim="slower">Speed −</button><button data-sim="faster">Speed +</button><button data-sim="down">Incline −</button><button data-sim="up">Incline +</button><button data-sim="lost" title="No Bluetooth connection for 10 seconds">Lose connection</button></span></div>
 <section class="page act" id="p-workout">
  <div class="card live">
   <h2>Live <span class="sp" id="tmname" translate="no"></span></h2>
@@ -319,7 +326,7 @@ if(LG!=='en'){document.documentElement.lang=LG;
    <div class="big" id="speed">0.0<small>km/h</small></div>
    <div class="side"><div class="state" id="state">–</div><div class="note" id="phase">idle</div></div>
   </div>
-  <canvas class="spark" id="spark"></canvas><canvas class="spark pchart" id="pchart" style="display:none"></canvas><div class="pline" id="pline"></div>
+  <canvas class="spark" id="spark"></canvas><canvas class="spark pchart" id="pchart" style="display:none" title="Tap: zoom in, or the whole program"></canvas><div class="pcd" id="pcd"></div><div class="pline" id="pline"></div>
   <div class="tiles">
    <div class="tile"><div class="l">Incline</div><div class="v" id="t-inc">0<small>%</small></div></div>
    <div class="tile"><div class="l">Distance</div><div class="v" id="t-dist">0.00<small>km</small></div></div>
@@ -359,7 +366,7 @@ if(LG!=='en'){document.documentElement.lang=LG;
 
 <section class="page" id="p-programs">
  <div class="card"><h2>Programs <span class="sp"><button type="button" class="sm" id="b-pnew">New</button></span></h2>
-  <p class="note" style="margin-top:0">The bridge runs the program itself: no phone needed. Start, STOP and the safety settings work as for manual control; at the end the belt stops.</p>
+  <p class="note" style="margin-top:0">The bridge runs the program itself: no phone needed. Start, STOP and the safety settings work as for manual control; at the end the belt stops, or runs on (Settings → Workout).</p>
   <div class="plist" id="plist"></div>
   <div class="banner" id="pmsg" style="margin-top:8px"></div>
  </div>
@@ -629,6 +636,9 @@ repeat 4          ... lines ... end</pre>
  </div>
  <div class="card scard" id="ss-debug"><h2>Debug</h2>
    <div class="set"><div class="t"><label for="s-debug">Debug tools</label><div class="d">For finding problems: a Debug card on the Bridge tab (raw FitShow command, raw data and Bluetooth services) and every raw message of brand treadmills in the log.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-debug"><span></span></label></div></div>
+   <div class="sub" data-dep="debug">
+   <div class="set"><div class="t"><label for="s-simulator">Simulated treadmill</label><div class="d">Try the page, programs, apps and Home Assistant without a belt. The real treadmill is not connected meanwhile. Saving restarts the bridge (about 20 s). Turns itself off when the bridge loses power.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-simulator"><span></span></label></div></div>
+   </div>
  </div>
  <div class="actions" id="sbar"><span class="note" id="dirty"></span><div class="banner" id="smsg"></div>
   <button id="b-restart2" style="display:none">Restart now</button><button id="b-reload">Undo</button><button class="prim" id="b-save">Save</button></div>
@@ -650,7 +660,7 @@ repeat 4          ... lines ... end</pre>
    <div class="t"><div class="l">Steps</div><div class="v" id="tm-steps">0</div></div>
   </div>
  </div>
- <div class="tprg" id="tm-prg"><canvas id="tm-pchart"></canvas><div class="pi"><div class="pn" id="tm-pnow"></div><div class="pl" id="tm-pnext"></div></div></div>
+ <div class="tprg" id="tm-prg"><canvas id="tm-pchart" title="Tap: zoom in, or the whole program"></canvas><div class="pcd" id="tm-cd"></div><div class="pi"><div class="pn" id="tm-pnow"></div><div class="pl" id="tm-pnext"></div></div></div>
  <div class="tsp" id="tm-sp" translate="no"></div>
  <div class="ctl">
   <button type="button" data-tsp="-0.5">−0.5</button><button type="button" data-tsp="-0.1">−0.1</button>
@@ -701,7 +711,7 @@ async function sendTargets(){if(sending)return;sending=true;
 function setTarget(sp,inc){const a=tSpeed,b=tInc;tSpeed=clampSp(sp);tInc=clampIn(inc);showTargets();dirty=Date.now();
  if(tSpeed!==a||held(holdSp))holdSp=dirty;if(tInc!==b||held(holdIn))holdIn=dirty;
  if(running()||paused()||extRun()){want='/api/control/target?speed='+tSpeed+'&incline='+tInc;sendTargets()}
- clearTimeout(sendT);sendT=setTimeout(bigNumbers,HOLD+20);bigNumbers()}
+ clearTimeout(sendT);sendT=setTimeout(bigNumbers,HOLD+20);bigNumbers();if(S&&S.program&&S.program.active)renderProg(S.program)}
 document.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>setTarget(tSpeed+ +b.dataset.sp,tInc));
 document.querySelectorAll('[data-in]').forEach(b=>b.onclick=()=>setTarget(tSpeed,tInc+ +b.dataset.in));
 function chips(){const key=lim.speed_presets+'|'+lim.incline_presets+'|'+lim.max_kmh+'|'+lim.max_incline;if(key===presetKey)return;presetKey=key;
@@ -741,7 +751,7 @@ function render(j){S=j;const c=j.control,m=metrics(j);if(m.speed!==seenSp){seenS
  $('t-time').textContent=fmtT(m.secs);$('t-pace').innerHTML=fmtPace(m.speed)+'<small>/km</small>';
  $('t-kcal').innerHTML=m.kcal+'<small>kcal</small>';$('t-hr').innerHTML=(m.hr||'–')+'<small>bpm</small>';$('t-steps').textContent=m.steps;
  $('t-avg').innerHTML=(m.secs>5&&m.dist?(m.dist/m.secs*3.6).toFixed(1):'–')+'<small>km/h</small>';
- $('dbgcard').style.display=j.debug?'':'none';
+ $('dbgcard').style.display=j.debug?'':'none';$('simbar').style.display=j.simulator?'':'none';
  const f=j.ftms_data||{},X=[['Elevation',f.elev_m,'m'],[f.power_w!==undefined||(j.pod&&j.pod.power_w!=null)?'Power':'Power (est.)',f.power_w!==undefined?f.power_w:j.power_w,'W'],['Cadence',j.pod&&j.pod.cadence!=null?j.pod.cadence:undefined,'spm'],['MET',f.met,''],['kcal/h',f.kcal_h,''],
   ['Remaining',f.remaining_s!==undefined?fmtT(f.remaining_s):undefined,''],['Zwift gradient',j.zwift&&j.zwift.grade!=null&&j.zwift.age_s<30?j.zwift.grade.toFixed(1)+' %'+(j.zwift.incline!=null?' → '+j.zwift.incline+' %':''):undefined,''],['Training',j.ftms_status&&j.ftms_status.training,'']].filter(x=>x[1]!==undefined&&x[1]!=='');
  $('xtiles').style.display=X.length?'':'none';
@@ -851,7 +861,8 @@ async function restart(){if(!confirm(T('Restart the bridge? The page reconnects 
  toast(r.ok?'Restarting…':r.error)}
 $('b-restart').onclick=restart;$('b-restart2').onclick=restart;
 // settings
-const SK=['weight_kg','run_power','threshold_kmh','incline_scale','prog_manual','prog_stop','prog_end_kmh','zwift_incline','zwift_intensity','dircon','require_arm','auto_stop','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','pod_enabled','pod_address','footpod','maint_km','maint_days','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid','web_login','debug','wifi_treadmill','strava_client_id','strava_auto','icu_auto','runalyze_auto','sporttracks_client_id','sporttracks_auto','smashrun_client_id','smashrun_auto','webhook_url','notify_type','notify_url','notify_user'];
+document.querySelectorAll('[data-sim]').forEach(b=>b.onclick=()=>post('/api/simulator?button='+b.dataset.sim));
+const SK=['simulator','weight_kg','run_power','threshold_kmh','incline_scale','prog_manual','prog_stop','prog_end_kmh','zwift_incline','zwift_intensity','dircon','require_arm','auto_stop','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','pod_enabled','pod_address','footpod','maint_km','maint_days','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid','web_login','debug','wifi_treadmill','strava_client_id','strava_auto','icu_auto','runalyze_auto','sporttracks_client_id','sporttracks_auto','smashrun_client_id','smashrun_auto','webhook_url','notify_type','notify_url','notify_user'];
 const PW=['mqtt_password','wifi_password','admin_password','admin_password2','strava_client_secret','icu_api_key','runalyze_token','sporttracks_client_secret','smashrun_client_secret','notify_token'];
 // secrets are never sent to the page: only whether one is set (shown as the placeholder)
 const PWSET={mqtt_password:'mqtt_password_set',wifi_password:'wifi_password_set',strava_client_secret:'strava_secret_set',icu_api_key:'icu_key_set',
@@ -1046,6 +1057,10 @@ $('b-save').onclick=async()=>{const bad=badField();if(bad)return showBad(...bad)
  const r=await api('/api/settings',fd);
  if(!r.ok){const m=/^([a-z_]+):/.exec(r.error||''),e=m&&$('s-'+m[1]);return e?showBad(e,r.error.replace(m[1],lab(e))):banner($('smsg'),r.error)}
  banner($('smsg'),r.restart_needed?'Saved. Some changes take effect after a restart.':'Saved.','okb');$('b-restart2').style.display=r.restart_needed?'':'none';
+ // The simulator switches at once: the page restarts the bridge itself.
+ const sim=gv('debug')==='1'&&gv('simulator')==='1';
+ if(S&&!S._cached&&sim!==!!S.simulator){const x=await api('/api/restart');if(x.ok){$('b-restart2').style.display='none';banner($('smsg'),sim?'The simulator starts: the bridge restarts, about 20 s.':'The simulator stops: the bridge restarts and looks for the real treadmill, about 20 s.','okb')}
+  else banner($('smsg'),T('Saved, but the simulator can only start after a restart')+': '+x.error)}
  presetKey='';loadSettings(true);refresh()};
 $('b-defaults').onclick=async()=>{if(!confirm(T('Reset all settings to the firmware defaults?')))return;const r=await api('/api/settings/reset');
  if(r.ok){banner($('smsg'),'Defaults restored. Restart to apply everything.','okb');$('b-restart2').style.display='';loadSettings(true)}else banner($('smsg'),r.error)};
@@ -1130,43 +1145,76 @@ function stepTxt(g){const l=g.dur?fmtT(g.dur):fmtU(g.dist,'m');
  if(g.hr)return[l,'♥ '+g.hr+(g.hm?' · max '+g.hm.toFixed(1):'')];
  const sp=g.s0===g.s1?g.s0.toFixed(1):g.s0.toFixed(1)+'→'+g.s1.toFixed(1),ic=g.i0===g.i1?Math.round(g.i0):Math.round(g.i0)+'→'+Math.round(g.i1);
  return[l,sp+' km/h · '+ic+' %']}
-// draws a plan: speed (blue, ramps), incline (orange, own scale), heart-rate steps (pink band), done part dimmed + actual speed (white)
-function drawPlan(cv,P,pos,act,mini){if(!cv||!P)return;const dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;
+// draws a plan: speed (blue, ramps), incline (orange, own scale), heart-rate steps (pink band), done part dimmed + actual speed (white) and incline (yellow), heart rate (red, 60-200)
+// view = [from, to]: only this part (zoom); own = {sp,inc,to}: your own values instead of the plan, dashed until the end of this step (to)
+function drawPlan(cv,P,pos,act,mini,own,view){if(!cv||!P)return;const dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;
  cv.width=w*dpr;cv.height=h*dpr;const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
- const L=mini?0:36,B=mini?0:16,Tp=mini?1:6,W=w-L-(mini?0:4),H=h-B-Tp,tot=P.total||1;
+ const L=mini?0:36,B=mini?0:16,Tp=mini?1:6,R=mini?0:30,W=w-L-R,H=h-B-Tp,tot=P.total||1;
  let smax=6,imax=5;for(const g of P.seg){if(g.s0!=null)smax=Math.max(smax,g.s0,g.s1);if(g.hm)smax=Math.max(smax,g.hm);imax=Math.max(imax,g.i0,g.i1)}
- if(act)for(const p of act)smax=Math.max(smax,p[1]);smax=Math.ceil(smax*1.1);
- const X=v=>L+v/tot*W,Ys=v=>Tp+H-v/smax*H,Yi=v=>Tp+H-v/imax*H*.45;
- for(const g of P.seg){const x0=X(g.x),x1=X(g.x+g.len);
-  if(g.hr){c.fillStyle='#ff7a8540';c.fillRect(x0,Tp,x1-x0,H);if(!mini&&x1-x0>34){c.fillStyle='#ff9aa3';c.font='11px system-ui';c.fillText('♥'+g.hr,x0+4,Tp+13)}continue}
-  c.fillStyle='#4cc2ff99';c.beginPath();c.moveTo(x0,Tp+H);c.lineTo(x0,Ys(g.s0));c.lineTo(x1,Ys(g.s1));c.lineTo(x1,Tp+H);c.closePath();c.fill()}
+ if(act)for(const p of act){smax=Math.max(smax,p[1]);imax=Math.max(imax,p[2]||0)}if(own){smax=Math.max(smax,own.sp);imax=Math.max(imax,own.inc)}smax=Math.ceil(smax*1.1);
+ const[va,vb]=view||[0,tot],X=v=>L+(v-va)/(vb-va)*W,Yh=v=>Tp+H-(Math.min(200,Math.max(60,v))-60)/140*H,Ys=v=>Tp+H-v/smax*H,Yi=v=>Tp+H-v/imax*H*.45;
+ c.save();c.beginPath();c.rect(L,0,W,h);c.clip();
+ for(const g of P.seg){if(g.x+g.len<va||g.x>vb)continue;const x0=X(g.x),x1=X(g.x+g.len),lx=Math.max(L,x0),rx=Math.min(L+W,x1);
+  if(g.hr){c.fillStyle='#ff7a8540';c.fillRect(x0,Tp,x1-x0,H);if(!mini&&rx-lx>34){c.fillStyle='#ff9aa3';c.font='11px system-ui';c.fillText('♥'+g.hr,lx+4,Tp+13)}continue}
+  c.fillStyle='#4cc2ff99';c.beginPath();c.moveTo(x0,Tp+H);c.lineTo(x0,Ys(g.s0));c.lineTo(x1,Ys(g.s1));c.lineTo(x1,Tp+H);c.closePath();c.fill();
+  if(!mini&&H>44&&g.s0===g.s1&&rx-lx>30){c.fillStyle='#e7ebf0';c.font='600 11px system-ui';c.textAlign='center';c.fillText(g.s0.toFixed(1),(lx+rx)/2,Ys(g.s0)+13);c.textAlign='left'}}
  c.strokeStyle='#f5b942';c.lineWidth=mini?1:2;c.beginPath();P.seg.forEach((g,i)=>{const x0=X(g.x),x1=X(g.x+g.len);i?c.lineTo(x0,Yi(g.i0)):c.moveTo(x0,Yi(g.i0));c.lineTo(x1,Yi(g.i1))});c.stroke();
  if(pos!=null){const xp=X(Math.min(tot,pos));c.fillStyle='#0b0d10a8';c.fillRect(L,Tp,xp-L,H);
-  if(act&&act.length>1){c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();act.forEach((p,i)=>i?c.lineTo(X(p[0]),Ys(p[1])):c.moveTo(X(p[0]),Ys(p[1])));c.stroke()}
+  if(act&&act.length>1){c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();act.forEach((p,i)=>i?c.lineTo(X(p[0]),Ys(p[1])):c.moveTo(X(p[0]),Ys(p[1])));c.stroke();
+   c.strokeStyle='#ffd76a';c.beginPath();act.forEach((p,i)=>i?c.lineTo(X(p[0]),Yi(p[2]||0)):c.moveTo(X(p[0]),Yi(p[2]||0)));c.stroke();
+   c.strokeStyle='#ff5a5f';c.lineWidth=1.5;c.beginPath();let on=false;for(const p of act){if(!p[3]){on=false;continue}on?c.lineTo(X(p[0]),Yh(p[3])):c.moveTo(X(p[0]),Yh(p[3]));on=true}c.stroke()}
+  if(own){c.setLineDash([5,4]);c.lineWidth=2.5;for(const[y,col]of[[Ys(own.sp),'#fff'],[Yi(own.inc),'#ffd76a']]){c.strokeStyle=col;c.beginPath();c.moveTo(xp,y);c.lineTo(X(Math.min(tot,own.to)),y);c.stroke()}c.setLineDash([])}
   c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.moveTo(xp,Tp);c.lineTo(xp,Tp+H);c.stroke()}
- if(!mini){c.fillStyle='#8a94a3';c.font='11px system-ui';c.textAlign='right';c.fillText(smax,L-5,Tp+9);c.fillText('km/h',L-5,Tp+21);c.fillText('0',L-5,Tp+H);
-  c.textAlign='left';c.fillText('0',L,h-3);c.textAlign='right';c.fillText(fmtU(tot,P.unit),L+W,h-3);
-  if(pos!=null&&pos>tot*.08&&pos<tot*.9){c.textAlign='center';c.fillStyle='#e7ebf0';c.fillText(fmtU(pos,P.unit),X(pos),h-3)}c.textAlign='left'}}
-let PLAN=null,PACT=[],PPOS=null;
+ c.restore();
+ if(!mini){c.fillStyle='#8a94a3';c.font='11px system-ui';c.textAlign='right';c.fillText(smax,L-5,Tp+9);c.fillText('km/h',L-5,Tp+21);c.fillText('0',L-5,Tp+H);c.textAlign='left';c.fillStyle='#f5b942';c.fillText(Math.round(imax)+' %',L+W+4,Yi(imax)+4);c.fillText('0',L+W+4,Tp+H);c.fillStyle='#8a94a3';
+  c.textAlign='left';c.fillText(va?fmtU(va,P.unit):'0',L,h-3);c.textAlign='right';c.fillText(fmtU(vb,P.unit),L+W,h-3);
+  if(pos!=null&&pos>va+(vb-va)*.12&&pos<va+(vb-va)*.86){c.textAlign='center';c.fillStyle='#e7ebf0';c.fillText(fmtU(pos,P.unit),X(pos),h-3)}c.textAlign='left'}}
+// Running program: 2 minutes back and 8 ahead, or (a tap on the chart) the whole program.
+let ZOOM=localStorage.getItem('tb-zoom')!=='0';
+function planView(){if(!ZOOM||!PLAN||PPOS==null)return null;const k=PLAN.unit==='m'?Math.max(3,S&&S.program&&S.program.target_kmh||0)/3.6:1,n=600*k;if(PLAN.total<=n*1.15)return null;
+ const a=Math.min(Math.max(0,PPOS-120*k),PLAN.total-n);return[a,a+n]}
+function drawRun(){if(!PLAN||PPOS==null)return;const v=planView();if(tab==='workout')drawPlan($('pchart'),PLAN,PPOS,PACT,false,POWN,v);if($('tm').classList.contains('open'))drawPlan($('tm-pchart'),PLAN,PPOS,PACT,false,POWN,v)}
+for(const id of ['pchart','tm-pchart'])$(id).onclick=()=>{ZOOM=!ZOOM;localStorage.setItem('tb-zoom',ZOOM?'1':'0');drawRun();toast(ZOOM?'Zoomed in: the next 8 minutes':'The whole program')};
+// The last 10 s of a step, over the chart: what comes next.
+function countdown(P){let t='';const run=S&&S.control&&S.control.phase==='running',v=S?metrics(S).speed:0,left=P.left_s||(P.left_m&&v>=1?Math.ceil(P.left_m/v*3.6):0);
+ if(run&&PLAN&&left>0&&left<=10){const g=PLAN.seg[P.step];const what=g?stepTxt(g)[1]:P.end_kmh===undefined?'':P.end_kmh>0?P.end_kmh.toFixed(1)+' km/h · 0 %':T('The belt stops');
+  if(what){const n=g?(g.s0??v):P.end_kmh,up=n>v+.25?'▲ ':n<v-.25?'▼ ':'';t='<span>'+up+escH(what)+'</span><b>'+T('in {s} s',{s:left})+'</b>'}}
+ const e=$('pcd'),c=$('pchart');for(const x of [e,$('tm-cd')]){x.classList.toggle('on',!!t);if(x._t!==t)x.innerHTML=x._t=t}
+ if(t){e.style.top=c.offsetTop+'px';e.style.height=c.offsetHeight+'px'}}
+let PLAN=null,PACT=[],PPOS=null,POWN=null,incSeen=0,incAt=0;
+// What the belt is set to now, if that is not what the program asks: changed here, in Home Assistant, or (once it has settled) on the treadmill.
+function ownValues(P,g){if(!S||!S.control||S.control.phase!=='running')return null;const c=S.control,m=metrics(S),t=Date.now();if(+m.inc!==incSeen){incSeen=+m.inc;incAt=t}
+ const con=!held(holdSp)&&m.speed>=1&&t-seenAt>3000&&Math.abs(m.speed-c.target_kmh)>.3,coi=!held(holdIn)&&t-incAt>5000&&t-dirty>9000&&Math.round(m.inc)!==c.target_incline;
+ const sp=held(holdSp)?tSpeed:con?m.speed:c.target_kmh,inc=held(holdIn)?tInc:coi?Math.round(m.inc):c.target_incline,flat=!g||(!g.hr&&g.s0===g.s1);
+ return Math.abs(sp-P.target_kmh)>(flat?.04:.3)||Math.abs(inc-P.target_incline)>(g&&g.i0!==g.i1?1:0)?{sp,inc,to:g?g.x+g.len:0}:null}
+// The part before the page was open (or while the phone slept): from the bridge's own recording of this workout, counted
+// back from the place in the program. After a skipped step only the current step is certain.
+async function planTrack(){if(!PLAN||PPOS==null)return;try{const j=await (await fetch('/api/track',{cache:'no-store'})).json(),P=S&&S.program;if(!j.active||!P||!P.active||!PLAN||PPOS==null)return;
+ const m=PLAN.unit==='m',g=PLAN.seg[P.step-1],from=Math.abs(PPOS-(m?P.distance_m:P.elapsed_s))<(m?40:8)?0:g?g.x:PPOS,add=[];let x=PPOS,age=0;
+ for(const[a,sp,inc,hr]of j.s.reverse()){x-=(a-age)*(m?sp/3.6:1);age=a;if(x<from)break;add.unshift([x,sp,inc,hr])}
+ if(add.length){const last=add[add.length-1][0];PACT=add.concat(PACT.filter(p=>p[0]>last))}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)planTrack()});
 async function planLoad(P){const k=P.id+'|'+P.name+'|'+P.steps+'|'+P.incline_scale;if(planLoad.k===k)return;planLoad.k=k;PLAN=null;PACT=[];
  try{const r=await fetch('/api/program/steps',{cache:'no-store'});if(r.ok)PLAN=planOf(await r.json(),P.target_kmh,(P.incline_scale??100)/100)}catch(e){}}
 function renderProg(P){const b=$('prg'),on=!!(P&&P.active);$('pchart').style.display=on?'':'none';$('spark').style.display=on?'none':'';$('tm-prg').classList.toggle('on',on);
- if(!on){b.style.display='none';planLoad.k='';$('pline').classList.remove('on');
+ if(!on){b.style.display='none';planLoad.k=planTrack.k='';PPOS=null;$('pcd').classList.remove('on');$('tm-cd').classList.remove('on');$('pline').classList.remove('on');
   if(P&&P.last!==renderProg.last){if(renderProg.last!==undefined&&P.last)toast(T('Program')+': '+P.last);renderProg.last=P.last}return}
  renderProg.last=P.last;b.style.display='';$('prg-name').textContent=P.name;$('prg-step').textContent=T('step {a} of {b}',{a:P.step,b:P.steps});
- const now=(P.hr_target?'♥ '+P.hr_target+' · ':'')+P.target_kmh.toFixed(1)+' km/h · '+P.target_incline+' %'+
+ POWN=ownValues(P,PLAN&&PLAN.seg[P.step-1]);const O=POWN||{sp:P.target_kmh,inc:P.target_incline},plan=POWN?T('Plan')+': '+P.target_kmh.toFixed(1)+' km/h · '+P.target_incline+' % · ':'';
+ const now=(P.hr_target?'♥ '+P.hr_target+' · ':'')+O.sp.toFixed(1)+' km/h · '+O.inc+' %'+
   (P.left_s?' · '+T('{t} left',{t:fmtT(P.left_s)}):P.left_m?' · '+T('{t} left',{t:P.left_m+' m'}):'');
- $('prg-now').textContent=now+(P.hold?' · '+T({speed:'your speed holds',incline:'your incline holds',both:'your speed and incline hold'}[P.hold]):'');
+ $('prg-now').textContent=now+(plan?' · '+plan.slice(0,-3):'')+(P.hold?' · '+T({speed:'your speed holds',incline:'your incline holds',both:'your speed and incline hold'}[P.hold]):'');
  planLoad(P);let nx=[];
  if(PLAN&&PLAN.seg[P.step-1]){const g=PLAN.seg[P.step-1],f=g.dur?P.left_s/g.dur:g.dist?P.left_m/g.dist:0;PPOS=g.x+g.len*(1-Math.min(1,Math.max(0,f)));
-  const sp=S?metrics(S).speed:null;if(sp!=null&&(!PACT.length||PPOS>PACT[PACT.length-1][0])){PACT.push([PPOS,sp]);if(PACT.length>3000)PACT=PACT.filter((_,i)=>i%2)}
+  const sp=S?metrics(S).speed:null;if(sp!=null&&(!PACT.length||PPOS>PACT[PACT.length-1][0])){PACT.push([PPOS,sp,+metrics(S).inc||0,metrics(S).hr]);if(PACT.length>3000)PACT=PACT.filter((_,i)=>i%2)}
+  if(planTrack.k!==planLoad.k){planTrack.k=planLoad.k;planTrack()}
   const left=PLAN.total-PPOS;$('prg-left').textContent=T('program: {t} left',{t:(PLAN.unit==='s'?'~':'')+fmtU(left,PLAN.unit)});
   nx=PLAN.seg.slice(P.step,P.step+3).map(stepTxt);
-  if(tab==='workout')drawPlan($('pchart'),PLAN,PPOS,PACT);if($('tm').classList.contains('open'))drawPlan($('tm-pchart'),PLAN,PPOS,PACT)}
+  drawRun()}
  else $('prg-left').textContent='';
  $('prg-next').innerHTML=nx.length?nx.map((t,i)=>'<span>'+(i?'':T('Next'))+'</span><span><b>'+t[0]+'</b> · '+t[1]+'</span>').join(''):'<span>'+T('Last step')+'</span><span></span>';
- $('pline').classList.add('on');$('pline').innerHTML='<b>'+escH(now)+'</b><br><span>'+escH(T('step {a} of {b}',{a:P.step,b:P.steps})+(nx.length?' · '+T('Next')+': '+nx[0][0]+' · '+nx[0][1]:' · '+T('Last step')))+'</span>';
- $('tm-pnow').textContent=T('step {a} of {b}',{a:P.step,b:P.steps})+' · '+now;$('tm-pnext').textContent=nx.length?T('Next')+': '+nx[0][0]+' · '+nx[0][1]:T('Last step')}
+ $('pline').classList.add('on');$('pline').innerHTML='<b>'+escH(now)+'</b><br><span>'+escH(plan+T('step {a} of {b}',{a:P.step,b:P.steps})+(nx.length?' · '+T('Next')+': '+nx[0][0]+' · '+nx[0][1]:' · '+T('Last step')))+'</span>';
+ countdown(P);$('tm-pnow').textContent=T('step {a} of {b}',{a:P.step,b:P.steps})+' · '+now;$('tm-pnext').textContent=plan+(nx.length?T('Next')+': '+nx[0][0]+' · '+nx[0][1]:T('Last step'))}
 // mini profiles in the program list, and a live preview in the editor
 const PV={};
 async function progMinis(){for(const p of PROGS){const cv=document.querySelector('canvas[data-pv="'+p.id+'"]');if(!cv||p.error)continue;const k=p.steps+'|'+p.total_s+'|'+p.total_m+'|'+p.name;
@@ -1178,7 +1226,7 @@ let pgT=0;function pgCheck(){clearTimeout(pgT);pgT=setTimeout(async()=>{const t=
  pgCheck.P=planOf(r);$('pg-chk').textContent=(r.name?r.name+' · ':'')+T('{n} steps',{n:r.steps.length})+' · '+(pgCheck.P.unit==='s'?'~':'')+fmtU(pgCheck.P.total,pgCheck.P.unit);
  drawPlan($('pg-chart'),pgCheck.P,null,null)},600)}
 $('pg-text').addEventListener('input',pgCheck);
-window.addEventListener('resize',()=>{if(pgCheck.P)drawPlan($('pg-chart'),pgCheck.P);if(PLAN&&PPOS!=null){drawPlan($('pchart'),PLAN,PPOS,PACT);drawPlan($('tm-pchart'),PLAN,PPOS,PACT)}});
+window.addEventListener('resize',()=>{if(pgCheck.P)drawPlan($('pg-chart'),pgCheck.P);drawRun()});
 async function loadProgs(){try{const j=await (await fetch('/api/programs',{cache:'no-store'})).json();PROGS=j.programs||[];
  PROGS.sort((a,b)=>a.name.localeCompare(b.name));
  $('plist').innerHTML=PROGS.length?PROGS.map(p=>'<div class="pi"><canvas class="pmini" data-pv="'+p.id+'"></canvas><div class="n"><span translate="no">'+escH(p.name)+'</span><small>'+
@@ -1256,7 +1304,7 @@ document.querySelectorAll('[data-tsp]').forEach(b=>b.onclick=()=>setTarget(tSpee
 document.querySelectorAll('[data-tin]').forEach(b=>b.onclick=()=>setTarget(tSpeed,tInc+ +b.dataset.tin));
 function renderTablet(j){if(!$('tm').classList.contains('open'))return;const m=metrics(j),c=j.control,run=running()||m.speed>0;
  const now=new Date();$('tm-clock').textContent=pad(now.getHours())+':'+pad(now.getMinutes());
- $('tm-name').textContent=j.connected?'':'treadmill not connected';
+ $('tm-name').textContent=!j.connected?'treadmill not connected':j.simulator?'SIMULATOR':'';
  $('tm-spd').innerHTML=(run?shownSp(m):tSpeed).toFixed(1)+'<small>'+(run||paused()?'km/h':'km/h start')+'</small>';
  $('tm-time').textContent=fmtT(m.secs);
  const st=$('tm-st');st.textContent=paused()&&!run?T('paused'):run?T('running')+' · '+T('control')+' '+T(c.phase):(j.connected?T('ready'):'–');st.className='st'+(run?' run':'');

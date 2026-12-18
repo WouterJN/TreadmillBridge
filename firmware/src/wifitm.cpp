@@ -21,7 +21,8 @@ size_t gHeadLen = 0, gHeadNeed = 2;
 uint64_t gPayLen = 0, gPayGot = 0;
 uint8_t gCtlOp = 0, gMask[4];  // gCtlOp: the control frame being read (0 = a data frame)
 bool gMasked = false, gFin = false;
-char gMsg[2048];          // message (fragments joined)
+constexpr size_t kMaxMsg = 2048;
+char* gMsg = nullptr;     // message (fragments joined); only with a Wi-Fi treadmill
 size_t gMsgLen = 0;
 bool gMsgTooBig = false;
 uint8_t gCtl[126];        // control frame payload
@@ -107,7 +108,7 @@ void onFrameDone() {
     return;
   }
   if (!gFin) return;  // more fragments follow
-  if (!gMsgTooBig && gOnMsg) {
+  if (!gMsgTooBig && gMsg && gOnMsg) {
     gMsg[gMsgLen] = 0;
     gOnMsg(gMsg, gMsgLen);
   }
@@ -156,7 +157,7 @@ void readFrames() {
     if (b < 0) return;
     uint8_t v = (uint8_t)b ^ (gMasked ? gMask[gPayGot & 3] : 0);
     if (gCtlOp) gCtl[gPayGot] = v;
-    else if (gMsgLen < sizeof(gMsg) - 1) gMsg[gMsgLen++] = (char)v;
+    else if (gMsg && gMsgLen < kMaxMsg - 1) gMsg[gMsgLen++] = (char)v;
     else gMsgTooBig = true;
     if (++gPayGot == gPayLen) {
       onFrameDone();
@@ -179,6 +180,7 @@ void wifiTmBegin(const String& host, WifiTmMessage onMessage) {
     long p = host.substring(c + 1).toInt();
     if (p > 0 && p < 65536) gPort = (uint16_t)p;
   }
+  if (!gMsg) gMsg = (char*)malloc(kMaxMsg);
   gSt = gHost.length() ? St::Idle : St::Off;
   gNextTry = millis() + 3000;  // after Wi-Fi is up
 }

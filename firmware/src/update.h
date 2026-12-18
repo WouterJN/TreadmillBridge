@@ -14,7 +14,7 @@ void updateLoop();
 bool updateCheckNow(String& error);  // restarts into update mode
 bool updateInstall(String& error);   // restarts into update mode
 bool updateAvailable();
-String updateLatest();      // "" until checked
-String updateReleaseUrl();
+const String& updateLatest();      // "" until checked
+const String& updateReleaseUrl();
 bool updateBusy();          // restart into update mode pending
-String updateJson();
+void updateJson(String& j);  // added to j

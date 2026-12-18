@@ -147,8 +147,10 @@ Most treadmills that work with Zwift, Kinomap or the FitShow app speak one of th
 - **After a program** — the belt stops, or runs on at a speed you choose until you press STOP.
 - **For Garmin** — download a program as a Garmin workout (`.fit`, repeats kept as repeats, incline in the step
   names) and copy it to the watch's `GARMIN/NewFiles` folder over USB.
-- **On the dashboard** — the whole program as a profile (speed, incline, heart-rate zones), where you are, the next
-  three steps and the time left, with Skip and End. The same strip in tablet mode.
+- **On the dashboard** — the whole program as a profile (speed, incline, heart-rate zones) with what you actually
+  ran drawn over it, where you are, the next three steps and the time left, with Skip and End. Tap the chart to zoom
+  in on the next 8 minutes; in the last 10 seconds of a step it counts down to the next one. The same strip in tablet
+  mode.
 - **Running power** — an estimate from speed, incline and your weight, for apps, Home Assistant and the dashboard.
 
 **See**
@@ -438,7 +440,8 @@ after a restart; the page offers it after saving. The search field at the top fi
   with its status.
 - **System** — Wi-Fi, web login and password, language and time zone, and *Debug*: debug tools for finding problems
   (a Debug card on the Bridge tab with raw data and a read-only FitShow command, and every raw treadmill message in
-  the log).
+  the log), and a **simulated treadmill** to try the page, programs, apps and Home Assistant without a belt (it turns
+  itself off when the bridge loses power).
 
 Update check, release channel, treadmill report, backup and restore are on the **Bridge** tab.
 
@@ -489,7 +492,7 @@ Everything the dashboard does is available as a small JSON API (basic auth `admi
 | Live | `GET /api/live/token`, then a WebSocket on port 81 (`ws://<bridge>:81/?t=<token>`): `S` + status JSON every second, `L` + log lines |
 | Settings | `GET/POST /api/settings`, `GET /api/backup`, `POST /api/restore`, `POST /api/maintenance/done` |
 
-See `firmware/src/network.cpp` and `firmware/src/program.cpp`.
+See `firmware/src/web.cpp` and `firmware/src/program.cpp`.
 
 ## Development
 
@@ -499,15 +502,16 @@ pio run -e esp32dev          # build
 pio test -e native           # protocol and program unit tests on your computer
 ```
 
-The code is split into small modules in `firmware/src/`: `treadmill` (BLE client and the brand protocols), `relay`
-(BLE server for apps, including the translation to FTMS), `dircon` (Zwift over Wi-Fi), `control` (belt control and
-safety), `program` (programs and heart-rate mode), `mqtt` (Home Assistant), `network` (Wi-Fi, web server, API),
-`stats` (counters, history and tracks), `strava` (uploads and notifications), `live` (WebSocket push), `hr`
-(heart-rate strap), `pod` (foot sensor), `wifitm` (iFit Wi-Fi consoles), `improv_serial` (Wi-Fi setup from the web
-installer), `update`, `settings`, `log` and `health`. `web/` holds the dashboard and setup page, gzipped into the
-firmware at build time, with the translations in `web/i18n/`. Protocol and format code lives in `firmware/lib/`
-(FitShow, FTMS, WalkingPad, Brands, Safety, Dircon, Workout, Improv, and TCX/FIT export in BridgeUtil), all covered by
-unit tests.
+The code is split into small modules in `firmware/src/`: `treadmill` (BLE client and the brand protocols), `relay` (BLE
+server for apps, including the translation to FTMS), `dircon` (Zwift over Wi-Fi), `control` (belt control and safety),
+`program` (programs and heart-rate mode), `mqtt` (Home Assistant), `network` (Wi-Fi, hotspot, mDNS, OTA), `web` (web
+server and API), `stats` (counters, history and tracks), `strava` (uploads and notifications), `live` (WebSocket push),
+`hr` (heart-rate strap), `pod` (foot sensor), `wifitm` (iFit Wi-Fi consoles), `improv_serial` (Wi-Fi setup from the web
+installer), `update`, `ca` (root certificates), `settings`, `log` and `health`. `web/` holds the dashboard and setup
+page, gzipped into the firmware at build time, with the translations in `web/i18n/`. Protocol and format code lives in
+`firmware/lib/` (FitShow, FTMS, WalkingPad, Brands, Safety, Dircon, Workout, Improv, Simulator, and TCX/FIT export in
+BridgeUtil), all covered by unit tests. To try a change without a treadmill, turn on the simulated treadmill under
+Settings → System → Debug.
 
 Every push and pull request is built, unit-tested, fuzzed and statically analysed by GitHub Actions. To release: raise
 `FW_VERSION` in `firmware/platformio.ini`, add a section to [CHANGELOG.md](CHANGELOG.md) and push a tag such as

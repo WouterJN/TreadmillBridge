@@ -1,6 +1,7 @@
 #pragma once
 // TCX (Garmin Training Center XML) for one treadmill workout: header, one line per sample, footer.
 // Uploads as a manual "Running" activity to Strava, Garmin Connect and others.
+#include <stddef.h>
 #include <stdint.h>
 
 #include <string>
@@ -26,7 +27,8 @@ struct TcxPoint {
 
 std::string isoUtc(uint32_t epoch);  // 2026-12-08T10:19:04Z
 std::string tcxHead(const TcxLap& lap);
-std::string tcxPoint(const TcxLap& lap, const TcxPoint& p);
+constexpr size_t kTcxPointMax = 256;  // longest sample
+size_t tcxPoint(const TcxLap& lap, const TcxPoint& p, char* out);  // returns the length; out: kTcxPointMax bytes
 std::string tcxTail(const TcxLap& lap);
 
 }  // namespace bridge

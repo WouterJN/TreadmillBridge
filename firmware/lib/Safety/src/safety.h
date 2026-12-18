@@ -1,6 +1,6 @@
 #pragma once
 // Safety decisions, kept free of Arduino so they are unit-tested on the computer (test/test_safety).
-// The firmware (control.cpp, program.cpp, relay.cpp, network.cpp) only feeds them its state.
+// The firmware (control.cpp, program.cpp, relay.cpp, web.cpp) only feeds them its state.
 #include <stdint.h>
 
 namespace safety {
@@ -48,7 +48,7 @@ class ConsoleWatch {
 // Route gradient (0.01 %) x hill strength (%) -> whole incline %, never below 0 (downhill is flat), never above max.
 int zwiftIncline(int16_t grade100, int strengthPct, int maxIncline);
 
-// ---- requests from another website (network.cpp) ----
+// ---- requests from another website (web.cpp) ----
 // from = the request's Origin (or Referer) header, host = its Host header. True when the request may be served:
 // no header (scripts, Home Assistant) or the same host. "null" origins (sandboxed / file pages) are refused.
 bool sameSite(const char* from, const char* host);

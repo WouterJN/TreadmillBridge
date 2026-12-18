@@ -1,9 +1,11 @@
 #include "settings.h"
 
 #include <Preferences.h>
+#include <cstddef>
 
 #include "config.h"
 #include "bridge_json.h"
+#include "json.h"
 #include "live.h"
 #include "log.h"
 
@@ -17,13 +19,108 @@ namespace {
 
 Preferences prefs;
 
-String jsonStr(const String& s) {
-  String o = "\"";
-  for (char c : s) {
-    if (c == '"' || c == '\\') o += '\\';
-    if ((uint8_t)c >= 0x20) o += c;
+// Every setting once: how it is called in the web API and in the flash (NVS namespace "tb"), and its default. Loading,
+// saving and the settings JSON (in this order) all follow this table.
+enum Type : uint8_t { BOOL, U8, INT, FLOAT, TEXT, SECRET };  // SECRET: the API only tells whether it is set
+struct Item {
+  const char* name;  // in the API; for a secret: what it is called in a backup
+  const char* key;
+  Type type;
+  uint16_t at;  // where in Settings
+  union {
+    long num;   // default; FLOAT: x 10
+    const char* text;
+  };
+  const char* set;  // a secret: name of the "is set" flag
+  bool* b(Settings& s) const { return (bool*)((char*)&s + at); }
+  uint8_t* u(Settings& s) const { return (uint8_t*)((char*)&s + at); }
+  int* i(Settings& s) const { return (int*)((char*)&s + at); }
+  float* f(Settings& s) const { return (float*)((char*)&s + at); }
+  String* t(Settings& s) const { return (String*)((char*)&s + at); }
+};
+#define AT(field) (uint16_t)offsetof(Settings, field)
+#define TEXT_DEFAULT(x) {.text = x}
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winvalid-offsetof"
+const Item kItems[] = {
+    {"bridge_name", "name", TEXT, AT(bridgeName), TEXT_DEFAULT(BRIDGE_NAME), nullptr},
+    {"relay_enabled", "relay", BOOL, AT(relayEnabled), {RELAY_ENABLED}, nullptr},
+    {"ftms_mode", "ftmsmode", U8, AT(ftmsMode), {0}, nullptr},
+    {"treadmill_address", "addr", TEXT, AT(treadmillAddr), TEXT_DEFAULT(TREADMILL_ADDRESS), nullptr},
+    {"require_arm", "reqarm", BOOL, AT(requireArm), {0}, nullptr},  // off by default: Start works without arming
+    {"max_speed", "maxspd", FLOAT, AT(maxSpeed), {(long)(TEST_MAX_SPEED_KMH * 10 + 0.5)}, nullptr},
+    {"max_incline", "maxinc", INT, AT(maxIncline), {TEST_MAX_INCLINE}, nullptr},
+    {"max_run_min", "maxrun", INT, AT(maxRunMin), {TEST_MAX_RUN_S / 60}, nullptr},
+    {"auto_stop", "autostop", BOOL, AT(autoStop), {0}, nullptr},  // see settingsLoad
+    {"heartbeat_s", "hb", INT, AT(heartbeatS), {TEST_HEARTBEAT_S}, nullptr},
+    {"start_speed", "startspd", FLOAT, AT(startSpeed), {(long)(TEST_START_SPEED_KMH * 10 + 0.5)}, nullptr},
+    {"speed_presets", "spdpre", TEXT, AT(speedPresets), TEXT_DEFAULT("2,3,4,5,6,8,10,12"), nullptr},
+    {"incline_presets", "incpre", TEXT, AT(inclinePresets), TEXT_DEFAULT("0,2,4,6,8,10,15"), nullptr},
+    {"mqtt_host", "mhost", TEXT, AT(mqttHost), TEXT_DEFAULT(MQTT_HOST), nullptr},
+    {"mqtt_port", "mport", INT, AT(mqttPort), {MQTT_PORT}, nullptr},
+    {"mqtt_user", "muser", TEXT, AT(mqttUser), TEXT_DEFAULT(MQTT_USER), nullptr},
+    {"wifi_ssid", "wssid", TEXT, AT(wifiSsid), TEXT_DEFAULT(WIFI_SSID), nullptr},
+    {"timezone", "tz", TEXT, AT(timezone), TEXT_DEFAULT("CET-1CEST,M3.5.0,M10.5.0/3"), nullptr},
+    {"hr_enabled", "hren", BOOL, AT(hrEnabled), {0}, nullptr},
+    {"hr_address", "hraddr", TEXT, AT(hrAddr), TEXT_DEFAULT(""), nullptr},
+    {"pod_enabled", "poden", BOOL, AT(podEnabled), {0}, nullptr},
+    {"pod_address", "podaddr", TEXT, AT(podAddr), TEXT_DEFAULT(""), nullptr},
+    {"hr_to_apps", "hrapps", BOOL, AT(hrToApps), {0}, nullptr},
+    {"footpod", "footpod", BOOL, AT(footpod), {0}, nullptr},
+    {"maint_km", "maintkm", INT, AT(maintKm), {300}, nullptr},
+    {"weight_kg", "weight", INT, AT(weightKg), {75}, nullptr},
+    {"run_power", "runpow", BOOL, AT(runPower), {1}, nullptr},
+    {"zwift_incline", "zwinc", BOOL, AT(zwiftIncline), {0}, nullptr},
+    {"zwift_intensity", "zwint", INT, AT(zwiftIntensity), {100}, nullptr},
+    {"incline_scale", "inclsc", INT, AT(inclineScale), {100}, nullptr},
+    {"prog_manual", "progman", BOOL, AT(progManual), {0}, nullptr},
+    {"prog_stop", "progstop", BOOL, AT(progStop), {1}, nullptr},
+    {"prog_end_kmh", "progend", FLOAT, AT(progEndKmh), {50}, nullptr},
+    {"threshold_kmh", "thresh", FLOAT, AT(thresholdKmh), {100}, nullptr},
+    {"dircon", "dircon", BOOL, AT(dircon), {0}, nullptr},
+    {"maint_days", "maintdays", INT, AT(maintDays), {90}, nullptr},
+    {"update_check", "updchk", BOOL, AT(updateCheck), {1}, nullptr},
+    {"update_beta", "updbeta", BOOL, AT(updateBeta), {0}, nullptr},
+    {"web_login", "weblogin", BOOL, AT(webLogin), {1}, nullptr},
+    {"simulator", "sim", BOOL, AT(simulator), {0}, nullptr},
+    {"debug", "debug", BOOL, AT(debug), {0}, nullptr},
+    {"wifi_treadmill", "wifitm", TEXT, AT(wifiTreadmill), TEXT_DEFAULT(""), nullptr},
+    {"strava_client_id", "stvid", TEXT, AT(stravaId), TEXT_DEFAULT(""), nullptr},
+    {"strava_auto", "stvauto", BOOL, AT(stravaAuto), {1}, nullptr},
+    {"icu_auto", "icuauto", BOOL, AT(icuAuto), {1}, nullptr},
+    {"icu_api_key", "icukey", SECRET, AT(icuKey), TEXT_DEFAULT(""), "icu_key_set"},
+    {"strava_client_secret", "stvsec", SECRET, AT(stravaSecret), TEXT_DEFAULT(""), "strava_secret_set"},
+    {"runalyze_auto", "rnzauto", BOOL, AT(rnzAuto), {1}, nullptr},
+    {"runalyze_token", "rnztok", SECRET, AT(rnzToken), TEXT_DEFAULT(""), "runalyze_token_set"},
+    {"sporttracks_client_id", "stid", TEXT, AT(stId), TEXT_DEFAULT(""), nullptr},
+    {"sporttracks_auto", "stauto", BOOL, AT(stAuto), {1}, nullptr},
+    {"sporttracks_client_secret", "stsec", SECRET, AT(stSecret), TEXT_DEFAULT(""), "sporttracks_secret_set"},
+    {"smashrun_client_id", "smid", TEXT, AT(smId), TEXT_DEFAULT(""), nullptr},
+    {"smashrun_auto", "smauto", BOOL, AT(smAuto), {1}, nullptr},
+    {"smashrun_client_secret", "smsec", SECRET, AT(smSecret), TEXT_DEFAULT(""), "smashrun_secret_set"},
+    {"webhook_url", "whurl", TEXT, AT(whUrl), TEXT_DEFAULT(""), nullptr},
+    {"notify_type", "ntftype", TEXT, AT(ntfType), TEXT_DEFAULT(""), nullptr},
+    {"notify_url", "ntfurl", TEXT, AT(ntfUrl), TEXT_DEFAULT(""), nullptr},
+    {"notify_user", "ntfuser", TEXT, AT(ntfUser), TEXT_DEFAULT(""), nullptr},
+    {"notify_token", "ntftok", SECRET, AT(ntfToken), TEXT_DEFAULT(""), "notify_token_set"},
+    {"wifi_password", "wpass", SECRET, AT(wifiPass), TEXT_DEFAULT(WIFI_PASSWORD), "wifi_password_set"},
+    {"mqtt_password", "mpass", SECRET, AT(mqttPass), TEXT_DEFAULT(MQTT_PASSWORD), "mqtt_password_set"},
+    {nullptr, "apass", SECRET, AT(adminPass), TEXT_DEFAULT(OTA_PASSWORD), nullptr},  // never in the API or a backup
+};
+#pragma GCC diagnostic pop
+#undef AT
+#undef TEXT_DEFAULT
+
+// Writes one setting, unless the flash already has this value (was).
+void store(const Item& it, Settings& now, Settings& was, bool all) {
+  switch (it.type) {
+    case BOOL: if (all || *it.b(now) != *it.b(was)) prefs.putBool(it.key, *it.b(now)); break;
+    case U8: if (all || *it.u(now) != *it.u(was)) prefs.putUChar(it.key, *it.u(now)); break;
+    case INT: if (all || *it.i(now) != *it.i(was)) prefs.putInt(it.key, *it.i(now)); break;
+    case FLOAT: if (all || *it.f(now) != *it.f(was)) prefs.putFloat(it.key, *it.f(now)); break;
+    case TEXT:
+    case SECRET: if (all || *it.t(now) != *it.t(was)) prefs.putString(it.key, *it.t(now)); break;
   }
-  return o + "\"";
 }
 
 // "2, 3,4.5" -> "2,3,4.5" (numbers in range only)
@@ -48,75 +145,29 @@ bool cleanList(const String& in, float lo, float hi, String& out) {
 
 }  // namespace
 
-// Reads every setting from NVS namespace "tb" (defaults from config.h for keys never saved). Called at boot and
-// after a reset.
+// Reads every setting (the default for keys never saved). Called at boot and after a reset.
 void settingsLoad() {
   prefs.begin("tb", true);
-  cfg.bridgeName = prefs.getString("name", BRIDGE_NAME);
-  cfg.relayEnabled = prefs.getBool("relay", RELAY_ENABLED);
-  cfg.ftmsMode = prefs.getUChar("ftmsmode", 0);
-  cfg.treadmillAddr = prefs.getString("addr", TREADMILL_ADDRESS);
-  cfg.requireArm = prefs.getBool("reqarm", false);  // off by default: Start works without arming
-  cfg.maxSpeed = prefs.getFloat("maxspd", TEST_MAX_SPEED_KMH);
-  cfg.maxIncline = prefs.getInt("maxinc", TEST_MAX_INCLINE);
-  cfg.maxRunMin = prefs.getInt("maxrun", TEST_MAX_RUN_S / 60);
+  for (const Item& it : kItems) switch (it.type) {
+      case BOOL: *it.b(cfg) = prefs.getBool(it.key, it.num); break;
+      case U8: *it.u(cfg) = prefs.getUChar(it.key, it.num); break;
+      case INT: *it.i(cfg) = prefs.getInt(it.key, it.num); break;
+      case FLOAT: *it.f(cfg) = prefs.getFloat(it.key, it.num / 10.0f); break;
+      case TEXT:
+      case SECRET: *it.t(cfg) = prefs.getString(it.key, it.text); break;
+    }
   // Auto-stop: off on new bridges (the user's choice). Bridges whose settings were saved before it could be switched
   // off (they have "hb") keep it on, so an update never silently removes a safety stop.
-  cfg.autoStop = prefs.isKey("autostop") ? prefs.getBool("autostop", false) : prefs.isKey("hb");
-  cfg.heartbeatS = prefs.getInt("hb", TEST_HEARTBEAT_S);
-  cfg.startSpeed = prefs.getFloat("startspd", TEST_START_SPEED_KMH);
-  cfg.speedPresets = prefs.getString("spdpre", "2,3,4,5,6,8,10,12");
-  cfg.inclinePresets = prefs.getString("incpre", "0,2,4,6,8,10,15");
-  cfg.mqttHost = prefs.getString("mhost", MQTT_HOST);
-  cfg.mqttPort = prefs.getInt("mport", MQTT_PORT);
-  cfg.mqttUser = prefs.getString("muser", MQTT_USER);
-  cfg.mqttPass = prefs.getString("mpass", MQTT_PASSWORD);
-  cfg.wifiSsid = prefs.getString("wssid", WIFI_SSID);
-  cfg.wifiPass = prefs.getString("wpass", WIFI_PASSWORD);
-  cfg.hrEnabled = prefs.getBool("hren", false);
-  cfg.hrAddr = prefs.getString("hraddr", "");
-  cfg.podEnabled = prefs.getBool("poden", false);
-  cfg.podAddr = prefs.getString("podaddr", "");
-  cfg.hrToApps = prefs.getBool("hrapps", false);
-  cfg.footpod = prefs.getBool("footpod", false);
-  cfg.maintKm = prefs.getInt("maintkm", 300);
-  cfg.weightKg = prefs.getInt("weight", 75);
-  cfg.runPower = prefs.getBool("runpow", true);
-  cfg.zwiftIncline = prefs.getBool("zwinc", false);
-  cfg.zwiftIntensity = prefs.getInt("zwint", 100);
-  cfg.inclineScale = prefs.getInt("inclsc", 100);
-  cfg.progManual = prefs.getBool("progman", false);
-  cfg.progStop = prefs.getBool("progstop", true);
-  cfg.progEndKmh = prefs.getFloat("progend", 5.0f);
-  cfg.thresholdKmh = prefs.getFloat("thresh", 10.0f);
-  cfg.dircon = prefs.getBool("dircon", false);
-  cfg.maintDays = prefs.getInt("maintdays", 90);
-  cfg.updateCheck = prefs.getBool("updchk", true);
-  cfg.updateBeta = prefs.getBool("updbeta", false);
-  cfg.timezone = prefs.getString("tz", "CET-1CEST,M3.5.0,M10.5.0/3");
-  cfg.adminPass = prefs.getString("apass", OTA_PASSWORD);
-  cfg.webLogin = prefs.getBool("weblogin", true);
-  cfg.debug = prefs.getBool("debug", false);
-  cfg.wifiTreadmill = prefs.getString("wifitm", "");
-  cfg.stravaId = prefs.getString("stvid", "");
-  cfg.stravaSecret = prefs.getString("stvsec", "");
-  cfg.stravaAuto = prefs.getBool("stvauto", true);
-  cfg.icuKey = prefs.getString("icukey", "");
-  cfg.icuAuto = prefs.getBool("icuauto", true);
-  cfg.rnzToken = prefs.getString("rnztok", "");
-  cfg.rnzAuto = prefs.getBool("rnzauto", true);
-  cfg.stId = prefs.getString("stid", "");
-  cfg.stSecret = prefs.getString("stsec", "");
-  cfg.stAuto = prefs.getBool("stauto", true);
-  cfg.smId = prefs.getString("smid", "");
-  cfg.smSecret = prefs.getString("smsec", "");
-  cfg.smAuto = prefs.getBool("smauto", true);
-  cfg.whUrl = prefs.getString("whurl", "");
-  cfg.ntfType = prefs.getString("ntftype", "");
-  cfg.ntfUrl = prefs.getString("ntfurl", "");
-  cfg.ntfToken = prefs.getString("ntftok", "");
-  cfg.ntfUser = prefs.getString("ntfuser", "");
+  if (!prefs.isKey("autostop")) cfg.autoStop = prefs.isKey("hb");
   prefs.end();
+  // Never left on by accident: power off and on (usually together with the treadmill) ends the simulation, also
+  // for every later restart (only changed values are saved, so the flash must hear it now).
+  if (cfg.simulator && esp_reset_reason() == ESP_RST_POWERON) {
+    cfg.simulator = false;
+    prefs.begin("tb", false);
+    prefs.putBool("sim", false);
+    prefs.end();
+  }
   logf("settings loaded (name '%s', max %.1f km/h, incline %d, MQTT %s)", cfg.bridgeName.c_str(), cfg.maxSpeed,
        cfg.maxIncline, cfg.mqttHost.length() ? cfg.mqttHost.c_str() : "off");
 }
@@ -208,6 +259,7 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   }
   flag("web_login", n.webLogin, false);
   flag("debug", n.debug, false);
+  flag("simulator", n.simulator, true);
   if (!str("wifi_treadmill", n.wifiTreadmill, 64, true, true)) return false;
   for (char ch : n.wifiTreadmill)
     if (!isalnum((unsigned char)ch) && ch != '.' && ch != ':' && ch != '-') {
@@ -293,68 +345,12 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   if (n.startSpeed > n.maxSpeed) n.startSpeed = n.maxSpeed;
 
   prefs.begin("tb", false);
-  prefs.putString("name", n.bridgeName);
-  prefs.putBool("relay", n.relayEnabled);
-  prefs.putUChar("ftmsmode", n.ftmsMode);
-  prefs.putString("addr", n.treadmillAddr);
-  prefs.putBool("reqarm", n.requireArm);
-  prefs.putFloat("maxspd", n.maxSpeed);
-  prefs.putInt("maxinc", n.maxIncline);
-  prefs.putInt("maxrun", n.maxRunMin);
-  prefs.putBool("autostop", n.autoStop);
-  prefs.putInt("hb", n.heartbeatS);
-  prefs.putFloat("startspd", n.startSpeed);
-  prefs.putString("spdpre", n.speedPresets);
-  prefs.putString("incpre", n.inclinePresets);
-  prefs.putString("mhost", n.mqttHost);
-  prefs.putInt("mport", n.mqttPort);
-  prefs.putString("muser", n.mqttUser);
-  prefs.putString("mpass", n.mqttPass);
-  prefs.putString("wssid", n.wifiSsid);
-  prefs.putString("wpass", n.wifiPass);
-  prefs.putString("tz", n.timezone);
-  prefs.putBool("hren", n.hrEnabled);
-  prefs.putString("hraddr", n.hrAddr);
-  prefs.putBool("poden", n.podEnabled);
-  prefs.putString("podaddr", n.podAddr);
-  prefs.putBool("hrapps", n.hrToApps);
-  prefs.putBool("footpod", n.footpod);
-  prefs.putInt("maintkm", n.maintKm);
-  prefs.putInt("weight", n.weightKg);
-  prefs.putBool("runpow", n.runPower);
-  prefs.putBool("zwinc", n.zwiftIncline);
-  prefs.putInt("zwint", n.zwiftIntensity);
-  prefs.putInt("inclsc", n.inclineScale);
-  prefs.putBool("progman", n.progManual);
-  prefs.putBool("progstop", n.progStop);
-  prefs.putFloat("progend", n.progEndKmh);
-  prefs.putFloat("thresh", n.thresholdKmh);
-  prefs.putBool("dircon", n.dircon);
-  prefs.putInt("maintdays", n.maintDays);
-  prefs.putBool("updchk", n.updateCheck);
-  prefs.putBool("updbeta", n.updateBeta);
-  prefs.putString("apass", n.adminPass);
-  prefs.putBool("weblogin", n.webLogin);
-  prefs.putBool("debug", n.debug);
-  prefs.putString("wifitm", n.wifiTreadmill);
-  prefs.putString("stvid", n.stravaId);
-  prefs.putString("stvsec", n.stravaSecret);
-  prefs.putBool("stvauto", n.stravaAuto);
-  prefs.putString("icukey", n.icuKey);
-  prefs.putBool("icuauto", n.icuAuto);
-  prefs.putString("rnztok", n.rnzToken);
-  prefs.putBool("rnzauto", n.rnzAuto);
-  prefs.putString("stid", n.stId);
-  prefs.putString("stsec", n.stSecret);
-  prefs.putBool("stauto", n.stAuto);
-  prefs.putString("smid", n.smId);
-  prefs.putString("smsec", n.smSecret);
-  prefs.putBool("smauto", n.smAuto);
-  prefs.putString("whurl", n.whUrl);
-  prefs.putString("ntftype", n.ntfType);
-  prefs.putString("ntfurl", n.ntfUrl);
-  prefs.putString("ntftok", n.ntfToken);
-  prefs.putString("ntfuser", n.ntfUser);
+  // Only what changed; everything the first time (and when an update brought new settings), so that other defaults in
+  // a later firmware change nothing on this bridge.
+  constexpr uint8_t kCount = sizeof(kItems) / sizeof(kItems[0]);
+  const bool all = prefs.getUChar("count", 0) != kCount;
+  for (const Item& it : kItems) store(it, n, cfg, all);
+  if (all) prefs.putUChar("count", kCount);
   prefs.end();
   bool loginTighter = (n.webLogin && !cfg.webLogin) || n.adminPass != cfg.adminPass;
   cfg = n;
@@ -391,87 +387,34 @@ void settingsSetAdminPassword(const String& pass) {
   logf("settings: admin password set");
 }
 
-String settingsJson() {
-  String j = "{";
-  j += "\"bridge_name\":" + jsonStr(cfg.bridgeName);
-  j += ",\"relay_enabled\":" + String(cfg.relayEnabled ? "true" : "false");
-  j += ",\"ftms_mode\":\"" + String(cfg.ftmsMode ? "translate" : "auto") + "\"";
-  j += ",\"treadmill_address\":" + jsonStr(cfg.treadmillAddr);
-  j += ",\"require_arm\":" + String(cfg.requireArm ? "true" : "false");
-  j += ",\"max_speed\":" + String(cfg.maxSpeed, 1);
-  j += ",\"max_incline\":" + String(cfg.maxIncline);
-  j += ",\"max_run_min\":" + String(cfg.maxRunMin);
-  j += ",\"auto_stop\":" + String(cfg.autoStop ? "true" : "false");
-  j += ",\"heartbeat_s\":" + String(cfg.heartbeatS);
-  j += ",\"start_speed\":" + String(cfg.startSpeed, 1);
-  j += ",\"speed_presets\":" + jsonStr(cfg.speedPresets);
-  j += ",\"incline_presets\":" + jsonStr(cfg.inclinePresets);
-  j += ",\"mqtt_host\":" + jsonStr(cfg.mqttHost);
-  j += ",\"mqtt_port\":" + String(cfg.mqttPort);
-  j += ",\"mqtt_user\":" + jsonStr(cfg.mqttUser);
-  j += ",\"wifi_ssid\":" + jsonStr(cfg.wifiSsid);
-  j += ",\"timezone\":" + jsonStr(cfg.timezone);
-  j += ",\"hr_enabled\":" + String(cfg.hrEnabled ? "true" : "false");
-  j += ",\"hr_address\":" + jsonStr(cfg.hrAddr);
-  j += ",\"pod_enabled\":" + String(cfg.podEnabled ? "true" : "false");
-  j += ",\"pod_address\":" + jsonStr(cfg.podAddr);
-  j += ",\"hr_to_apps\":" + String(cfg.hrToApps ? "true" : "false");
-  j += ",\"footpod\":" + String(cfg.footpod ? "true" : "false");
-  j += ",\"maint_km\":" + String(cfg.maintKm);
-  j += ",\"weight_kg\":" + String(cfg.weightKg);
-  j += ",\"run_power\":" + String(cfg.runPower ? "true" : "false");
-  j += ",\"zwift_incline\":" + String(cfg.zwiftIncline ? "true" : "false");
-  j += ",\"zwift_intensity\":" + String(cfg.zwiftIntensity);
-  j += ",\"incline_scale\":" + String(cfg.inclineScale);
-  j += ",\"prog_manual\":" + String(cfg.progManual ? "true" : "false");
-  j += ",\"prog_stop\":" + String(cfg.progStop ? "true" : "false");
-  j += ",\"prog_end_kmh\":" + String(cfg.progEndKmh, 1);
-  j += ",\"threshold_kmh\":" + String(cfg.thresholdKmh, 1);
-  j += ",\"dircon\":" + String(cfg.dircon ? "true" : "false");
-  j += ",\"maint_days\":" + String(cfg.maintDays);
-  j += ",\"update_check\":" + String(cfg.updateCheck ? "true" : "false");
-  j += ",\"update_beta\":" + String(cfg.updateBeta ? "true" : "false");
-  j += ",\"web_login\":" + String(cfg.webLogin ? "true" : "false");
-  j += ",\"debug\":" + String(cfg.debug ? "true" : "false");
-  j += ",\"wifi_treadmill\":" + jsonStr(cfg.wifiTreadmill);
-  j += ",\"strava_client_id\":" + jsonStr(cfg.stravaId);
-  j += ",\"strava_auto\":" + String(cfg.stravaAuto ? "true" : "false");
-  j += ",\"icu_auto\":" + String(cfg.icuAuto ? "true" : "false");
-  j += ",\"icu_key_set\":" + String(cfg.icuKey.length() ? "true" : "false");
-  j += ",\"strava_secret_set\":" + String(cfg.stravaSecret.length() ? "true" : "false");
-  j += ",\"runalyze_auto\":" + String(cfg.rnzAuto ? "true" : "false");
-  j += ",\"runalyze_token_set\":" + String(cfg.rnzToken.length() ? "true" : "false");
-  j += ",\"sporttracks_client_id\":" + jsonStr(cfg.stId);
-  j += ",\"sporttracks_auto\":" + String(cfg.stAuto ? "true" : "false");
-  j += ",\"sporttracks_secret_set\":" + String(cfg.stSecret.length() ? "true" : "false");
-  j += ",\"smashrun_client_id\":" + jsonStr(cfg.smId);
-  j += ",\"smashrun_auto\":" + String(cfg.smAuto ? "true" : "false");
-  j += ",\"smashrun_secret_set\":" + String(cfg.smSecret.length() ? "true" : "false");
-  j += ",\"webhook_url\":" + jsonStr(cfg.whUrl);
-  j += ",\"notify_type\":" + jsonStr(cfg.ntfType);
-  j += ",\"notify_url\":" + jsonStr(cfg.ntfUrl);
-  j += ",\"notify_user\":" + jsonStr(cfg.ntfUser);
-  j += ",\"notify_token_set\":" + String(cfg.ntfToken.length() ? "true" : "false");
-  j += ",\"wifi_password_set\":" + String(cfg.wifiPass.length() ? "true" : "false");
-  j += ",\"mqtt_password_set\":" + String(cfg.mqttPass.length() ? "true" : "false");
-  j += "}";
-  return j;
+static void toJson(String& j, bool secrets) {
+  j.reserve(j.length() + 1600);
+  const char* sep = "{";
+  for (const Item& it : kItems) {
+    if (!it.name) continue;
+    put(j, "%\"%\":", {sep, it.type == SECRET ? it.set : it.name});
+    sep = ",";
+    switch (it.type) {
+      case BOOL: put(j, "%", {*it.b(cfg)}); break;
+      case U8: put(j, "\"%\"", {*it.u(cfg) ? "translate" : "auto"}); break;  // ftms_mode
+      case INT: put(j, "%", {*it.i(cfg)}); break;
+      case FLOAT: put(j, "%", {{*it.f(cfg), 1}}); break;
+      case TEXT: put(j, "\"%\"", {esc(*it.t(cfg))}); break;
+      case SECRET:
+        put(j, "%", {it.t(cfg)->length() > 0});
+        if (secrets) put(j, ",\"%\":\"%\"", {it.name, esc(*it.t(cfg))});
+        break;
+    }
+  }
+  put(j, "}");
 }
 
-String settingsBackupJson() {
-  String j = settingsJson();
-  j.remove(j.length() - 1);  // drop "}"
-  j += ",\"wifi_password\":" + jsonStr(cfg.wifiPass) + ",\"mqtt_password\":" + jsonStr(cfg.mqttPass) +
-       ",\"strava_client_secret\":" + jsonStr(cfg.stravaSecret) +
-       ",\"icu_api_key\":" + jsonStr(cfg.icuKey) + ",\"runalyze_token\":" + jsonStr(cfg.rnzToken) +
-       ",\"sporttracks_client_secret\":" + jsonStr(cfg.stSecret) + ",\"smashrun_client_secret\":" + jsonStr(cfg.smSecret) +
-       ",\"notify_token\":" + jsonStr(cfg.ntfToken) + "}";
-  return j;
-}
+void settingsJson(String& j) { toJson(j, false); }
+void settingsBackupJson(String& j) { toJson(j, true); }
 
 bool jsonValue(const String& json, const char* key, String& out) {
   std::string v;
-  if (!bridge::jsonValue(std::string(json.c_str(), json.length()), key, v)) return false;
+  if (!bridge::jsonValue(json.c_str(), json.length(), key, v)) return false;
   out = v.c_str();
   return true;
 }

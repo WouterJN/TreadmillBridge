@@ -195,11 +195,32 @@ void test_fit_workout() {
   TEST_ASSERT_TRUE(e.find("too many steps") != std::string::npos);
 }
 
+// Long programs: the step list never asks for more than kMaxSteps at once, and a "no memory" answer is an error.
+void test_step_memory() {
+  std::string t = "name: long\n";
+  for (size_t i = 0; i < kMaxSteps; i++) t += "0:30 6\n";
+  Program p;
+  std::string e;
+  TEST_ASSERT_TRUE(parseText(t, p, e));
+  TEST_ASSERT_EQUAL(kMaxSteps, p.steps.size());
+  TEST_ASSERT_TRUE(p.steps.capacity() <= kMaxSteps);
+  static size_t asked = 0;
+  roomFor = [](size_t n) { asked = n > asked ? n : asked; return n < 100 * sizeof(Step); };
+  TEST_ASSERT_FALSE(parseText(t, p, e));
+  TEST_ASSERT_TRUE(e.find("not enough memory") != std::string::npos);
+  roomFor = [](size_t n) { asked = n > asked ? n : asked; return true; };
+  asked = 0;
+  TEST_ASSERT_TRUE(parseText(t, p, e));
+  TEST_ASSERT_EQUAL(kMaxSteps * sizeof(Step), asked);
+  roomFor = nullptr;
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_text_basic);
   RUN_TEST(test_text_repeat);
   RUN_TEST(test_text_errors);
+  RUN_TEST(test_step_memory);
   RUN_TEST(test_zwo);
   RUN_TEST(test_rows);
   RUN_TEST(test_runner);

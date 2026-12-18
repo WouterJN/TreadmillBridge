@@ -27,6 +27,7 @@
 #include "config.h"
 #include "fitshow.h"
 #include "ftms.h"
+#include "json.h"
 #include "log.h"
 #include "program.h"
 #include "relay.h"
@@ -532,30 +533,20 @@ void controlLoop() {
   }
 }
 
-String controlJson() {
+void controlJson(String& j) {
   uint32_t now = millis();
   float speed = 0;
   bool moving = false, running = false;
   bool fresh = beltReport(speed, moving, running);
-  String j = "{";
-  j += "\"phase\":\"" + String(phaseName(gPhase)) + "\"";
-  j += ",\"protocol\":\"" + String(protoName(gProto)) + "\"";
-  j += ",\"armed\":" + String(armed() ? "true" : "false");
-  j += ",\"armed_left_s\":" + String(armed() ? (gArmedUntil - now) / 1000 : 0);
-  j += ",\"heartbeat_age_s\":" + String((now - gLastHeartbeat) / 1000);
-  j += ",\"run_s\":" + String(gPhase == Phase::Running ? (now - gRunSince) / 1000 : 0);
-  j += ",\"paused_s\":" + String(gPhase == Phase::Paused ? (now - gPausedSince) / 1000 : 0);
-  j += ",\"target_kmh\":" + String(gTargetSpeed, 1);
-  j += ",\"target_incline\":" + String(gTargetIncline);
-  j += ",\"reported_kmh\":" + (fresh ? String(speed, 2) : String("null"));
-  j += ",\"last_event\":\"" + gLastEvent + "\"";
-  j += ",\"limits\":{\"max_kmh\":" + String(maxSpeed(), 1) + ",\"max_incline\":" + String(maxIncline()) +
-       ",\"max_run_s\":" + String(cfg.maxRunMin * 60) + ",\"heartbeat_s\":" + String(cfg.heartbeatS) + ",\"auto_stop\":" + (cfg.autoStop ? "true" : "false") +
-       ",\"speed_presets\":\"" + cfg.speedPresets + "\",\"incline_presets\":\"" + cfg.inclinePresets + "\"" +
-       ",\"start_kmh\":" + String(cfg.startSpeed, 1) + ",\"require_arm\":" + String(cfg.requireArm ? "true" : "false") +
-       ",\"arm_s\":" + String(TEST_ARM_S) + "}";
-  j += "}";
-  return j;
+  put(j, "{\"phase\":\"%\",\"protocol\":\"%\",\"armed\":%,\"armed_left_s\":%,\"heartbeat_age_s\":%,\"run_s\":%,\"paused_s\":%,"
+         "\"target_kmh\":%,\"target_incline\":%,\"reported_kmh\":%,\"last_event\":\"%\",",
+      {phaseName(gPhase), protoName(gProto), armed(), armed() ? (gArmedUntil - now) / 1000 : 0, (now - gLastHeartbeat) / 1000,
+       gPhase == Phase::Running ? (now - gRunSince) / 1000 : 0, gPhase == Phase::Paused ? (now - gPausedSince) / 1000 : 0,
+       {gTargetSpeed, 1}, gTargetIncline, fresh ? Arg(speed, 2) : Arg(nullptr), esc(gLastEvent)});
+  put(j, "\"limits\":{\"max_kmh\":%,\"max_incline\":%,\"max_run_s\":%,\"heartbeat_s\":%,\"auto_stop\":%,\"speed_presets\":\"%\","
+         "\"incline_presets\":\"%\",\"start_kmh\":%,\"require_arm\":%,\"arm_s\":%}}",
+      {{maxSpeed(), 1}, maxIncline(), cfg.maxRunMin * 60, cfg.heartbeatS, cfg.autoStop, cfg.speedPresets, cfg.inclinePresets,
+       {cfg.startSpeed, 1}, cfg.requireArm, TEST_ARM_S});
 }
 
 float controlMaxSpeed() { return maxSpeed(); }
@@ -586,4 +577,4 @@ bool controlInPause() {
 }
 bool controlArmed() { return armed(); }
 uint32_t controlArmedLeftS() { return armed() ? (gArmedUntil - millis()) / 1000 : 0; }
-String controlLastEvent() { return gLastEvent; }
+const String& controlLastEvent() { return gLastEvent; }

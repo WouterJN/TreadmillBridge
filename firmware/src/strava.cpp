@@ -11,17 +11,16 @@
 #include <vector>
 
 #include "control.h"
+#include "json.h"
 #include "log.h"
 #include "mqtt.h"
 #include "relay.h"
 #include "settings.h"
 #include "stats.h"
-#include "strava_ca.h"
+#include "ca.h"
 #include "strava_util.h"
 #include "treadmill.h"
 #include "update.h"
-
-String jsonEsc(const String& s);  // network.cpp
 
 #ifndef FW_VERSION
 #define FW_VERSION "dev"
@@ -46,8 +45,7 @@ const char* const kName[SVC_COUNT] = {"Strava", "intervals.icu", "Runalyze", "Sp
 const char* const kUpKey[SVC_COUNT] = {"ups", "upi", "upr", "upt", "upm", "upw", "upn"};
 const char* const kErrKey[SVC_COUNT] = {"err", "ierr", "rerr", "terr", "merr", "werr", "nerr"};
 const uint8_t kCap[SVC_COUNT] = {50, 50, 30, 30, 30, 5, 5};  // newest first; older ones drop off
-Up gPool[50 + 50 + 30 + 30 + 30 + 5 + 5];
-Up* gUps[SVC_COUNT];
+Up* gUps[SVC_COUNT];  // a list gets its memory when its service is used
 int gNUps[SVC_COUNT] = {};
 String gErr[SVC_COUNT];
 
@@ -85,6 +83,8 @@ void setErr(UploadSvc s, String e) {
   gErr[s] = e;
 }
 
+bool room(int s) { return gUps[s] || (gUps[s] = (Up*)calloc(kCap[s], sizeof(Up))); }
+
 String key(const OAuth& o, const char* k) { return String(o.pfx) + k; }
 
 void load() {
@@ -102,7 +102,7 @@ void load() {
     gErr[s] = prefs.getString(kErrKey[s], "");
     size_t n = prefs.getBytesLength(kUpKey[s]);
     gNUps[s] = 0;
-    if (n && n % sizeof(Up) == 0 && n <= sizeof(Up) * kCap[s]) {
+    if (n && n % sizeof(Up) == 0 && n <= sizeof(Up) * kCap[s] && room(s)) {
       prefs.getBytes(kUpKey[s], gUps[s], n);
       gNUps[s] = n / sizeof(Up);
     }
@@ -141,9 +141,10 @@ Up* find(UploadSvc s, uint32_t start) {
   return nullptr;
 }
 
-Up* add(UploadSvc s, uint32_t start) {
+Up* add(UploadSvc s, uint32_t start) {  // nullptr: no memory
   Up* u = find(s, start);
   if (u) return u;
+  if (!room(s)) return nullptr;
   memmove(gUps[s] + 1, gUps[s], sizeof(Up) * (kCap[s] - 1));
   if (gNUps[s] < kCap[s]) gNUps[s]++;
   gUps[s][0] = Up{start, 0, UP_QUEUED, 0};
@@ -245,7 +246,7 @@ String apiError(int code, const String& body) {
   return e;
 }
 
-// Only the root certificate the site uses: each root loaded costs RAM during the handshake. Other sites: all roots.
+// Only the root certificate the site uses: each root loaded costs RAM during the handshake. Other sites: nullptr = all.
 const char* caFor(const String& host) {
   if (host == "www.strava.com" || host == "api.telegram.org") return kCaGoDaddyG2;
   if (host == "intervals.icu" || host == "runalyze.com") return kCaGtsR4;
@@ -253,7 +254,7 @@ const char* caFor(const String& host) {
   if (host == "api.sporttracks.mobi") return kCaAmazon1;
   if (host == "api.smashrun.com" || host == "secure.smashrun.com") return kCaIsrgX1;
   if (host == "api.pushover.net") return kCaDigicertG2;
-  return kUploadRootCAs;
+  return nullptr;
 }
 
 struct Header {
@@ -266,8 +267,10 @@ int requestWith(const char* ca, const String& url, const char* method, const Str
   bool tls = url.startsWith("https://");
   WiFiClientSecure sc;
   WiFiClient pc;
+  String all;
   if (tls) {
-    sc.setCACert(ca);
+    if (!ca) all = caBundle(kUploadRoots);
+    sc.setCACert(ca ? ca : all.c_str());
     sc.setHandshakeTimeout(20);
   }
   HTTPClient http;
@@ -292,9 +295,9 @@ int request(const String& url, const char* method, const String& body, const cha
   String host = bridge::urlHost(url.c_str()).c_str();
   const char* ca = caFor(host);
   int code = requestWith(ca, url, method, body, type, headers, reply);
-  if (code == HTTPC_ERROR_CONNECTION_REFUSED && url.startsWith("https://") && ca != kUploadRootCAs && !gInPlace) {
+  if (code == HTTPC_ERROR_CONNECTION_REFUSED && url.startsWith("https://") && ca && !gInPlace) {
     logf("UPLOAD: %s: no connection with its own root, trying all roots", host.c_str());
-    code = requestWith(kUploadRootCAs, url, method, body, type, headers, reply);
+    code = requestWith(nullptr, url, method, body, type, headers, reply);
   }
   return code;
 }
@@ -345,8 +348,7 @@ int tokenCall(OAuth& o, const String& form, String& body) {
       String kv = form.substring(i, amp);
       int eq = kv.indexOf('=');
       String k = kv.substring(0, eq), v = bridge::queryParam(("?" + kv).c_str(), k.c_str()).c_str();
-      if (j.length() > 1) j += ",";
-      j += "\"" + k + "\":\"" + jsonEsc(v) + "\"";
+      put(j, "%\"%\":\"%\"", {j.length() > 1 ? "," : "", k, esc(v)});
       i = amp + 1;
     }
     j += "}";
@@ -447,29 +449,36 @@ int readReply(WiFiClientSecure& c, String& body) {
 // -1 = no connection, -2 = no track.
 int postTcx(const char* host, const String& path, const Header& auth, uint32_t start,
             const std::vector<std::pair<const char*, std::string>>& fields, const char* fileField, String& reply) {
-  size_t tcxLen = 0;
-  if (!statsTcx(start, [&](const String& p) { tcxLen += p.length(); })) { reply = "no track stored"; return -2; }
+  struct Count : TextSink {
+    size_t n = 0;
+    void write(const char*, size_t k) override { n += k; }
+  } len;
+  if (!statsTcx(start, len)) { reply = "no track stored"; return -2; }
+  const size_t tcxLen = len.n;
   std::string b = "TreadmillBridge" + std::to_string(start) + std::to_string(esp_random() & 0xFFFF);
   std::string pre;
   for (auto& f : fields) pre += bridge::multipartField(b, f.first, f.second);
   pre += bridge::multipartFileHead(b, fileField, "treadmill-" + std::to_string(start) + ".tcx", "application/xml");
   std::string post = bridge::multipartEnd(b);
+  String all;
   WiFiClientSecure c;
   const char* ca = caFor(host);
-  c.setCACert(ca);
+  if (!ca) all = caBundle(kUploadRoots);
+  c.setCACert(ca ? ca : all.c_str());
   c.setHandshakeTimeout(20);
   c.setTimeout(20);
   if (!c.connect(host, 443)) {  // with the site's own root; then all roots (the site may have changed provider)
     char e[100] = "";
     c.lastError(e, sizeof(e));
-    if (gInPlace || ca == kUploadRootCAs) {
+    if (gInPlace || !ca) {
       reply = String("no connection (") + e + ")";
       gLastCode = -1;
       return -1;
     }
     logf("UPLOAD: %s: no connection with its own root (%s), trying all roots", host, e);
     c.stop();
-    c.setCACert(kUploadRootCAs);
+    all = caBundle(kUploadRoots);
+    c.setCACert(all.c_str());
     if (!c.connect(host, 443)) {
       c.lastError(e, sizeof(e));
       reply = String("no connection (") + e + ")";
@@ -481,7 +490,24 @@ int postTcx(const char* host, const String& path, const Header& auth, uint32_t s
           auth.value + "\r\nAccept: application/json\r\nContent-Type: multipart/form-data; boundary=" + b.c_str() +
           "\r\nContent-Length: " + String((unsigned)(pre.size() + tcxLen + post.size())) + "\r\nConnection: close\r\n\r\n");
   c.write((const uint8_t*)pre.data(), pre.size());
-  statsTcx(start, [&](const String& p) { c.write((const uint8_t*)p.c_str(), p.length()); });
+  struct Body : TextSink {  // in pieces of 1 kB: every write is an encrypted record of its own
+    WiFiClientSecure& c;
+    size_t n = 0;
+    uint8_t b[1024] = {};
+    explicit Body(WiFiClientSecure& client) : c(client) {}
+    void write(const char* p, size_t k) override {
+      for (; k--; p++) {
+        b[n++] = (uint8_t)*p;
+        if (n == sizeof(b)) flush();
+      }
+    }
+    void flush() { if (n) c.write(b, n); n = 0; }
+  };
+  {
+    std::unique_ptr<Body> out(new Body(c));
+    statsTcx(start, *out);
+    out->flush();
+  }
   c.write((const uint8_t*)post.data(), post.size());
   int code = readReply(c, reply);
   c.stop();
@@ -772,11 +798,6 @@ bool uploadSvcFromName(const String& name, UploadSvc& out) {
 }
 
 void stravaSetup() {
-  Up* p = gPool;
-  for (int s = 0; s < SVC_COUNT; s++) {
-    gUps[s] = p;
-    p += kCap[s];
-  }
   load();
 }
 
@@ -927,6 +948,7 @@ bool stravaUpload(UploadSvc svc, uint32_t start, String& error) {
   if (!statsClockValid()) { error = "the clock is not set yet"; return false; }
   if (!idle(&error)) return false;
   Up* u = add(svc, start);
+  if (!u) { error = "not enough memory"; return false; }
   u->st = UP_QUEUED;
   u->tries = 0;
   save();
@@ -949,17 +971,19 @@ void stravaDisconnect(UploadSvc svc) {
 
 String stravaJson() {
   bool busy = gRestartAt || codePending() || gUrgent;
-  auto one = [](UploadSvc s) {
+  String j;
+  j.reserve(1200);
+  for (int i = 0; i < SVC_COUNT; i++) {
+    UploadSvc s = (UploadSvc)i;
     OAuth* o = oa(s);
-    String j = String("\"configured\":") + (configured(s) ? "true" : "false") + ",\"connected\":" + (connected(s) ? "true" : "false") +
-               ",\"auto\":" + (autoOn(s) ? "true" : "false") + ",\"queued\":" + String(queued(s)) + ",\"state\":\"" + jsonEsc(gErr[s]) +
-               "\",\"in_place\":" + (where(s) != W_MODE ? "true" : "false");
-    if (o) j += ",\"athlete\":\"" + jsonEsc(o->who) + "\"";
-    return j;
-  };
-  String j = "{" + one(SVC_STRAVA) + ",\"busy\":" + (busy ? "true" : "false");
-  for (int s = 1; s < SVC_COUNT; s++) j += String(",\"") + kId[s] + "\":{" + one((UploadSvc)s) + "}";
-  return j + "}";
+    if (i) put(j, ",\"%\":", {kId[i]});  // Strava itself: on the top level
+    put(j, "{\"configured\":%,\"connected\":%,\"auto\":%,\"queued\":%,\"state\":\"%\",\"in_place\":%",
+        {configured(s), connected(s), autoOn(s), queued(s), esc(gErr[s]), where(s) != W_MODE});
+    if (o) put(j, ",\"athlete\":\"%\"", {esc(o->who)});
+    put(j, i ? "}" : ",\"busy\":%", {busy});
+  }
+  put(j, "}");
+  return j;
 }
 
 void stravaForget(uint32_t start) {
@@ -995,6 +1019,10 @@ String stravaHistoryField(uint32_t start) {
 // Diagnostic: one HTTPS connection (no upload) with Bluetooth running, to see whether uploads could run without the
 // restart. Scans and MQTT are paused around it. Reports free heap / largest free block at each step.
 bool stravaTlsTest(const String& to, bool allRoots, String& json, String& err) {
+  if (allRoots) {  // measured: parsing all of them next to Bluetooth takes the free memory down to ~9 kB
+    err = "all roots together do not fit next to Bluetooth (uploads use them only in upload mode)";
+    return false;
+  }
   if (!idle(&err)) return false;
   if (WiFi.status() != WL_CONNECTED) { err = "no Wi-Fi"; return false; }
   const char* host = to == "icu" ? "intervals.icu" : to == "runalyze" ? "runalyze.com" : to == "ntfy" ? "ntfy.sh" : "www.strava.com";
@@ -1003,7 +1031,7 @@ bool stravaTlsTest(const String& to, bool allRoots, String& json, String& err) {
     return String("\"") + name + "\":{\"free\":" + String(ESP.getFreeHeap()) + ",\"largest\":" + String(ESP.getMaxAllocHeap()) +
            ",\"min_ever\":" + String(ESP.getMinFreeHeap()) + "}";
   };
-  json = "{\"host\":\"" + String(host) + "\",\"roots\":\"" + (allRoots ? "all" : "own") + "\"," + snap("before");
+  json = "{\"host\":\"" + String(host) + "\",\"roots\":\"own\"," + snap("before");
   bleScansPause(true);
   mqttPause(true);
   delay(500);
@@ -1013,7 +1041,7 @@ bool stravaTlsTest(const String& to, bool allRoots, String& json, String& err) {
   String tlsErr;
   {
     WiFiClientSecure c;
-    c.setCACert(allRoots ? kUploadRootCAs : caFor(host));
+    c.setCACert(caFor(host));
     c.setHandshakeTimeout(20);
     c.setTimeout(10);
     if (c.connect(host, 443)) {

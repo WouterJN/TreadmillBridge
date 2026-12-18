@@ -1,9 +1,10 @@
 #pragma once
 #include <Arduino.h>
 
-// Wi-Fi (station, setup hotspot, roaming), mDNS (treadmill-bridge.local), OTA (PlatformIO and /update upload),
-// the dashboard (web/index.html) and the JSON API (/api/...). The full route list is in startServices().
-// Everything needs the admin login except STOP / pause / disarm and the first-start setup.
+// Wi-Fi (station, setup hotspot, roaming), mDNS (treadmill-bridge.local) and OTA from PlatformIO. Starts the web
+// server (web.h) once there is a connection.
 void networkSetup();
 void networkLoop();
-String networkWifiJson();  // Wi-Fi + hotspot state
+void networkWifiJson(String& j);  // Wi-Fi + hotspot state
+bool networkHotspotOn();
+void networkOtaStart();  // once an admin password exists

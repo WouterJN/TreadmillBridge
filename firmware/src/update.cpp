@@ -9,12 +9,13 @@
 
 #include "config.h"
 #include "control.h"
+#include "json.h"
 #include "log.h"
 #include "relay.h"
 #include "settings.h"
 #include "stats.h"
 #include "release_pick.h"
-#include "update_ca.h"
+#include "ca.h"
 #include "version.h"
 
 #ifndef FW_VERSION
@@ -93,8 +94,9 @@ const char* releasesUrl() {
 }
 
 bool doCheck() {
+  const String roots = caBundle(kUpdateRoots);
   WiFiClientSecure tls;
-  tls.setCACert(kUpdateRootCAs);
+  tls.setCACert(roots.c_str());
   tls.setHandshakeTimeout(20);
   HTTPClient http;
   http.setUserAgent("TreadmillBridge/" FW_VERSION);
@@ -158,8 +160,9 @@ bool doCheck() {
 
 void doInstall() {
   logf("UPDATE: downloading %s", gAsset.c_str());
+  const String roots = caBundle(kUpdateRoots);
   WiFiClientSecure tls;
-  tls.setCACert(kUpdateRootCAs);
+  tls.setCACert(roots.c_str());
   tls.setHandshakeTimeout(20);
   httpUpdate.rebootOnUpdate(false);
   httpUpdate.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
@@ -272,15 +275,14 @@ bool updateInstall(String& error) {
 }
 
 bool updateAvailable() { return gLatest.length() && gAsset.length() && isNewer(gLatest); }
-String updateLatest() { return gLatest; }
-String updateReleaseUrl() { return gPage; }
+const String& updateLatest() { return gLatest; }
+const String& updateReleaseUrl() { return gPage; }
 bool updateBusy() { return gPending != JOB_NONE; }
 
-String updateJson() {
-  String j = "{\"current\":\"" FW_VERSION "\",\"latest\":\"" + gLatest + "\",\"state\":\"" +
-             (gPending ? String(gPending == JOB_CHECK ? "restarting to check…" : "restarting to install…") : gState) +
-             "\",\"release_url\":\"" + gPage + "\",\"auto\":" + (cfg.updateCheck ? "true" : "false") + ",\"beta\":" + (cfg.updateBeta ? "true" : "false") + ",\"repo\":\"" UPDATE_REPO "\"";
-  if (gChecked) j += ",\"checked\":\"" + statsIsoTime(gChecked) + "\"";
-  j += String(",\"available\":") + (updateAvailable() ? "true" : "false") + ",\"busy\":" + (gPending ? "true" : "false") + "}";
-  return j;
+void updateJson(String& j) {
+  put(j, "{\"current\":\"" FW_VERSION "\",\"latest\":\"%\",\"state\":\"%\",\"release_url\":\"%\",\"auto\":%,\"beta\":%,\"repo\":\"" UPDATE_REPO "\"",
+      {esc(gLatest), gPending == JOB_CHECK ? Arg("restarting to check…") : gPending ? Arg("restarting to install…") : esc(gState), esc(gPage),
+       cfg.updateCheck, cfg.updateBeta});
+  if (gChecked) put(j, ",\"checked\":\"%\"", {statsIsoTime(gChecked)});
+  put(j, ",\"available\":%,\"busy\":%}", {updateAvailable(), updateBusy()});
 }

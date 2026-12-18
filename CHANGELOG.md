@@ -3,6 +3,26 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [0.20.0] - 2026-12-18
+
+### New
+- **Program chart** on the dashboard and in tablet mode: what you actually ran (speed, incline, heart rate) over the
+  plan, with its own incline scale, and your own speed or incline when you change it during a step. Tap the chart to
+  zoom in on the next 8 minutes or to see the whole program. In the last 10 seconds of a step it counts down to the
+  next one.
+- **Simulated treadmill** (Settings → System → Debug): try the page, programs, apps and Home Assistant without a belt.
+  A bar at the top has the treadmill's own buttons. It turns itself off when the bridge loses power.
+- **Faster and smaller**: the firmware is 188 kB smaller and keeps about 25 kB more memory free during a workout.
+  The history and the program list open several times faster, exports up to twice as fast, and reloading the page
+  is almost instant.
+
+### Fixed
+- The bridge could hang or restart while connecting to or controlling a LifeSpan, Focus, Pafers, Echelon, Eslinker,
+  Spirit or Bowflex treadmill, and when starting a Domyos or Sole.
+- A program with hundreds of steps could restart the bridge when it was checked or saved. It now works, or says that
+  it does not fit.
+- A slow or broken connection to the page could hold up the bridge for up to 10 seconds.
+
 ## [0.19.2] - 2026-12-16
 
 ### New

@@ -2,12 +2,15 @@
 
 #include "fit.h"
 #include "tcx.h"
+#include "track.h"
 
 #include <LittleFS.h>
 #include <Preferences.h>
 #include <climits>
-#include <vector>
+#include <dirent.h>
+#include <fcntl.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "config.h"
 #include "control.h"
@@ -73,13 +76,7 @@ void saveMaint() {
 }
 
 // ---- track of the current workout: a sample every gEvery s; when full, every other one is dropped ----
-struct __attribute__((packed)) Sample {
-  uint16_t t;        // s since start
-  uint32_t distM;
-  uint16_t speed100; // 0.01 km/h
-  uint8_t hr;        // 0 = none
-  int8_t incline;
-};
+using Sample = bridge::TrackSample;
 const int kMaxSamples = 720;  // 1 h at 5 s; longer workouts get coarser
 Sample* gSamples = nullptr;  // allocated only during a workout (keeps memory free for e.g. updates)
 int gNSamples = 0;
@@ -87,15 +84,45 @@ uint16_t gEvery = 5;
 uint32_t gNextSampleT = 0;
 
 struct __attribute__((packed)) TrackHdr {
-  uint32_t magic;  // 'TBW1'
+  uint32_t magic;
   uint32_t start, timeS, distM, kcal, steps;
   uint16_t avg100, max100, n, every;
 };
-const uint32_t kMagic = 0x31574254;
-const int kMaxTracks = 30;
+const uint32_t kMagic1 = 0x31574254;  // 'TBW1', up to 0.19: the samples as they are in memory
+const uint32_t kMagic2 = 0x32574254;  // 'TBW2': packed (track.h)
+const int kMaxTracks = kHistory;
 bool gFs = false;
+// Which workouts have a track (/w/<start>.bin): asking the file system costs 25 ms per file.
+uint32_t gTracks[kMaxTracks];
+int gNTracks = 0;
 
 String trackPath(uint32_t start) { return "/w/" + String(start) + ".bin"; }
+
+void listTracks() {
+  gNTracks = 0;
+  DIR* d = opendir("/littlefs/w");
+  if (!d) return;
+  while (struct dirent* e = readdir(d)) {
+    uint32_t st = strtoul(e->d_name, nullptr, 10);
+    if (st && gNTracks < kMaxTracks) gTracks[gNTracks++] = st;
+  }
+  closedir(d);
+}
+
+bool hasTrack(uint32_t start) {
+  for (int i = 0; i < gNTracks; i++)
+    if (gTracks[i] == start) return start != 0;
+  return false;
+}
+
+bool removeTrack(uint32_t start) {
+  for (int i = 0; i < gNTracks; i++)
+    if (gTracks[i] == start) {
+      gTracks[i] = gTracks[--gNTracks];
+      return LittleFS.remove(trackPath(start));
+    }
+  return false;
+}
 
 void addSample(uint32_t t, uint32_t distM, float kmh, uint8_t hr, int incline) {
   if (!gSamples) gSamples = (Sample*)malloc(sizeof(Sample) * kMaxSamples);
@@ -112,20 +139,10 @@ void addSample(uint32_t t, uint32_t distM, float kmh, uint8_t hr, int incline) {
 
 // Oldest tracks go when there are too many or the flash is nearly full.
 void pruneTracks() {
-  for (int round = 0; round < kMaxTracks; round++) {
-    File dir = LittleFS.open("/w");
-    if (!dir) return;
-    int count = 0;
-    uint32_t oldest = UINT32_MAX;
-    for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
-      count++;
-      uint32_t st = (uint32_t)strtoul(f.name(), nullptr, 10);
-      if (st && st < oldest) oldest = st;
-    }
-    dir.close();
-    bool full = LittleFS.totalBytes() - LittleFS.usedBytes() < 16384;
-    if ((count < kMaxTracks && !full) || oldest == UINT32_MAX) return;
-    LittleFS.remove(trackPath(oldest));
+  while (gNTracks && (gNTracks >= kMaxTracks || LittleFS.totalBytes() - LittleFS.usedBytes() < 16384)) {
+    uint32_t oldest = gTracks[0];
+    for (int i = 1; i < gNTracks; i++) oldest = min(oldest, gTracks[i]);
+    removeTrack(oldest);
   }
 }
 
@@ -134,24 +151,63 @@ void saveTrack(const Workout& w, uint32_t start) {
   pruneTracks();
   File f = LittleFS.open(trackPath(start), "w");
   if (!f) { logf("STATS: could not save the workout track"); return; }
-  TrackHdr h{kMagic, start, w.timeS, w.distanceM, w.kcal, w.steps, (uint16_t)(w.avgKmh * 100), (uint16_t)(w.maxKmh * 100),
+  TrackHdr h{kMagic2, start, w.timeS, w.distanceM, w.kcal, w.steps, (uint16_t)(w.avgKmh * 100), (uint16_t)(w.maxKmh * 100),
              (uint16_t)gNSamples, gEvery};
-  f.write((const uint8_t*)&h, sizeof(h));
-  f.write((const uint8_t*)gSamples, sizeof(Sample) * gNSamples);
+  bool ok = f.write((const uint8_t*)&h, sizeof(h)) == sizeof(h);
+  bridge::TrackCodec codec(gEvery);
+  uint8_t buf[256];
+  size_t n = 0;
+  for (int i = 0; i < gNSamples; i++) {
+    n += codec.encode(gSamples[i], buf + n);
+    if (n > sizeof(buf) - codec.kMaxBytes || i == gNSamples - 1) ok &= f.write(buf, n) == n, n = 0;
+  }
   f.close();
+  if (!hasTrack(start)) gTracks[gNTracks++] = start;
+  if (!ok) logf("STATS: the workout track is not complete (flash full?)");
 }
 
-void removeTracks() {
-  if (!gFs) return;
-  File dir = LittleFS.open("/w");
-  std::vector<String> names;
-  if (dir)
-    for (File f = dir.openNextFile(); f; f = dir.openNextFile()) names.push_back(String("/w/") + f.name());
-  dir.close();
-  for (auto& n : names) LittleFS.remove(n);
-}
+// Reads a stored track, both formats, sample by sample.
+class TrackReader {
+ public:
+  TrackHdr h{};
+  ~TrackReader() { if (fd_ >= 0) ::close(fd_); }
+  bool open(uint32_t start) {
+    if (!hasTrack(start) || (fd_ = ::open(("/littlefs" + trackPath(start)).c_str(), O_RDONLY)) < 0) return false;
+    return ::read(fd_, &h, sizeof(h)) == sizeof(h) && (h.magic == kMagic1 || h.magic == kMagic2) && rewind();
+  }
+  bool rewind() {
+    codec_ = bridge::TrackCodec(h.every);
+    i_ = len_ = at_ = 0;
+    return lseek(fd_, sizeof(h), SEEK_SET) == sizeof(h);
+  }
+  bool next(Sample& s) {
+    if (i_ >= h.n) return false;
+    i_++;
+    if (h.magic == kMagic2) return codec_.decode(s, [this]() { return byte(); });
+    uint8_t* p = (uint8_t*)&s;
+    for (size_t k = 0; k < sizeof(s); k++) {
+      int b = byte();
+      if (b < 0) return false;
+      p[k] = (uint8_t)b;
+    }
+    return true;
+  }
 
-String isoUtc(uint32_t epoch) { return bridge::isoUtc(epoch).c_str(); }
+ private:
+  int byte() {
+    if (at_ == len_) {
+      len_ = ::read(fd_, buf_, sizeof(buf_));
+      at_ = 0;
+      if (len_ <= 0) return len_ = 0, -1;
+    }
+    return buf_[at_++];
+  }
+  int fd_ = -1;
+  bridge::TrackCodec codec_{0};
+  uint16_t i_ = 0;
+  uint8_t buf_[256] = {};
+  int len_ = 0, at_ = 0;
+};
 
 void save() {
   prefs.begin("stats", false);
@@ -162,7 +218,7 @@ void save() {
   prefs.putUInt("wo", gTot.workouts);
   prefs.putBytes("last", &gLast, sizeof(gLast));
   // The running workout too: after a power cut or crash it still gets into the history (statsSetup).
-  if (gActive) {
+  if (gActive && !treadmillSimulated()) {
     gCur.avgKmh = gCur.timeS ? gCur.distanceM * 3.6f / gCur.timeS : 0;
     Record r = curRecord();
     prefs.putBytes("cur", &r, sizeof(r));
@@ -187,7 +243,9 @@ void finishWorkout(const char* why) {
   if (!gActive) return;
   gActive = false;
   gHavePrev = false;
-  if (gCur.timeS >= 30 || gCur.distanceM >= 50) {
+  if (treadmillSimulated()) {  // not in the history, totals or uploads
+    logf("STATS: simulated workout finished (%s): %u m, %u s (not kept)", why, (unsigned)gCur.distanceM, (unsigned)gCur.timeS);
+  } else if (gCur.timeS >= 30 || gCur.distanceM >= 50) {
     gCur.avgKmh = gCur.timeS ? gCur.distanceM * 3.6f / gCur.timeS : 0;
     gCur.endedUptimeS = millis() / 1000;
     gCur.valid = true;
@@ -234,6 +292,7 @@ void statsSetup() {
   gFs = LittleFS.begin(true);  // formats the (unused) data partition the first time
   if (gFs) {
     if (!LittleFS.exists("/w")) LittleFS.mkdir("/w");
+    listTracks();
     logf("STATS: track storage %u of %u kB used", (unsigned)(LittleFS.usedBytes() / 1024), (unsigned)(LittleFS.totalBytes() / 1024));
   } else {
     logf("STATS: track storage NOT available (workouts are not kept for export)");
@@ -291,11 +350,12 @@ void statsLoop() {
       gNSamples = 0;
       gEvery = 5;
       gNextSampleT = 0;
-      gTot.workouts++;
+      const bool count = !treadmillSimulated();
+      if (count) gTot.workouts++;
       gPrevDist = dist; gPrevTime = time; gPrevKcal = kcal; gPrevSteps = steps;  // start counting from here
       if (time <= 15) {  // we saw it start: count the first seconds too
         gCur.distanceM = dist; gCur.timeS = time; gCur.kcal = kcal; gCur.steps = steps;
-        gTot.distanceM += dist; gTot.timeS += time; gTot.kcal += kcal; gTot.steps += steps;
+        if (count) gTot.distanceM += dist, gTot.timeS += time, gTot.kcal += kcal, gTot.steps += steps;
       }  // else: joined a running workout (e.g. after a bridge restart, already counted up to the last save)
       gHavePrev = true;
       gZeroSince = 0;
@@ -333,7 +393,7 @@ void statsLoop() {
            dS = delta(steps, gPrevSteps, 50);
   gPrevDist = dist; gPrevTime = time; gPrevKcal = kcal; gPrevSteps = steps;
   if (dD | dT | dK | dS) {
-    gTot.distanceM += dD; gTot.timeS += dT; gTot.kcal += dK; gTot.steps += dS;
+    if (!treadmillSimulated()) gTot.distanceM += dD, gTot.timeS += dT, gTot.kcal += dK, gTot.steps += dS;
     gCur.distanceM += dD; gCur.timeS += dT; gCur.kcal += dK; gCur.steps += dS;
     gDirty = true;
   }
@@ -357,7 +417,7 @@ void statsReset() {
   gHistCount = 0;
   save();
   saveHistory();
-  removeTracks();
+  while (gNTracks) removeTrack(gTracks[0]);
   gMaintM = 0;
   gMaintDate = statsClockValid() ? (uint32_t)::time(nullptr) : 0;
   saveMaint();
@@ -376,19 +436,19 @@ void statsSet(double distanceKm, double kcal, double hours) {
   logf("STATS: totals set to %.1f km, %.0f kcal, %.1f h", gTot.distanceM / 1000.0, gTot.kcal, gTot.timeS / 3600.0);
 }
 
-String statsJson() {
-  String j = "{\"total_km\":" + String(gTot.distanceM / 1000.0, 3) + ",\"total_kcal\":" + String(gTot.kcal, 0) +
-             ",\"total_time_s\":" + String(gTot.timeS) + ",\"total_steps\":" + String(gTot.steps) +
-             ",\"workouts\":" + String(gTot.workouts) + ",\"active\":" + (gActive ? "true" : "false");
+void statsJson(String& j) {
+  put(j, "{\"total_km\":%,\"total_kcal\":%,\"total_time_s\":%,\"total_steps\":%,\"workouts\":%,\"active\":%",
+      {{gTot.distanceM / 1000.0, 3}, {gTot.kcal, 0}, gTot.timeS, gTot.steps, gTot.workouts, gActive});
   if (gActive)
-    j += ",\"current\":{\"km\":" + String(gCur.distanceM / 1000.0, 3) + ",\"time_s\":" + String(gCur.timeS) +
-         ",\"kcal\":" + String(gCur.kcal) + ",\"max_kmh\":" + String(gCur.maxKmh, 1) + "}";
-  if (gLast.valid)
-    j += ",\"last\":{\"km\":" + String(gLast.distanceM / 1000.0, 3) + ",\"time_s\":" + String(gLast.timeS) +
-         ",\"kcal\":" + String(gLast.kcal) + ",\"steps\":" + String(gLast.steps) + ",\"avg_kmh\":" + String(gLast.avgKmh, 1) +
-         ",\"max_kmh\":" + String(gLast.maxKmh, 1) +
-         (gLast.endedUptimeS ? ",\"ended_s_ago\":" + String(millis() / 1000 - gLast.endedUptimeS) : String("")) + "}";
-  return j + "}";
+    put(j, ",\"current\":{\"km\":%,\"time_s\":%,\"kcal\":%,\"max_kmh\":%}",
+        {{gCur.distanceM / 1000.0, 3}, gCur.timeS, gCur.kcal, {gCur.maxKmh, 1}});
+  if (gLast.valid) {
+    put(j, ",\"last\":{\"km\":%,\"time_s\":%,\"kcal\":%,\"steps\":%,\"avg_kmh\":%,\"max_kmh\":%",
+        {{gLast.distanceM / 1000.0, 3}, gLast.timeS, gLast.kcal, gLast.steps, {gLast.avgKmh, 1}, {gLast.maxKmh, 1}});
+    if (gLast.endedUptimeS) put(j, ",\"ended_s_ago\":%", {millis() / 1000 - gLast.endedUptimeS});
+    put(j, "}");
+  }
+  put(j, "}");
 }
 
 bool statsClockValid() { return ::time(nullptr) > 1700000000; }
@@ -405,27 +465,24 @@ String statsIsoTime(uint32_t epoch) {
   return s;
 }
 
-String statsHistoryJson() {
-  String j = "[";
+void statsHistoryJson(TextSink& out) {
+  out.put("[");
   for (int i = 0; i < gHistCount; i++) {
     const Record& r = gHist[i];
-    if (i) j += ",";
-    bool tcx = gFs && r.start && LittleFS.exists(trackPath(r.start));
-    j += "{\"id\":" + String(r.start) + ",\"tcx\":" + (tcx ? "true" : "false") + ",\"start\":\"" + statsIsoTime(r.start) + "\",\"time_s\":" + String(r.timeS) + ",\"km\":" +
-         String(r.distanceM / 1000.0, 3) + ",\"kcal\":" + String(r.kcal) + ",\"steps\":" + String(r.steps) +
-         ",\"avg_kmh\":" + String(r.avg100 / 100.0, 2) + ",\"max_kmh\":" + String(r.max100 / 100.0, 1) + stravaHistoryField(r.start) + "}";
+    out.put("%{\"id\":%,\"tcx\":%,\"start\":\"%\",\"time_s\":%,\"km\":%,\"kcal\":%,\"steps\":%,\"avg_kmh\":%,\"max_kmh\":%%}",
+            {i ? "," : "", r.start, hasTrack(r.start), statsIsoTime(r.start), r.timeS, {r.distanceM / 1000.0, 3}, r.kcal, r.steps,
+             {r.avg100 / 100.0, 2}, {r.max100 / 100.0, 1}, stravaHistoryField(r.start)});
   }
-  return j + "]";
+  out.put("]");
 }
 
-String statsHistoryCsv() {
-  String c = "start,duration_s,distance_km,kcal,steps,avg_kmh,max_kmh\n";
+void statsHistoryCsv(TextSink& out) {
+  out.put("start,duration_s,distance_km,kcal,steps,avg_kmh,max_kmh\n");
   for (int i = 0; i < gHistCount; i++) {
     const Record& r = gHist[i];
-    c += statsIsoTime(r.start) + "," + String(r.timeS) + "," + String(r.distanceM / 1000.0, 3) + "," + String(r.kcal) + "," +
-         String(r.steps) + "," + String(r.avg100 / 100.0, 2) + "," + String(r.max100 / 100.0, 1) + "\n";
+    out.put("%,%,%,%,%,%,%\n", {statsIsoTime(r.start), r.timeS, {r.distanceM / 1000.0, 3}, r.kcal, r.steps, {r.avg100 / 100.0, 2},
+                                {r.max100 / 100.0, 1}});
   }
-  return c;
 }
 
 // ---------- maintenance ----------
@@ -453,79 +510,77 @@ void statsMaintDone() {
   logf("STATS: maintenance done, new interval starts at %.1f km", gTot.distanceM / 1000);
 }
 
-String statsMaintJson() {
-  String j = "{\"enabled\":" + String(statsMaintEnabled() ? "true" : "false") + ",\"due\":" + (statsMaintDue() ? "true" : "false") +
-             ",\"km_since\":" + String((gTot.distanceM - gMaintM) / 1000.0, 1);
-  if (cfg.maintKm > 0) j += ",\"km_left\":" + String(statsMaintKmLeft(), 1);
+void statsMaintJson(String& j) {
+  put(j, "{\"enabled\":%,\"due\":%,\"km_since\":%", {statsMaintEnabled(), statsMaintDue(), {(gTot.distanceM - gMaintM) / 1000.0, 1}});
+  if (cfg.maintKm > 0) put(j, ",\"km_left\":%", {{statsMaintKmLeft(), 1}});
   int d = statsMaintDaysLeft();
-  if (d != INT32_MIN) j += ",\"days_left\":" + String(d);
-  if (gMaintDate) j += ",\"last\":\"" + statsIsoTime(gMaintDate) + "\"";
-  return j + "}";
+  if (d != INT32_MIN) put(j, ",\"days_left\":%", {d});
+  if (gMaintDate) put(j, ",\"last\":\"%\"", {statsIsoTime(gMaintDate)});
+  put(j, "}");
 }
 
-// ---------- TCX export ----------
+// ---------- TCX / FIT export ----------
 
 namespace {
 
-// Reads a stored track: onLap(lap, number of points) once, then onPoint per sample. False if there is no track.
-bool readTrack(uint32_t start, const std::function<void(const bridge::TcxLap&, uint16_t)>& onLap,
-               const std::function<void(const bridge::TcxPoint&, int8_t)>& onPoint) {
-  if (!gFs || !start) return false;
-  File f = LittleFS.open(trackPath(start), "r");
-  if (!f) return false;
-  TrackHdr h;
-  if (f.read((uint8_t*)&h, sizeof(h)) != sizeof(h) || h.magic != kMagic) { f.close(); return false; }
-  // average / max heart rate from the samples
-  uint32_t hrSum = 0, hrN = 0, hrMax = 0;
-  Sample sm;
-  // Distance per point: from the belt speed, scaled so the total matches the treadmill's counter. The counter itself
-  // moves in 10 m steps on many treadmills, which Strava turns into a wobbling pace (30 m, 30 m, 40 m per 10 s).
-  double integ = 0;
-  uint32_t prevT = 0;
-  uint16_t prevSp = 0;
-  uint16_t n = 0;
-  for (uint16_t i = 0; i < h.n && f.read((uint8_t*)&sm, sizeof(sm)) == sizeof(sm); i++, n++) {
-    if (sm.hr) { hrSum += sm.hr; hrN++; hrMax = max<uint32_t>(hrMax, sm.hr); }
-    if (i) integ += (prevSp + sm.speed100) / 2.0 / 360.0 * (sm.t - prevT);
-    prevT = sm.t;
-    prevSp = sm.speed100;
-  }
-  // the counter after the last sample is in h.distM; distance up to the last sample from the counter itself
-  f.seek(sizeof(h) + (size_t)(n ? n - 1 : 0) * sizeof(Sample));
-  uint32_t lastCounter = 0;
-  if (n && f.read((uint8_t*)&sm, sizeof(sm)) == sizeof(sm)) lastCounter = sm.distM;
-  double scale = integ > 50 ? lastCounter / integ : 0;
-  bool smooth = scale > 0.7 && scale < 1.4;  // else (odd data): the counter as it is
-  f.seek(sizeof(h));
+// A stored track for an export: the summary first, then the points.
+class TrackExport {
+ public:
   bridge::TcxLap lap;
-  lap.start = h.start;
-  lap.timeS = h.timeS;
-  lap.distM = h.distM;
-  lap.maxSpeed100 = h.max100;
-  lap.kcal = h.kcal;
-  lap.steps = h.steps;
-  if (hrN) {
-    lap.avgHr = (uint8_t)((hrSum + hrN / 2) / hrN);
-    lap.maxHr = (uint8_t)hrMax;
+  uint16_t n = 0;  // points
+  bool open(uint32_t start) {
+    if (!rd_.open(start)) return false;
+    const TrackHdr& h = rd_.h;
+    uint32_t hrSum = 0, hrN = 0;
+    // Distance per point: from the belt speed, scaled so the total matches the treadmill's counter. The counter itself
+    // moves in 10 m steps on many treadmills, which Strava turns into a wobbling pace (30 m, 30 m, 40 m per 10 s).
+    double integ = 0;
+    uint32_t counter = 0;
+    Sample sm;
+    for (; rd_.next(sm); n++) {
+      if (sm.hr) hrSum += sm.hr, hrN++, lap.maxHr = max<uint8_t>(lap.maxHr, sm.hr);
+      integ += run(sm);
+      counter = sm.distM;
+    }
+    started_ = false;
+    // the counter after the last sample is in h.distM; distance up to the last sample from the counter itself
+    scale_ = integ > 50 ? counter / integ : 0;
+    if (scale_ <= 0.7 || scale_ >= 1.4) scale_ = 0;  // odd data: the counter as it is
+    if (hrN) lap.avgHr = (uint8_t)((hrSum + hrN / 2) / hrN);
+    lap.start = h.start;
+    lap.timeS = h.timeS;
+    lap.distM = h.distM;
+    lap.maxSpeed100 = h.max100;
+    lap.kcal = h.kcal;
+    lap.steps = h.steps;
+    return rd_.rewind();
   }
-  onLap(lap, n);
-  double run = 0;
-  prevT = 0;
-  prevSp = 0;
-  for (uint16_t i = 0; i < n && f.read((uint8_t*)&sm, sizeof(sm)) == sizeof(sm); i++) {
-    if (i) run += (prevSp + sm.speed100) / 2.0 / 360.0 * (sm.t - prevT);
-    prevT = sm.t;
-    prevSp = sm.speed100;
-    bridge::TcxPoint p;
+  bool next(bridge::TcxPoint& p, int8_t& incline) {
+    Sample sm;
+    if (!rd_.next(sm)) return false;
+    dist_ += run(sm);
     p.t = sm.t;
-    p.distM = smooth ? run * scale : sm.distM;
+    p.distM = scale_ > 0 ? dist_ * scale_ : sm.distM;
     p.speed100 = sm.speed100;
     p.hr = sm.hr;
-    onPoint(p, sm.incline);
+    incline = sm.incline;
+    return true;
   }
-  f.close();
-  return true;
-}
+
+ private:
+  // metres since the sample before this one, from the speed
+  double run(const Sample& sm) {
+    double d = started_ && sm.t >= prevT_ ? (prevSp_ + sm.speed100) / 2.0 / 360.0 * (sm.t - prevT_) : 0;
+    started_ = true;
+    prevT_ = sm.t;
+    prevSp_ = sm.speed100;
+    return d;
+  }
+  TrackReader rd_;
+  double scale_ = 0, dist_ = 0;
+  uint16_t prevT_ = 0, prevSp_ = 0;
+  bool started_ = false;
+};
 
 int32_t tzOffset(uint32_t at) {
   time_t t = at;
@@ -539,27 +594,23 @@ int32_t tzOffset(uint32_t at) {
 
 }  // namespace
 
-bool statsTcx(uint32_t start, const std::function<void(const String&)>& out) {
-  bridge::TcxLap lap;
-  String o;
-  bool ok = readTrack(
-      start,
-      [&](const bridge::TcxLap& l, uint16_t) {
-        lap = l;
-        out(bridge::tcxHead(lap).c_str());
-      },
-      [&](const bridge::TcxPoint& p, int8_t) {
-        o += bridge::tcxPoint(lap, p).c_str();
-        if (o.length() > 1200) { out(o); o = ""; }
-      });
-  if (!ok) return false;
-  o += bridge::tcxTail(lap).c_str();
-  out(o);
+bool statsTcx(uint32_t start, TextSink& out) {
+  TrackExport t;
+  if (!t.open(start)) return false;
+  std::string s = bridge::tcxHead(t.lap);
+  out.write(s.data(), s.size());
+  bridge::TcxPoint p;
+  int8_t incline;
+  char b[bridge::kTcxPointMax];
+  while (t.next(p, incline)) out.write(b, bridge::tcxPoint(t.lap, p, b));
+  s = bridge::tcxTail(t.lap);
+  out.write(s.data(), s.size());
   return true;
 }
 
-bool statsFit(uint32_t start, size_t& size, const std::function<void(const uint8_t*, size_t)>& out) {
-  bridge::FitWriter* w = nullptr;
+bool statsFit(uint32_t start, const std::function<void(const uint8_t*, size_t)>& out) {
+  TrackExport t;
+  if (!t.open(start)) return false;
   uint8_t buf[256];
   size_t nb = 0;
   auto sink = [&](const uint8_t* p, size_t n) {
@@ -572,26 +623,21 @@ bool statsFit(uint32_t start, size_t& size, const std::function<void(const uint8
       if (nb == sizeof(buf)) { out(buf, nb); nb = 0; }
     }
   };
-  bool ok = readTrack(
-      start,
-      [&](const bridge::TcxLap& lap, uint16_t n) {
-        size = bridge::FitWriter::fileSize(n);
-        bool walk = lap.timeS && lap.distM * 3.6 / lap.timeS < 7.0;  // same rule as the uploads
-        w = new bridge::FitWriter(sink, lap, walk, n, tzOffset(lap.start));
-      },
-      [&](const bridge::TcxPoint& p, int8_t incline) { w->point(p, incline); });
-  if (!ok) { delete w; return false; }
-  w->finish();
-  delete w;
+  bool walk = t.lap.timeS && t.lap.distM * 3.6 / t.lap.timeS < 7.0;  // same rule as the uploads
+  bridge::FitWriter w(sink, t.lap, walk, t.n, tzOffset(t.lap.start));
+  bridge::TcxPoint p;
+  int8_t incline;
+  while (t.next(p, incline)) w.point(p, incline);
+  w.finish();
   if (nb) out(buf, nb);
   return true;
 }
 
 bool statsFitSize(uint32_t start, size_t& size) {
-  bool ok = readTrack(
-      start, [&](const bridge::TcxLap&, uint16_t n) { size = bridge::FitWriter::fileSize(n); },
-      [](const bridge::TcxPoint&, int8_t) {});
-  return ok;
+  TrackExport t;
+  if (!t.open(start)) return false;
+  size = bridge::FitWriter::fileSize(t.n);
+  return true;
 }
 
 bool statsWorkoutLap(uint32_t start, bridge::TcxLap& lap) {
@@ -608,16 +654,13 @@ bool statsWorkoutLap(uint32_t start, bridge::TcxLap& lap) {
       found = true;
       break;
     }
-  // heart rate (and the rest, if the history no longer has it) from the stored track
-  readTrack(
-      start,
-      [&](const bridge::TcxLap& l, uint16_t) {
-        if (!found) lap = l;
-        lap.avgHr = l.avgHr;
-        lap.maxHr = l.maxHr;
-        found = true;
-      },
-      [](const bridge::TcxPoint&, int8_t) {});
+  TrackExport t;  // heart rate (and the rest, if the history no longer has it) from the stored track
+  if (t.open(start)) {
+    if (!found) lap = t.lap;
+    lap.avgHr = t.lap.avgHr;
+    lap.maxHr = t.lap.maxHr;
+    found = true;
+  }
   return found;
 }
 
@@ -633,50 +676,31 @@ bool statsWorkoutInfo(uint32_t start, uint32_t& timeS, float& avgKmh) {
 
 // The current workout for the graph, so a page opened during (or shortly after) a workout shows it from the
 // start. Sample times are workout seconds: "ago" counts back from the newest sample.
-String statsTrackJson() {
-  String j = "{\"active\":" + String(gActive ? "true" : "false") + ",\"s\":[";
-  if (gActive && gSamples) {
-    j.reserve(24 * gNSamples + 40);
-    for (int i = 0; i < gNSamples; i++) {
-      const Sample& s = gSamples[i];
-      if (i) j += ",";
-      j += "[" + String(gCur.timeS > s.t ? gCur.timeS - s.t : 0) + "," + String(s.speed100 / 100.0, 1) + "," + String(s.incline) +
-           "," + String(s.hr) + "]";
-    }
+void statsTrackJson(TextSink& out) {
+  out.put("{\"active\":%,\"s\":[", {gActive});
+  for (int i = 0; gActive && gSamples && i < gNSamples; i++) {
+    const Sample& s = gSamples[i];
+    out.put("%[%,%,%,%]", {i ? "," : "", gCur.timeS > s.t ? gCur.timeS - s.t : 0, {s.speed100 / 100.0, 1}, s.incline, s.hr});
   }
-  return j + "]}";
+  out.put("]}");
 }
 
-String statsWorkoutJson(uint32_t start) {
+bool statsWorkoutJson(uint32_t start, TextSink& out) {
   const Record* r = nullptr;
   for (int i = 0; i < gHistCount; i++)
     if (gHist[i].start == start) r = &gHist[i];
-  File f;
-  TrackHdr h{};
-  bool track = gFs && start && (f = LittleFS.open(trackPath(start), "r")) &&
-               f.read((uint8_t*)&h, sizeof(h)) == sizeof(h) && h.magic == kMagic;
-  if (!r && !track) {
-    if (f) f.close();
-    return "";
-  }
-  uint32_t timeS = r ? r->timeS : h.timeS, distM = r ? r->distanceM : h.distM, kcal = r ? r->kcal : h.kcal,
-           steps = r ? r->steps : h.steps;
-  float avg = (r ? r->avg100 : h.avg100) / 100.0f, mx = (r ? r->max100 : h.max100) / 100.0f;
-  String j;
-  j.reserve(track ? 28 * h.n + 200 : 200);
-  j = "{\"start\":\"" + statsIsoTime(start) + "\",\"time_s\":" + String(timeS) + ",\"dist_m\":" + String(distM) +
-      ",\"kcal\":" + String(kcal) + ",\"steps\":" + String(steps) + ",\"avg_kmh\":" + String(avg, 2) +
-      ",\"max_kmh\":" + String(mx, 1) + ",\"s\":[";
-  if (track) {
-    Sample sm;
-    for (uint16_t i = 0; i < h.n && f.read((uint8_t*)&sm, sizeof(sm)) == sizeof(sm); i++) {
-      if (i) j += ',';
-      j += '[' + String(sm.t) + ',' + String(sm.speed100 / 100.0, 2) + ',' + String(sm.incline) + ',' + String(sm.hr) +
-           ',' + String(sm.distM) + ']';
-    }
-    f.close();
-  }
-  return j + "]}";
+  TrackReader rd;
+  bool track = rd.open(start);
+  if (!r && !track) return false;
+  const TrackHdr& h = rd.h;
+  out.put("{\"start\":\"%\",\"time_s\":%,\"dist_m\":%,\"kcal\":%,\"steps\":%,\"avg_kmh\":%,\"max_kmh\":%,\"s\":[",
+          {statsIsoTime(start), r ? r->timeS : h.timeS, r ? r->distanceM : h.distM, r ? r->kcal : h.kcal, r ? r->steps : h.steps,
+           {(r ? r->avg100 : h.avg100) / 100.0f, 2}, {(r ? r->max100 : h.max100) / 100.0f, 1}});
+  Sample sm;
+  for (int i = 0; track && rd.next(sm); i++)
+    out.put("%[%,%,%,%,%]", {i ? "," : "", sm.t, {sm.speed100 / 100.0, 2}, sm.incline, sm.hr, sm.distM});
+  out.put("]}");
+  return true;
 }
 
 bool statsDeleteWorkout(uint32_t start) {
@@ -688,7 +712,7 @@ bool statsDeleteWorkout(uint32_t start) {
       gHistCount--, i--, found = true;
     }
   if (found) saveHistory();
-  bool file = gFs && LittleFS.exists(trackPath(start)) && LittleFS.remove(trackPath(start));
+  bool file = removeTrack(start);
   if (found || file) {
     stravaForget(start);
     logf("STATS: workout of %s deleted from the history", statsIsoTime(start).c_str());
@@ -698,10 +722,9 @@ bool statsDeleteWorkout(uint32_t start) {
 
 // ---------- backup ----------
 
-String statsBackupJson() {
-  return "{\"dist_m\":" + String(gTot.distanceM, 0) + ",\"total_kcal\":" + String(gTot.kcal, 0) + ",\"total_time_s\":" +
-         String(gTot.timeS) + ",\"total_steps\":" + String(gTot.steps) + ",\"total_workouts\":" + String(gTot.workouts) +
-         ",\"maint_m\":" + String(gMaintM, 0) + ",\"maint_date\":" + String(gMaintDate) + "}";
+void statsBackupJson(String& j) {
+  put(j, "{\"dist_m\":%,\"total_kcal\":%,\"total_time_s\":%,\"total_steps\":%,\"total_workouts\":%,\"maint_m\":%,\"maint_date\":%}",
+      {{gTot.distanceM, 0}, {gTot.kcal, 0}, gTot.timeS, gTot.steps, gTot.workouts, {gMaintM, 0}, gMaintDate});
 }
 
 bool statsRestoreJson(const String& j) {

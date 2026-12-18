@@ -54,6 +54,7 @@ struct Settings {
   // Web / OTA
   String adminPass;       // web login "admin" + Wi-Fi firmware upload           [restart for OTA]
   String wifiTreadmill;   // iFit Wi-Fi console address ("" = off: the treadmill is found over Bluetooth) [restart]
+  bool simulator;         // with debug: a simulated treadmill instead of a real one; off again after a power cut [restart]
   bool debug;             // debug tools on the web page (raw FitShow command, raw links, every brand frame in the log); default off
   bool webLogin;          // ask for the password on the web pages (default on); OTA always needs it
   // Strava: the user's own API app (strava.com/settings/api)
@@ -90,8 +91,8 @@ void settingsReset();
 void settingsSetRequireArm(bool on);  // from Home Assistant (switch "Arming required")
 void settingsSetWifi(const String& ssid, const String& pass);  // from the setup page
 void settingsSetAdminPassword(const String& pass);           // first start
-String settingsJson();  // passwords are never returned, only whether they are set
-String settingsBackupJson();  // like settingsJson, plus the Wi-Fi and MQTT passwords (not the admin password)
+void settingsJson(String& j);  // passwords are never returned, only whether they are set
+void settingsBackupJson(String& j);  // like settingsJson, plus the Wi-Fi and MQTT passwords (not the admin password)
 // Restores settings from a backup / settings JSON (flat keys, as settingsBackupJson writes them).
 bool settingsFromJson(const String& json, bool& restartNeeded, String& error);
 // Value of "key" in flat JSON text (string unescaped, numbers / true / false as text). False if missing.
