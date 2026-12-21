@@ -699,27 +699,28 @@ function showTargets(){$('tsp').innerHTML=tSpeed.toFixed(1)+'<small> km/h</small
  document.querySelectorAll('#spchips button,#tm-sp button').forEach(b=>b.classList.toggle('sel',+b.dataset.v===tSpeed));
  document.querySelectorAll('#inchips button').forEach(b=>b.classList.toggle('sel',+b.dataset.v===tInc))}
 // A change shows at once as the new setpoint (blue) in the big numbers, and after HOLD ms as the measured value again.
-const HOLD=4000,wait=ms=>new Promise(r=>setTimeout(r,ms));let holdSp=0,holdIn=0,want=null,sending=false,seenSp=0,seenAt=0,seenIn=0,seenInAt=0;
+const HOLD=4000,wait=ms=>new Promise(r=>setTimeout(r,ms));let holdSp=0,holdIn=0,want=null,sending=false,wantSp=false,wantIn=false;
 const held=t=>Date.now()-t<HOLD&&(running()||extRun());
 const shownSp=m=>held(holdSp)?tSpeed:m.speed,shownIn=m=>held(holdIn)?tInc:+m.inc;
 function bigNumbers(){if(!S)return;const m=metrics(S);$('speed').innerHTML=shownSp(m).toFixed(1)+'<small>km/h</small>';$('t-inc').innerHTML=shownIn(m).toFixed(0)+'<small>%</small>';
  for(const [id,t] of [['speed',holdSp],['tm-spd',holdSp],['t-inc',holdIn],['tm-inc',holdIn]])$(id).classList.toggle('setp',held(t));renderTablet(S)}
-function noHold(){want=null;holdSp=holdIn=0;bigNumbers()}
+function noHold(){want=null;wantSp=wantIn=false;holdSp=holdIn=0;bigNumbers()}
 // The first tap goes out at once; during quick taps only the newest value follows, one request at a time.
 async function sendTargets(){if(sending)return;sending=true;
- while(want){const u=want;want=null;const ok=await Promise.race([post(u),wait(3000)]);if(ok===false&&!want)noHold();await wait(200)}sending=false}
-function setTarget(sp,inc){const a=tSpeed,b=tInc;tSpeed=clampSp(sp);tInc=clampIn(inc);showTargets();dirty=Date.now();
- if(tSpeed!==a||held(holdSp))holdSp=dirty;if(tInc!==b||held(holdIn))holdIn=dirty;
- if(running()||paused()||extRun()){want='/api/control/target?speed='+tSpeed+'&incline='+tInc;sendTargets()}
+ while(want){const u=want;want=null;wantSp=wantIn=false;const ok=await Promise.race([post(u),wait(3000)]);if(ok===false&&!want)noHold();await wait(200)}sending=false}
+// Only the value you change is sent (null = not this one): the bridge keeps the other as it is, also when a program step
+// or the treadmill's own buttons changed it a moment ago.
+function setTarget(sp,inc){dirty=Date.now();if(sp!==null){tSpeed=clampSp(sp);holdSp=dirty;wantSp=true}if(inc!==null){tInc=clampIn(inc);holdIn=dirty;wantIn=true}showTargets();
+ if(running()||paused()||extRun()){want='/api/control/target?'+[wantSp?'speed='+tSpeed:'',wantIn?'incline='+tInc:''].filter(Boolean).join('&');sendTargets()}else wantSp=wantIn=false;
  clearTimeout(sendT);sendT=setTimeout(bigNumbers,HOLD+20);bigNumbers();if(S&&S.program&&S.program.active)renderProg(S.program)}
-document.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>setTarget(tSpeed+ +b.dataset.sp,tInc));
-document.querySelectorAll('[data-in]').forEach(b=>b.onclick=()=>setTarget(tSpeed,tInc+ +b.dataset.in));
+document.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>setTarget(tSpeed+ +b.dataset.sp,null));
+document.querySelectorAll('[data-in]').forEach(b=>b.onclick=()=>setTarget(null,tInc+ +b.dataset.in));
 function chips(){const key=lim.speed_presets+'|'+lim.incline_presets+'|'+lim.max_kmh+'|'+lim.max_incline;if(key===presetKey)return;presetKey=key;
  const L=(s,max)=>String(s||'').split(',').map(Number).filter(v=>!isNaN(v)&&v<=max);
  $('tm-sp').innerHTML=$('spchips').innerHTML=L(lim.speed_presets,lim.max_kmh).map(v=>'<button data-v="'+v+'">'+v+'</button>').join('');
  $('inchips').innerHTML=L(lim.incline_presets,lim.max_incline).map(v=>'<button data-v="'+v+'">'+v+' %</button>').join('');
- document.querySelectorAll('#spchips button,#tm-sp button').forEach(b=>b.onclick=()=>setTarget(+b.dataset.v,tInc));
- $('inchips').querySelectorAll('button').forEach(b=>b.onclick=()=>setTarget(tSpeed,+b.dataset.v));showTargets()}
+ document.querySelectorAll('#spchips button,#tm-sp button').forEach(b=>b.onclick=()=>setTarget(+b.dataset.v,null));
+ $('inchips').querySelectorAll('button').forEach(b=>b.onclick=()=>setTarget(null,+b.dataset.v));showTargets()}
 $('b-stop').onclick=()=>{noHold();post('/api/control/stop');toast('STOP sent')};
 $('b-pause').onclick=async()=>{if(paused()){if(await post('/api/control/resume'))toast(T('Resuming at {v} km/h',{v:tSpeed.toFixed(1)}));refresh()}
  else{noHold();post('/api/control/stop?pause=1');toast('Pause sent')}};
@@ -728,8 +729,8 @@ $('b-start').onclick=async()=>{if(await post('/api/control/start?speed='+tSpeed)
  if(tInc)setTimeout(()=>post('/api/control/target?speed='+tSpeed+'&incline='+tInc),300)}refresh()};
 document.addEventListener('keydown',e=>{if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)||tab!=='workout'&&e.key!=='Escape')return;
  if(e.key===' '||e.key==='Escape'){e.preventDefault();$('b-stop').click()}
- else if(e.key==='ArrowUp'){e.preventDefault();setTarget(tSpeed+.1,tInc)}else if(e.key==='ArrowDown'){e.preventDefault();setTarget(tSpeed-.1,tInc)}
- else if(e.key==='ArrowRight')setTarget(tSpeed,tInc+1);else if(e.key==='ArrowLeft')setTarget(tSpeed,tInc-1)});
+ else if(e.key==='ArrowUp'){e.preventDefault();setTarget(tSpeed+.1,null)}else if(e.key==='ArrowDown'){e.preventDefault();setTarget(tSpeed-.1,null)}
+ else if(e.key==='ArrowRight')setTarget(null,tInc+1);else if(e.key==='ArrowLeft')setTarget(null,tInc-1)});
 // live data
 // After a pause on a treadmill without a pause of its own, its counters start at 0 again: the bridge's workout adds up.
 function metrics(j){const m=metrics0(j),c=j.stats&&j.stats.active&&j.stats.current;
@@ -737,7 +738,7 @@ function metrics(j){const m=metrics0(j),c=j.stats&&j.stats.active&&j.stats.curre
 function metrics0(j){const f=j.ftms_data||{},s=j.fitshow_status||{},fr=o=>o.age_ms!==undefined&&o.age_ms<5000,F=fr(f)?f:{},X=fr(s)?s:{};
  return{speed:F.kmh??X.kmh??0,inc:F.incline_pct??X.incline??0,dist:F.distance_m??X.distance_raw??0,secs:F.seconds??X.seconds??0,
  kcal:F.kcal??0,hr:(j.hr_strap&&j.hr_strap.bpm)||F.hr||X.hr||0,steps:X.steps??0,state:X.state||(F.kmh>0?'running':'–'),src:[fr(f)?'FTMS':null,fr(s)?(j.brand||'FitShow'):null].filter(Boolean).join(' + ')}}
-function render(j){S=j;const c=j.control,m=metrics(j);if(m.speed!==seenSp){seenSp=m.speed;seenAt=Date.now()}if(+m.inc!==seenIn){seenIn=+m.inc;seenInAt=Date.now()}bigNumbers();lim=c.limits||lim;chips();
+function render(j){S=j;const c=j.control,m=metrics(j);bigNumbers();lim=c.limits||lim;chips();
  if(!render.done){render.done=1;tSpeed=clampSp(lim.start_kmh||c.target_kmh||2);showTargets()}
  $('ver').textContent='v'+j.version+(j.update&&j.update.available?' · '+T('update')+' '+j.update.latest:'');{const tn=j.connected?(j.treadmill||'').replace(/^connected to /,''):'',mm=tn.match(/^'([^']*)'/);$('tmname').textContent=mm?mm[1]:tn;$('tmname').title=tn}$('hbs').textContent=lim.heartbeat_s;$('hbhint').style.display=lim.auto_stop===false?'none':'';
  pill('p-tm',j.connected?'on':'off');pill('p-app',j.app_connected?'on':'');
@@ -762,13 +763,8 @@ function render(j){S=j;const c=j.control,m=metrics(j);if(m.speed!==seenSp){seenS
  $('src').textContent=m.src?(T('Data')+': '+m.src+(j.app_connected?' · '+T('app connected through the bridge'):'')):'No live data';
  const arm=$('b-arm'),needArm=lim.require_arm!==false;arm.style.display=needArm?'':'none';$('armhint').style.display=needArm?'':'none';arm.classList.toggle('armed',c.armed);arm.textContent=c.armed?(T('Armed')+' '+fmtT(c.armed_left_s)):'Arm';
  $('b-start').disabled=!((c.armed||!needArm)&&c.phase==='idle'&&j.connected&&!j.app_connected);
- if((running()||paused())&&Date.now()-dirty>4000){
-  // changed with the treadmill's own buttons: the next tap counts from the speed it really runs
-  const own=c.phase==='running'&&m.speed>=1&&Math.abs(m.speed-c.target_kmh)>.3&&Date.now()-seenAt>3000;
-  // the same for the incline, once it has stood still for 5 s (not while the incline motor is still moving): else a
-  // speed tap would send the old target incline along and the treadmill would go back to it
-  const ownIn=c.phase==='running'&&isFinite(+m.inc)&&Math.round(+m.inc)!==c.target_incline&&Date.now()-seenInAt>5000;
-  tSpeed=clampSp(own?m.speed:c.target_kmh);tInc=clampIn(ownIn?+m.inc:c.target_incline);showTargets()}
+ // now_*: the bridge's target, or your own value from the treadmill's buttons (control.cpp decides): the next tap counts from it
+ if((running()||paused())&&Date.now()-dirty>4000){tSpeed=clampSp(c.now_kmh??c.target_kmh);tInc=clampIn(c.now_incline??c.target_incline);showTargets()}
  else if(extRun()&&Date.now()-dirty>4000){tSpeed=clampSp(m.speed);tInc=clampIn(m.inc);showTargets()}
  const msg=$('msg');if(j.app_connected&&!running())banner(msg,T(appRun()?'App workout: speed and incline changes here are sent to the treadmill too.':'An app is connected: start the workout in the app.')+' '+T(!j.connected?'':j.stop_by==='console'?'This treadmill can only be stopped on its own console.':j.stop_by==='paddle'?'STOP here waits for a push on the treadmill\'s paddle.':'STOP works here too.'),'info');
  else if(msg.classList.contains('info'))banner(msg,'');
@@ -1184,11 +1180,10 @@ function countdown(P){let t='';const run=S&&S.control&&S.control.phase==='runnin
   if(what){const n=g?(g.s0??v):P.end_kmh,up=n>v+.25?'▲ ':n<v-.25?'▼ ':'';t='<span>'+up+escH(what)+'</span><b>'+T('in {s} s',{s:left})+'</b>'}}
  const e=$('pcd'),c=$('pchart');for(const x of [e,$('tm-cd')]){x.classList.toggle('on',!!t);if(x._t!==t)x.innerHTML=x._t=t}
  if(t){e.style.top=c.offsetTop+'px';e.style.height=c.offsetHeight+'px'}}
-let PLAN=null,PACT=[],PPOS=null,POWN=null,incSeen=0,incAt=0;
+let PLAN=null,PACT=[],PPOS=null,POWN=null;
 // What the belt is set to now, if that is not what the program asks: changed here, in Home Assistant, or (once it has settled) on the treadmill.
-function ownValues(P,g){if(!S||!S.control||S.control.phase!=='running')return null;const c=S.control,m=metrics(S),t=Date.now();if(+m.inc!==incSeen){incSeen=+m.inc;incAt=t}
- const con=!held(holdSp)&&m.speed>=1&&t-seenAt>3000&&Math.abs(m.speed-c.target_kmh)>.3,coi=!held(holdIn)&&t-incAt>5000&&t-dirty>9000&&Math.round(m.inc)!==c.target_incline;
- const sp=held(holdSp)?tSpeed:con?m.speed:c.target_kmh,inc=held(holdIn)?tInc:coi?Math.round(m.inc):c.target_incline,flat=!g||(!g.hr&&g.s0===g.s1);
+function ownValues(P,g){if(!S||!S.control||S.control.phase!=='running')return null;const c=S.control;
+ const sp=held(holdSp)?tSpeed:c.now_kmh??c.target_kmh,inc=held(holdIn)?tInc:c.now_incline??c.target_incline,flat=!g||(!g.hr&&g.s0===g.s1);
  return Math.abs(sp-P.target_kmh)>(flat?.04:.3)||Math.abs(inc-P.target_incline)>(g&&g.i0!==g.i1?1:0)?{sp,inc,to:g?g.x+g.len:0}:null}
 // The part before the page was open (or while the phone slept): from the bridge's own recording of this workout, counted
 // back from the place in the program. After a skipped step only the current step is certain.
@@ -1297,13 +1292,15 @@ let wakeLock=null,awakeVid=null,awakeTick=0;
 async function keepAwake(on){
  if(!on){try{if(wakeLock)wakeLock.release()}catch(e){}wakeLock=null;clearInterval(awakeTick);
   if(awakeVid){awakeVid.pause();awakeVid.srcObject=null;awakeVid.remove();awakeVid=null}return}
- if(navigator.wakeLock&&window.isSecureContext){try{wakeLock=await navigator.wakeLock.request('screen')}catch(e){}return}
+ if(navigator.wakeLock&&window.isSecureContext){try{const w=await navigator.wakeLock.request('screen');
+  if(!$('tm').classList.contains('open')||wakeLock&&!wakeLock.released)w.release();else wakeLock=w}catch(e){}return}  // closed while asking: let go
  if(!awakeVid){const c=document.createElement('canvas');if(!c.captureStream)return;c.width=c.height=2;const g=c.getContext('2d');
   const v=document.createElement('video');v.muted=v.loop=v.playsInline=true;v.setAttribute('muted','');v.setAttribute('playsinline','');
   v.setAttribute('aria-hidden','true');v.style.cssText='position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none';
   v.srcObject=c.captureStream(2);document.body.appendChild(v);awakeVid=v;let n=0;
   awakeTick=setInterval(()=>{g.fillStyle=n++&1?'#000':'#010101';g.fillRect(0,0,2,2)},500)}  // a stream sends frames only when the canvas changes
- try{await awakeVid.play()}catch(e){}}
+ try{await awakeVid.play()}catch(e){}}  // refused without a tap (Low Power Mode): the next tap tries again
+document.addEventListener('click',()=>{if(awakeVid&&awakeVid.paused)awakeVid.play().catch(()=>{})});
 // the browser drops the wake lock (and may pause the video) when the page is hidden: take it again on return
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&$('tm').classList.contains('open'))keepAwake(true)});
 async function tmOpen(){$('tm').classList.add('open');if(tab!=='workout')show('workout');history.replaceState(null,'','#tablet');
@@ -1317,8 +1314,8 @@ if(window.IntersectionObserver)new IntersectionObserver(es=>es.forEach(e=>$('b-f
 $('tm-stop').onclick=()=>$('b-stop').click();
 $('tm-pz').onclick=()=>$('b-pause').click();
 // +/− change the speed while the belt runs; while idle they set the start speed and the big button starts
-document.querySelectorAll('[data-tsp]').forEach(b=>b.onclick=()=>setTarget(tSpeed+ +b.dataset.tsp,tInc));
-document.querySelectorAll('[data-tin]').forEach(b=>b.onclick=()=>setTarget(tSpeed,tInc+ +b.dataset.tin));
+document.querySelectorAll('[data-tsp]').forEach(b=>b.onclick=()=>setTarget(tSpeed+ +b.dataset.tsp,null));
+document.querySelectorAll('[data-tin]').forEach(b=>b.onclick=()=>setTarget(null,tInc+ +b.dataset.tin));
 function renderTablet(j){if(!$('tm').classList.contains('open'))return;const m=metrics(j),c=j.control,run=running()||m.speed>0;
  const now=new Date();$('tm-clock').textContent=pad(now.getHours())+':'+pad(now.getMinutes());
  $('tm-name').textContent=!j.connected?'treadmill not connected':j.simulator?'SIMULATOR':'';

@@ -377,10 +377,11 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
     float spd = 0;
     int inc = 0;
     if (ph == Phase::Running || ph == Phase::Starting) {
-      // Change only what HA changed: the other value stays at the bridge's current target (a program step, or a
-      // change from the page), not at HA's own last value.
-      if (c == "speed") gWantIncline = controlTargetIncline();
-      else gWantSpeed = controlTargetSpeed();
+      // Change only what HA changed: the other value stays what the belt is set to now (a program step, a change from
+      // the page or on the treadmill itself), not HA's own last value.
+      controlCurrent(spd, inc);
+      if (c == "speed") gWantIncline = inc;
+      else gWantSpeed = spd;
       if (!controlSetTarget(gWantSpeed, gWantIncline, err)) logf("MQTT: target refused: %s", err.c_str());
     } else if (ph == Phase::Idle && (relayAppConnected() || (controlReported(spd, inc) && spd > 0))) {
       // Started in an app or on the treadmill itself: change only what HA changed, keep the other value as the

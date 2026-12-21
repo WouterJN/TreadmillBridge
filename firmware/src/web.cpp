@@ -527,7 +527,12 @@ static void handleResume() {
 static void handleTarget() {
   if (!requireAuth()) return;
   String err;
-  if (!controlSetTarget(server.arg("speed").toFloat(), server.arg("incline").toInt(), err)) return sendErr(409, err);
+  float speed;
+  int incline;
+  controlCurrent(speed, incline);  // a value that is not in the request stays as it is
+  if (server.hasArg("speed")) speed = server.arg("speed").toFloat();
+  if (server.hasArg("incline")) incline = (int)lroundf(server.arg("incline").toFloat());
+  if (!controlSetTarget(speed, incline, err)) return sendErr(409, err);
   sendOk();
 }
 

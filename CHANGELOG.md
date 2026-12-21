@@ -3,6 +3,23 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [0.20.3] - 2026-12-21
+
+### Fixed
+- Changing only the speed or only the incline now leaves the other one as the belt really has it, from the dashboard
+  and from Home Assistant, also when you changed it on the treadmill's own buttons. Before, a change of the incline in
+  Home Assistant could bring back an earlier, higher speed after you had slowed down on the treadmill.
+- On a treadmill that does not report its incline, a speed change on the dashboard could set the incline to 0
+  (since 0.20.2).
+- A speed change right after a program step could undo the new incline of that step.
+- The bridge no longer reconnects Wi-Fi, or switches to a stronger access point, while an app is connected over Wi-Fi
+  or while someone walks on a belt that was started on the treadmill itself.
+- Tablet mode: when the browser refuses to keep the screen on at first, the next tap tries again; and closing tablet
+  mode right after opening it no longer keeps the screen on.
+
+### Changed
+- `POST /api/control/target` accepts only `speed` or only `incline`: the value that is left out stays as it is.
+
 ## [0.20.2] - 2026-12-21
 
 ### New

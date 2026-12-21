@@ -27,6 +27,9 @@ float controlMaxSpeed();  // effective: settings, capped by the treadmill's own 
 int controlMaxIncline();
 float controlTargetSpeed();  // the speed the bridge last asked for
 int controlTargetIncline();   // the incline the bridge last asked for
+// What the belt is set to now: the bridge's target, or your own value when you changed it on the treadmill (or the
+// bridge did not start the belt). Change only speed or only incline? Send this for the other one.
+void controlCurrent(float& speedKmh, int& incline);
 // pause = FitShow 53 0A / FTMS 08 02: the belt stops, the workout can be resumed. Always allowed.
 void controlStop(bool pause, const char* reason);
 

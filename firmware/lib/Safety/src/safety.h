@@ -44,6 +44,28 @@ class ConsoleWatch {
   bool spdReached_ = false, incReached_ = false;
 };
 
+// ---- a value changed on the treadmill while the bridge runs the belt (control.cpp) ----
+// Speed and incline always go to the treadmill together. When only one of them is changed (page, Home Assistant), the
+// other one must stay what the belt really does: the bridge's target, or your own value from the treadmill's buttons.
+//  - speed: yours when it stands still (3 s) away from the target, from 4 s after the last send.
+//  - incline: also only after the belt first reached the target: an incline motor can start late, and some treadmills
+//    never report their incline (always 0).
+class OwnValues {
+ public:
+  void reset(uint32_t now) { *this = OwnValues(); spdSent_ = incSent_ = now; }
+  // The bridge sent these targets; prev* = the targets before.
+  void sent(uint32_t now, float speed, int incline, float prevSpeed, int prevIncline);
+  void tick(uint32_t now, float speed, int incline, float targetSpeed, int targetIncline);
+  float speed(float target) const { return ownSpd_ ? seenSpd_ : target; }
+  int incline(int target) const { return ownInc_ ? seenInc_ : target; }
+
+ private:
+  float seenSpd_ = -1;
+  int seenInc_ = -1000;
+  uint32_t spdSince_ = 0, incSince_ = 0, spdSent_ = 0, incSent_ = 0;
+  bool ownSpd_ = false, ownInc_ = false, incReached_ = false;
+};
+
 // ---- Zwift hills (relay.cpp) ----
 // Route gradient (0.01 %) x hill strength (%) -> whole incline %, never below 0 (downhill is flat), never above max.
 int zwiftIncline(int16_t grade100, int strengthPct, int maxIncline);

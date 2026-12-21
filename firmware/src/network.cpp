@@ -12,6 +12,7 @@
 #include "mqtt.h"
 #include "relay.h"
 #include "settings.h"
+#include "stats.h"
 #include "web.h"
 
 static const char* kHostname = "treadmill-bridge";
@@ -116,6 +117,15 @@ static void beginStation() {
   }
 }
 
+// Wi-Fi may drop for a few seconds: nobody walks (whoever started the belt) and no app is connected, over Bluetooth
+// or over Wi-Fi.
+static bool wifiMayDrop() {
+  float spd = 0;
+  int inc = 0;
+  return controlIdle() && !relayAppConnected() && !dirconConnected() && !statsWorkoutActive() &&
+         !(controlReported(spd, inc) && spd > 0);
+}
+
 // Roam check: the ESP32 does not roam by itself and an automatic reconnect can end up on a far access point.
 // Shortly after connecting and then every 10 minutes (only while the belt and the app are idle): scan, and if an
 // access point of the same network is clearly stronger, connect to that one (Wi-Fi drops for a few seconds).
@@ -136,7 +146,7 @@ static bool stationCredentials(String& ssid, String& pass) {
 
 static void roamLoop(uint32_t now) {
   if (WiFi.status() != WL_CONNECTED || gApActive) return;
-  bool idle = controlIdle() && !relayAppConnected();
+  bool idle = wifiMayDrop();
   if (!gRoamScanning) {
     if (!idle || (int32_t)(now - gNextRoamCheck) < 0) return;
     if (WiFi.scanComplete() == WIFI_SCAN_RUNNING) return;  // someone else is scanning (setup page)
@@ -172,13 +182,13 @@ static void roamLoop(uint32_t now) {
 
 // Wi-Fi that says it is connected but carries nothing: seen once for 10 minutes, without any Wi-Fi event, while the
 // MQTT broker could not be reached. After a minute of that (6 connects in a row found no broker) the bridge reconnects
-// Wi-Fi itself: at most every 10 minutes, and only while the belt is idle and no app is connected.
+// Wi-Fi itself: at most every 10 minutes, and only while nobody walks and no app is connected.
 static void silentWifiLoop(uint32_t now) {
   static uint32_t lastTry = 0;
   static bool tried = false;
   if (WiFi.status() != WL_CONNECTED || gApActive || mqttUnreachableInARow() < 6) return;
   if (tried && now - lastTry < 600000) return;
-  if (!controlIdle() || relayAppConnected()) return;
+  if (!wifiMayDrop()) return;
   tried = true;
   lastTry = now;
   logf("Wi-Fi: connected (%d dBm, access point %s, channel %d), but the MQTT broker was not found %u times in a row: "

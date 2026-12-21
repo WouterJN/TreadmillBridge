@@ -61,6 +61,7 @@ uint32_t gPausedSince = 0;
 bool gWasMoving = false;     // FTMS: a pause only counts if the belt was running
 float gLastSpeed = 0;        // last speed seen while the belt moved outside the bridge's control (console, app)
 int gLastIncline = 0;
+safety::OwnValues gOwn;      // speed / incline changed on the treadmill while the bridge runs the belt
 String gLastEvent = "idle";
 
 const char* protoName(Proto p) { return p == Proto::FitShow ? "fitshow" : p == Proto::Ftms ? "ftms" : "none"; }
@@ -375,6 +376,7 @@ bool controlSetTarget(float speedKmh, int incline, String& error, bool fromProgr
   if (!fromProgram) gLastHeartbeat = millis();  // a program on the bridge is not a sign that someone is watching
   if (!fromProgram)
     programUserTarget(gTargetSpeed, gTargetIncline, fabsf(gTargetSpeed - prevSpeed) > 0.04f, gTargetIncline != prevIncline);
+  gOwn.sent(millis(), gTargetSpeed, gTargetIncline, prevSpeed, prevIncline);
   if (gPhase == Phase::Running) sendTarget();  // while Starting it is sent once RUNNING
   event("target " + String(gTargetSpeed, 1) + " km/h incline " + String(gTargetIncline));
   return true;
@@ -404,6 +406,13 @@ void controlStop(bool pause, const char* reason) {
 // Runs every loop: follows the belt, repeats stops, runs the safety checks. See the phases at the top.
 void controlLoop() {
   uint32_t now = millis();
+  if (gPhase != Phase::Running) {
+    gOwn.reset(now);
+  } else {
+    float spd;
+    int inc;
+    if (controlReported(spd, inc)) gOwn.tick(now, spd, inc, gTargetSpeed, gTargetIncline);
+  }
   if (gPhase == Phase::Idle) {
     float spd;
     int inc;
@@ -538,11 +547,14 @@ void controlJson(String& j) {
   float speed = 0;
   bool moving = false, running = false;
   bool fresh = beltReport(speed, moving, running);
+  float nowSpeed;
+  int nowIncline;
+  controlCurrent(nowSpeed, nowIncline);
   put(j, "{\"phase\":\"%\",\"protocol\":\"%\",\"armed\":%,\"armed_left_s\":%,\"heartbeat_age_s\":%,\"run_s\":%,\"paused_s\":%,"
-         "\"target_kmh\":%,\"target_incline\":%,\"reported_kmh\":%,\"last_event\":\"%\",",
+         "\"target_kmh\":%,\"target_incline\":%,\"now_kmh\":%,\"now_incline\":%,\"reported_kmh\":%,\"last_event\":\"%\",",
       {phaseName(gPhase), protoName(gProto), armed(), armed() ? (gArmedUntil - now) / 1000 : 0, (now - gLastHeartbeat) / 1000,
        gPhase == Phase::Running ? (now - gRunSince) / 1000 : 0, gPhase == Phase::Paused ? (now - gPausedSince) / 1000 : 0,
-       {gTargetSpeed, 1}, gTargetIncline, fresh ? Arg(speed, 2) : Arg(nullptr), esc(gLastEvent)});
+       {gTargetSpeed, 1}, gTargetIncline, {nowSpeed, 1}, nowIncline, fresh ? Arg(speed, 2) : Arg(nullptr), esc(gLastEvent)});
   put(j, "\"limits\":{\"max_kmh\":%,\"max_incline\":%,\"max_run_s\":%,\"heartbeat_s\":%,\"auto_stop\":%,\"speed_presets\":\"%\","
          "\"incline_presets\":\"%\",\"start_kmh\":%,\"require_arm\":%,\"arm_s\":%}}",
       {{maxSpeed(), 1}, maxIncline(), cfg.maxRunMin * 60, cfg.heartbeatS, cfg.autoStop, cfg.speedPresets, cfg.inclinePresets,
@@ -553,6 +565,12 @@ float controlMaxSpeed() { return maxSpeed(); }
 int controlMaxIncline() { return maxIncline(); }
 float controlTargetSpeed() { return gTargetSpeed; }
 int controlTargetIncline() { return gTargetIncline; }
+
+void controlCurrent(float& speedKmh, int& incline) {
+  if (gPhase == Phase::Idle && controlReported(speedKmh, incline) && speedKmh > 0) return;
+  speedKmh = gOwn.speed(gTargetSpeed);
+  incline = gOwn.incline(gTargetIncline);
+}
 
 bool controlReported(float& speedKmh, int& incline) {
   fitshow::Status s;
