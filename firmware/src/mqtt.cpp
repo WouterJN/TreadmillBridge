@@ -10,6 +10,7 @@
 #include "fitshow.h"
 #include "ftms.h"
 #include "json.h"
+#include "health.h"
 #include "log.h"
 #include "relay.h"
 #include "program.h"
@@ -22,7 +23,6 @@
 
 namespace {
 
-const char* kBase = "treadmill_bridge";        // topic prefix
 const char* kAvail = "treadmill_bridge/availability";
 const char* kState = "treadmill_bridge/state";
 const char* kCmd = "treadmill_bridge/cmd/";    // + name
@@ -43,6 +43,7 @@ bool gStartedByHa = false;   // only then does MQTT keep the control heartbeat a
 float gWantSpeed = 0;  // set from cfg.startSpeed in mqttSetup
 int gWantIncline = 0;
 uint32_t gConnects = 0;
+uint16_t gUnreachable = 0;  // connects in a row that found no broker on the network (not a refused login)
 
 // Optional values: announced to HA only once a treadmill has actually sent them (other models may have them).
 enum Extra : uint16_t {
@@ -255,21 +256,6 @@ void discoveryStep() {
   logf("MQTT: discovery published%s", gRound == R_SEEN ? " (optional values)" : gRound == R_NUMBER ? " (speed range)" : "");
 }
 
-const char* resetReason() {
-  switch (esp_reset_reason()) {
-    case ESP_RST_POWERON: return "power on";
-    case ESP_RST_SW: return "software restart (update/restart)";
-    case ESP_RST_PANIC: return "crash";
-    case ESP_RST_INT_WDT:
-    case ESP_RST_TASK_WDT:
-    case ESP_RST_WDT: return "watchdog";
-    case ESP_RST_BROWNOUT: return "brownout (power dip)";
-    case ESP_RST_DEEPSLEEP: return "deep sleep";
-    case ESP_RST_EXT: return "reset pin";
-    default: return "unknown";
-  }
-}
-
 // Optional values: remembered once seen, the last value is published ever after.
 void noteExtras(bool haveT, const ftms::TreadmillData& t) {
   if (haveT) {
@@ -324,10 +310,10 @@ void publishState() {
        {lw.timeS / 60.0, 1}, lw.kcal, {lw.avgKmh, 1}});
   bool problem = haveS && (s.state == 5 || s.state == 6);
   if (haveS && s.hasCode && problem) { gLastCode = s.code; gHaveCode = true; }
-  char pace[12] = "-";
+  char pace[16] = "-";
   if (speed >= 1.0f) {
-    int ps = (int)(3600.0f / speed + 0.5f);
-    snprintf(pace, sizeof(pace), "%d:%02d", ps / 60, ps % 60);
+    const unsigned ps = (unsigned)(3600.0f / speed + 0.5f);  // at most 3600 s per km
+    snprintf(pace, sizeof(pace), "%u:%02u", ps / 60, ps % 60);
   }
   put(j, ",\"problem\":\"%\",\"fault_code\":\"%\",\"pace\":\"%\"",
       {onOff(problem), !problem ? Arg("none") : gHaveCode ? Arg(gLastCode) : Arg("unknown"), pace});
@@ -349,7 +335,7 @@ void publishState() {
          "\"ssid\":\"%\",\"maint_due\":\"%\"",
       {controlPhase(), onOff(controlArmed()), onOff(cfg.requireArm), controlArmedLeftS(), {gWantSpeed, 1}, gWantIncline,
        esc(controlLastEvent()), prog.length() ? esc(prog) : Arg("none"), WiFi.RSSI(), WiFi.localIP().toString(), millis() / 1000,
-       ESP.getFreeHeap() / 1024, resetReason(), gConnects, esc(WiFi.SSID()), onOff(statsMaintDue())});
+       ESP.getFreeHeap() / 1024, healthResetReason(), gConnects, esc(WiFi.SSID()), onOff(statsMaintDue())});
   if (cfg.maintKm > 0) put(j, ",\"maint_km\":%", {{max(0.0f, statsMaintKmLeft()), 1}});
   int md = statsMaintDaysLeft();
   if (cfg.maintDays > 0) put(j, ",\"maint_days\":%", {md == INT32_MIN ? Arg(nullptr) : Arg(max(0, md))});
@@ -387,16 +373,16 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
   } else if (c == "speed" || c == "incline") {
     if (c == "speed") gWantSpeed = constrain(v.toFloat(), 1.0f, controlMaxSpeed());
     else gWantIncline = constrain(v.toInt(), 0, controlMaxIncline());
-    const char* ph = controlPhase();
+    const Phase ph = controlPhaseNow();
     float spd = 0;
     int inc = 0;
-    if (!strcmp(ph, "running") || !strcmp(ph, "starting")) {
+    if (ph == Phase::Running || ph == Phase::Starting) {
       // Change only what HA changed: the other value stays at the bridge's current target (a program step, or a
       // change from the page), not at HA's own last value.
       if (c == "speed") gWantIncline = controlTargetIncline();
       else gWantSpeed = controlTargetSpeed();
       if (!controlSetTarget(gWantSpeed, gWantIncline, err)) logf("MQTT: target refused: %s", err.c_str());
-    } else if (!strcmp(ph, "idle") && (relayAppConnected() || (controlReported(spd, inc) && spd > 0))) {
+    } else if (ph == Phase::Idle && (relayAppConnected() || (controlReported(spd, inc) && spd > 0))) {
       // Started in an app or on the treadmill itself: change only what HA changed, keep the other value as the
       // treadmill reports it.
       if (controlReported(spd, inc)) {
@@ -406,7 +392,7 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
       if (!controlSetTarget(gWantSpeed, gWantIncline, err)) logf("MQTT: target refused: %s", err.c_str());
     }
   } else if (c == "restart") {
-    if (!strcmp(controlPhase(), "idle") && !relayAppConnected()) {
+    if (controlIdle() && !relayAppConnected()) {
       logf("MQTT: restart requested by Home Assistant");
       gMqtt.publish(kAvail, "offline", true);
       delay(300);
@@ -443,10 +429,14 @@ void connect() {
   String client = String("treadmill-bridge-") + uid();
   bool ok = gMqtt.connect(client.c_str(), cfg.mqttUser.c_str(), cfg.mqttPass.c_str(), kAvail, 1, true, "offline");
   if (!ok) {
-    logf("MQTT: connect to %s:%d failed (state %d)", cfg.mqttHost.c_str(), cfg.mqttPort, gMqtt.state());
+    const int st = gMqtt.state();
+    logf("MQTT: connect to %s:%d failed (state %d)", cfg.mqttHost.c_str(), cfg.mqttPort, st);
+    // -2: no connection to the broker, -4: no answer. A refused login (4, 5) means the network itself works.
+    gUnreachable = st == MQTT_CONNECT_FAILED || st == MQTT_CONNECTION_TIMEOUT ? (uint16_t)(gUnreachable + (gUnreachable < 60000)) : 0;
     return;
   }
   gConnects++;
+  gUnreachable = 0;
   logf("MQTT: connected to %s:%d", cfg.mqttHost.c_str(), cfg.mqttPort);
   gMqtt.publish(kAvail, "online", true);
   gMqtt.subscribe((String(kCmd) + "#").c_str());
@@ -458,6 +448,8 @@ void connect() {
 }
 
 }  // namespace
+
+uint16_t mqttUnreachableInARow() { return gUnreachable; }
 
 void mqttSetup() {
   gWantSpeed = cfg.startSpeed;
@@ -475,9 +467,9 @@ void mqttSetup() {
 void mqttLoop() {
   if (cfg.mqttHost.length() == 0) return;
   uint32_t now = millis();
-  const char* ph = controlPhase();
-  bool active = !strcmp(ph, "running") || !strcmp(ph, "starting");
-  if (!active && strcmp(ph, "paused") && strcmp(ph, "stopping")) gStartedByHa = false;
+  const Phase ph = controlPhaseNow();
+  const bool active = ph == Phase::Running || ph == Phase::Starting;
+  if (ph == Phase::Idle) gStartedByHa = false;
 
   if (WiFi.status() != WL_CONNECTED || gPaused) return;
   if (!gMqtt.connected()) {

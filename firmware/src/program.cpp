@@ -297,8 +297,8 @@ void programLoop() {
   static uint32_t last = 0;
   if (now - last < 250) return;
   last = now;
-  const char* phase = controlPhase();
-  if (!strcmp(phase, "running")) {
+  const Phase phase = controlPhaseNow();
+  if (phase == Phase::Running) {
     uint32_t dt = now - gLastTick;
     gLastTick = now;
     float spd = 0;
@@ -350,14 +350,14 @@ void programLoop() {
     return;
   }
   gLastTick = now;  // the clock stands still while starting, paused or stopping
-  if (!strcmp(phase, "idle")) {
+  if (phase == Phase::Idle) {
     if (gStarted) return finish("stopped at step " + String(gRun.index() + 1) + " of " + String(gProg.steps.size()));
     if (now - gStartAt > 3000) return finish("the belt did not start");
   }
 }
 
 void programUserTarget(float speedKmh, int incline, bool speedChanged, bool inclineChanged) {
-  if (!gActive || !cfg.progManual || gSentIdx == SIZE_MAX || strcmp(controlPhase(), "running") != 0) return;
+  if (!gActive || !cfg.progManual || gSentIdx == SIZE_MAX || controlPhaseNow() != Phase::Running) return;
   if (speedChanged && fabsf(speedKmh - sentSpeedClamped()) > 0.04f) holdSpeed(speedKmh, "set by you");
   if (inclineChanged && incline != sentInclineClamped()) holdIncline(incline, "set by you");
 }

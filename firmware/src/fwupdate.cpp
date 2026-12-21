@@ -23,7 +23,7 @@
 #endif
 
 bool updateIdleEnough(String& err) {
-  if (strcmp(controlPhase(), "idle") != 0) { err = "the belt is controlled by the bridge: stop first"; return false; }
+  if (!controlIdle()) { err = "the belt is controlled by the bridge: stop first"; return false; }
   if (relayAppConnected()) { err = "an app is connected: disconnect it first"; return false; }
   if (statsWorkoutActive()) { err = "a workout is running: wait until it has ended"; return false; }
   return true;

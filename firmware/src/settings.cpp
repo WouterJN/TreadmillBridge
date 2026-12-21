@@ -8,6 +8,7 @@
 #include "json.h"
 #include "live.h"
 #include "log.h"
+#include "treadmill.h"
 
 #ifndef TREADMILL_ADDRESS
 #define TREADMILL_ADDRESS ""
@@ -354,6 +355,7 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   prefs.end();
   bool loginTighter = (n.webLogin && !cfg.webLogin) || n.adminPass != cfg.adminPass;
   cfg = n;
+  treadmillSettingsChanged();
   if (loginTighter) liveCloseAll();  // open live pages must log in again
   restartNeeded = restart;
   logf("settings saved%s", restart ? " (restart needed for some changes)" : "");

@@ -9,6 +9,7 @@
 #include "control.h"
 #include "dircon.h"
 #include "log.h"
+#include "mqtt.h"
 #include "relay.h"
 #include "settings.h"
 #include "web.h"
@@ -135,7 +136,7 @@ static bool stationCredentials(String& ssid, String& pass) {
 
 static void roamLoop(uint32_t now) {
   if (WiFi.status() != WL_CONNECTED || gApActive) return;
-  bool idle = !strcmp(controlPhase(), "idle") && !relayAppConnected();
+  bool idle = controlIdle() && !relayAppConnected();
   if (!gRoamScanning) {
     if (!idle || (int32_t)(now - gNextRoamCheck) < 0) return;
     if (WiFi.scanComplete() == WIFI_SCAN_RUNNING) return;  // someone else is scanning (setup page)
@@ -169,6 +170,22 @@ static void roamLoop(uint32_t now) {
   WiFi.scanDelete();
 }
 
+// Wi-Fi that says it is connected but carries nothing: seen once for 10 minutes, without any Wi-Fi event, while the
+// MQTT broker could not be reached. After a minute of that (6 connects in a row found no broker) the bridge reconnects
+// Wi-Fi itself: at most every 10 minutes, and only while the belt is idle and no app is connected.
+static void silentWifiLoop(uint32_t now) {
+  static uint32_t lastTry = 0;
+  static bool tried = false;
+  if (WiFi.status() != WL_CONNECTED || gApActive || mqttUnreachableInARow() < 6) return;
+  if (tried && now - lastTry < 600000) return;
+  if (!controlIdle() || relayAppConnected()) return;
+  tried = true;
+  lastTry = now;
+  logf("Wi-Fi: connected (%d dBm, access point %s, channel %d), but the MQTT broker was not found %u times in a row: "
+       "reconnecting Wi-Fi", WiFi.RSSI(), WiFi.BSSIDstr().c_str(), WiFi.channel(), (unsigned)mqttUnreachableInARow());
+  WiFi.reconnect();
+}
+
 void networkSetup() {
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(kHostname);
@@ -187,7 +204,8 @@ void networkLoop() {
   if (st != gLastWifi) {
     gLastWifi = st;
     if (st == WL_CONNECTED) {
-      logf("Wi-Fi connected to '%s', IP %s", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
+      logf("Wi-Fi connected to '%s' (%d dBm, access point %s, channel %d), IP %s", WiFi.SSID().c_str(), WiFi.RSSI(),
+           WiFi.BSSIDstr().c_str(), WiFi.channel(), WiFi.localIP().toString().c_str());
       gConnectedSince = now;
       gNextRoamCheck = now + 30000;
       // Clock for the workout history: the router first (usually also an NTP server), then the public pool.
@@ -212,6 +230,7 @@ void networkLoop() {
     }
   }
   roamLoop(now);
+  silentWifiLoop(now);
   if (gApActive) gDns.processNextRequest();
   if (gStarted) {
     if (gOtaStarted) ArduinoOTA.handle();

@@ -19,6 +19,7 @@ enum TreadmillSource : uint8_t {
 };
 
 void treadmillSetup();
+void treadmillSettingsChanged();  // after cfg changed: copies what the Bluetooth task compares against
 void treadmillLoop();
 
 // Debug (/send, setting "debug"): frames and sends a FitShow payload (e.g. {0x50, 0x02}). Only read-only

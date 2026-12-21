@@ -219,7 +219,7 @@ Where where(UploadSvc s) {
 
 bool idle(String* err) {
   const char* e = nullptr;
-  if (strcmp(controlPhase(), "idle") != 0) e = "the belt is controlled by the bridge: stop first";
+  if (!controlIdle()) e = "the belt is controlled by the bridge: stop first";
   else if (relayAppConnected()) e = "an app is connected: disconnect it first";
   else if (statsWorkoutActive()) e = "a workout is running: wait until it has ended";
   else if (updateBusy()) e = "a firmware update is busy";
@@ -936,7 +936,7 @@ bool stravaAuthorizeUrl(UploadSvc svc, const String& redirect, String& url, Stri
   if (!o) { error = "this service has no Connect"; return false; }
   if (!configured(svc)) { error = "fill in the client id and secret and save first"; return false; }
   if (!redirect.startsWith("http")) { error = "bad return address"; return false; }
-  char st[18];
+  char st[24];
   snprintf(st, sizeof(st), "%d%08lx%08lx", (int)svc, (unsigned long)esp_random(), (unsigned long)esp_random());
   o->authState = st;
   o->redirect = redirect;

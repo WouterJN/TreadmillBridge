@@ -6,9 +6,9 @@
 
 #include "line_ring.h"
 
-// The last lines, about 200 of normal length, in a fixed block (no heap use). Lines longer than kLineLen are cut.
+// The last lines, about 100 of normal length, in a fixed block (no heap use). Lines longer than kLineLen are cut.
 static constexpr size_t kLineLen = 160;
-static bridge::LineRing<12288> gRing;
+static bridge::LineRing<6144> gRing;
 static SemaphoreHandle_t gMutex = nullptr;
 
 void logInit() { gMutex = xSemaphoreCreateMutex(); }

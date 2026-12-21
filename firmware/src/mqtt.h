@@ -11,6 +11,7 @@
 // Disabled when MQTT_HOST is empty.
 
 void mqttSetup();
+uint16_t mqttUnreachableInARow();  // connects in a row that found no broker (0 after a connect or a refused login)
 void mqttLoop();
 String mqttStateText();
 void mqttRediscover();    // re-announce entities (e.g. after limits changed in the settings)

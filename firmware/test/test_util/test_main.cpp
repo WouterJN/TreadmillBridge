@@ -7,7 +7,7 @@
 #include <unity.h>
 #include <vector>
 
-#include "adv.h"
+#include "ble_adv.h"
 #include "bridge_json.h"
 #include "line_ring.h"
 #include "text.h"
@@ -130,7 +130,7 @@ void test_pick_beta() {
 
 void test_pick_prefers_release_with_asset() {
   const char* j = R"([{"tag_name":"v0.20.0","assets":[]},
-    {"tag_name":"v0.19.0","assets":[{"browser_download_url":"https://x/v0.19.0/treadmill-bridge-ota.bin"}]}])";
+    {"tag_name":"v0.19.0","assets":[{"browser_download_url":"https://github.com/o/r/releases/download/v0.19.0/treadmill-bridge-ota.bin"}]}])";
   Release r;
   TEST_ASSERT_TRUE(pickRelease(j, false, "treadmill-bridge-ota.bin", r));
   TEST_ASSERT_EQUAL_STRING("0.19.0", r.version.c_str());
@@ -139,6 +139,18 @@ void test_pick_prefers_release_with_asset() {
   TEST_ASSERT_EQUAL_STRING("0.20.0", r.version.c_str());
   TEST_ASSERT_EQUAL(0, r.asset.size());
   TEST_ASSERT_FALSE(pickRelease("[]", true, "treadmill-bridge-ota.bin", r));
+}
+
+// A file elsewhere than in a GitHub release is never offered for installing.
+void test_pick_only_github() {
+  const char* j = R"([{"tag_name":"v0.21.0","assets":[
+      {"browser_download_url":"https://evil.example/o/r/releases/download/v0.21.0/treadmill-bridge-ota.bin"},
+      {"browser_download_url":"https://github.com.evil.example/releases/download/v0.21.0/treadmill-bridge-ota.bin"},
+      {"browser_download_url":"http://github.com/o/r/releases/download/v0.21.0/treadmill-bridge-ota.bin"},
+      {"browser_download_url":"https://github.com/o/r/raw/main/treadmill-bridge-ota.bin"}]}])";
+  Release r;
+  TEST_ASSERT_TRUE(pickRelease(j, false, "treadmill-bridge-ota.bin", r));
+  TEST_ASSERT_EQUAL(0, r.asset.size());
 }
 
 // ---------- TCX ----------
@@ -537,6 +549,7 @@ int main(int, char**) {
   RUN_TEST(test_pick_stable);
   RUN_TEST(test_pick_beta);
   RUN_TEST(test_pick_prefers_release_with_asset);
+  RUN_TEST(test_pick_only_github);
   RUN_TEST(test_iso_utc);
   RUN_TEST(test_tcx);
   RUN_TEST(test_fit);

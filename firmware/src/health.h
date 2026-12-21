@@ -6,3 +6,4 @@
 void healthSetup();  // call first in setup()
 void healthLoop();
 String healthLastCrash();  // where the firmware last crashed (program addresses), "" = never
+const char* healthResetReason();  // why this start: power on, software restart, crash, watchdog, brownout ...

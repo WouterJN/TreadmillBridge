@@ -42,10 +42,26 @@ String healthLastCrash() {
   return r;
 }
 
+const char* healthResetReason() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "power on";
+    case ESP_RST_SW: return "software restart (update/restart)";
+    case ESP_RST_PANIC: return "crash";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT: return "watchdog";
+    case ESP_RST_BROWNOUT: return "brownout (power dip)";
+    case ESP_RST_DEEPSLEEP: return "deep sleep";
+    case ESP_RST_EXT: return "reset pin";
+    default: return "unknown";
+  }
+}
+
 // At boot: count the crash (panic / watchdog) that caused this start; a normal start or power-on resets the count.
 // At kMaxCrashes the other OTA slot (the previous firmware) is made the boot partition and the ESP32 restarts.
 void healthSetup() {
   esp_reset_reason_t r = esp_reset_reason();
+  logf("start reason: %s", healthResetReason());
   bool crash = r == ESP_RST_PANIC || r == ESP_RST_INT_WDT || r == ESP_RST_TASK_WDT || r == ESP_RST_WDT;
   Preferences p;
   p.begin("health", false);

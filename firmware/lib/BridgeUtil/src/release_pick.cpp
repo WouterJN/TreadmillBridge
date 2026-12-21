@@ -9,7 +9,8 @@ static bool endsWith(const std::string& s, const std::string& end) {
   return s.size() >= end.size() && s.compare(s.size() - end.size(), end.size(), end) == 0;
 }
 
-// The browser_download_url of the asset named name inside the release object [b, e).
+// The browser_download_url of the asset named name inside the release object [b, e). Only a release file on GitHub
+// itself: the bridge installs what it downloads.
 static std::string findAsset(const std::string& json, size_t b, size_t e, const char* name) {
   std::string want = std::string("/") + name;
   const std::string key = "\"browser_download_url\"";
@@ -18,7 +19,8 @@ static std::string findAsset(const std::string& json, size_t b, size_t e, const 
     size_t r = json.find('"', q + 1);
     if (q == std::string::npos || r == std::string::npos || r > e) break;
     std::string url = json.substr(q + 1, r - q - 1);
-    if (endsWith(url, want)) return url;
+    if (endsWith(url, want) && url.rfind("https://github.com/", 0) == 0 && url.find("/releases/download/") != std::string::npos)
+      return url;
   }
   return "";
 }

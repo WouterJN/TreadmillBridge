@@ -39,7 +39,6 @@ namespace {
 // Protocol the bridge uses for its own workout. FitShow also covers WalkingPad, brand treadmills and the iFit
 // Wi-Fi console: treadmill.cpp translates the FitShow commands for them.
 enum class Proto { None, FitShow, Ftms };
-enum class Phase { Idle, Starting, Running, Stopping, Paused };
 
 Proto gProto = Proto::None;
 Phase gPhase = Phase::Idle;
@@ -65,16 +64,6 @@ int gLastIncline = 0;
 String gLastEvent = "idle";
 
 const char* protoName(Proto p) { return p == Proto::FitShow ? "fitshow" : p == Proto::Ftms ? "ftms" : "none"; }
-const char* phaseName(Phase p) {
-  switch (p) {
-    case Phase::Idle: return "idle";
-    case Phase::Starting: return "starting";
-    case Phase::Running: return "running";
-    case Phase::Stopping: return "stopping";
-    case Phase::Paused: return "paused";
-  }
-  return "?";
-}
 
 void setPhase(Phase p) {
   gPhase = p;
@@ -257,6 +246,17 @@ void stepStart(uint32_t now, float speed, bool running) {
 }
 
 }  // namespace
+
+const char* phaseName(Phase p) {
+  switch (p) {
+    case Phase::Idle: return "idle";
+    case Phase::Starting: return "starting";
+    case Phase::Running: return "running";
+    case Phase::Stopping: return "stopping";
+    case Phase::Paused: return "paused";
+  }
+  return "?";
+}
 
 // ---------- public ----------
 
@@ -572,6 +572,7 @@ bool controlReported(float& speedKmh, int& incline) {
 }
 
 const char* controlPhase() { return phaseName(gPhase); }
+Phase controlPhaseNow() { return gPhase; }
 bool controlInPause() {
   return gPhase == Phase::Paused || (gPhase == Phase::Stopping && gStopPause) || (gPhase == Phase::Starting && gResumed);
 }

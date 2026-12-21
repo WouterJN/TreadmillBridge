@@ -3,6 +3,28 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [0.20.2] - 2026-12-21
+
+### New
+- Tablet mode also asks a phone or tablet to keep its screen on when the bridge's page is opened over plain
+  `http://`. It plays a tiny silent video for that, as browsers only allow the usual way on `https://` pages.
+- The log shows why the bridge started (power on, update or restart, crash, watchdog, power dip), and the Wi-Fi line
+  shows the signal strength, the access point and the channel.
+- Wi-Fi repairs itself: when Wi-Fi reports a connection but the MQTT broker has not been reachable for some time,
+  the bridge connects to Wi-Fi again. It only does this while it does not run the belt and no app is connected.
+
+### Fixed
+- After you changed the incline on the treadmill's own buttons, a speed change on the dashboard or in tablet mode
+  set the incline back to the one the bridge had set last. The page now follows the treadmill's incline once it has
+  stood still for 5 seconds.
+- Saving the settings while the bridge was looking for a treadmill could, rarely, make it restart.
+
+### Security
+- A firmware update is only downloaded from a release on GitHub.
+
+### Changed
+- The log kept in memory is half its former size, which leaves more memory free. It holds the last 100 or so lines.
+
 ## [0.20.1] - 2026-12-18
 
 ### Security

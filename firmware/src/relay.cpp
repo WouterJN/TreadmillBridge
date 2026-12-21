@@ -420,7 +420,7 @@ void zwiftApply() {
   if (programActive()) return;  // the program sets the incline
   int inc = gZwWant;
   bool ok = false;
-  if (String(controlPhase()) == "running") {  // the bridge runs the belt: through control.cpp, at the belt's speed
+  if (controlPhaseNow() == Phase::Running) {  // the bridge runs the belt: through control.cpp, at the belt's speed
     String err;
     ok = controlSetTarget(spd, inc, err, true);
     if (!ok) logf("ZWIFT: incline %d %% refused: %s", inc, err.c_str());

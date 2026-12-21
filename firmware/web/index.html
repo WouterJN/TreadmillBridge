@@ -699,7 +699,7 @@ function showTargets(){$('tsp').innerHTML=tSpeed.toFixed(1)+'<small> km/h</small
  document.querySelectorAll('#spchips button,#tm-sp button').forEach(b=>b.classList.toggle('sel',+b.dataset.v===tSpeed));
  document.querySelectorAll('#inchips button').forEach(b=>b.classList.toggle('sel',+b.dataset.v===tInc))}
 // A change shows at once as the new setpoint (blue) in the big numbers, and after HOLD ms as the measured value again.
-const HOLD=4000,wait=ms=>new Promise(r=>setTimeout(r,ms));let holdSp=0,holdIn=0,want=null,sending=false,seenSp=0,seenAt=0;
+const HOLD=4000,wait=ms=>new Promise(r=>setTimeout(r,ms));let holdSp=0,holdIn=0,want=null,sending=false,seenSp=0,seenAt=0,seenIn=0,seenInAt=0;
 const held=t=>Date.now()-t<HOLD&&(running()||extRun());
 const shownSp=m=>held(holdSp)?tSpeed:m.speed,shownIn=m=>held(holdIn)?tInc:+m.inc;
 function bigNumbers(){if(!S)return;const m=metrics(S);$('speed').innerHTML=shownSp(m).toFixed(1)+'<small>km/h</small>';$('t-inc').innerHTML=shownIn(m).toFixed(0)+'<small>%</small>';
@@ -737,7 +737,7 @@ function metrics(j){const m=metrics0(j),c=j.stats&&j.stats.active&&j.stats.curre
 function metrics0(j){const f=j.ftms_data||{},s=j.fitshow_status||{},fr=o=>o.age_ms!==undefined&&o.age_ms<5000,F=fr(f)?f:{},X=fr(s)?s:{};
  return{speed:F.kmh??X.kmh??0,inc:F.incline_pct??X.incline??0,dist:F.distance_m??X.distance_raw??0,secs:F.seconds??X.seconds??0,
  kcal:F.kcal??0,hr:(j.hr_strap&&j.hr_strap.bpm)||F.hr||X.hr||0,steps:X.steps??0,state:X.state||(F.kmh>0?'running':'–'),src:[fr(f)?'FTMS':null,fr(s)?(j.brand||'FitShow'):null].filter(Boolean).join(' + ')}}
-function render(j){S=j;const c=j.control,m=metrics(j);if(m.speed!==seenSp){seenSp=m.speed;seenAt=Date.now()}bigNumbers();lim=c.limits||lim;chips();
+function render(j){S=j;const c=j.control,m=metrics(j);if(m.speed!==seenSp){seenSp=m.speed;seenAt=Date.now()}if(+m.inc!==seenIn){seenIn=+m.inc;seenInAt=Date.now()}bigNumbers();lim=c.limits||lim;chips();
  if(!render.done){render.done=1;tSpeed=clampSp(lim.start_kmh||c.target_kmh||2);showTargets()}
  $('ver').textContent='v'+j.version+(j.update&&j.update.available?' · '+T('update')+' '+j.update.latest:'');{const tn=j.connected?(j.treadmill||'').replace(/^connected to /,''):'',mm=tn.match(/^'([^']*)'/);$('tmname').textContent=mm?mm[1]:tn;$('tmname').title=tn}$('hbs').textContent=lim.heartbeat_s;$('hbhint').style.display=lim.auto_stop===false?'none':'';
  pill('p-tm',j.connected?'on':'off');pill('p-app',j.app_connected?'on':'');
@@ -765,7 +765,10 @@ function render(j){S=j;const c=j.control,m=metrics(j);if(m.speed!==seenSp){seenS
  if((running()||paused())&&Date.now()-dirty>4000){
   // changed with the treadmill's own buttons: the next tap counts from the speed it really runs
   const own=c.phase==='running'&&m.speed>=1&&Math.abs(m.speed-c.target_kmh)>.3&&Date.now()-seenAt>3000;
-  tSpeed=clampSp(own?m.speed:c.target_kmh);tInc=clampIn(c.target_incline);showTargets()}
+  // the same for the incline, once it has stood still for 5 s (not while the incline motor is still moving): else a
+  // speed tap would send the old target incline along and the treadmill would go back to it
+  const ownIn=c.phase==='running'&&isFinite(+m.inc)&&Math.round(+m.inc)!==c.target_incline&&Date.now()-seenInAt>5000;
+  tSpeed=clampSp(own?m.speed:c.target_kmh);tInc=clampIn(ownIn?+m.inc:c.target_incline);showTargets()}
  else if(extRun()&&Date.now()-dirty>4000){tSpeed=clampSp(m.speed);tInc=clampIn(m.inc);showTargets()}
  const msg=$('msg');if(j.app_connected&&!running())banner(msg,T(appRun()?'App workout: speed and incline changes here are sent to the treadmill too.':'An app is connected: start the workout in the app.')+' '+T(!j.connected?'':j.stop_by==='console'?'This treadmill can only be stopped on its own console.':j.stop_by==='paddle'?'STOP here waits for a push on the treadmill\'s paddle.':'STOP works here too.'),'info');
  else if(msg.classList.contains('info'))banner(msg,'');
@@ -1288,13 +1291,27 @@ $('b-restore').onclick=async()=>{const f=$('rs-file').files[0],c=$('rs-cnt').che
 // start
 
 // ---------- tablet mode ----------
-let wakeLock=null;
+// Keep the screen on in tablet mode. The wake lock works on https pages only; the bridge serves http, so there the
+// page plays a tiny silent looping video made from a canvas, which also keeps a phone from locking.
+let wakeLock=null,awakeVid=null,awakeTick=0;
+async function keepAwake(on){
+ if(!on){try{if(wakeLock)wakeLock.release()}catch(e){}wakeLock=null;clearInterval(awakeTick);
+  if(awakeVid){awakeVid.pause();awakeVid.srcObject=null;awakeVid.remove();awakeVid=null}return}
+ if(navigator.wakeLock&&window.isSecureContext){try{wakeLock=await navigator.wakeLock.request('screen')}catch(e){}return}
+ if(!awakeVid){const c=document.createElement('canvas');if(!c.captureStream)return;c.width=c.height=2;const g=c.getContext('2d');
+  const v=document.createElement('video');v.muted=v.loop=v.playsInline=true;v.setAttribute('muted','');v.setAttribute('playsinline','');
+  v.setAttribute('aria-hidden','true');v.style.cssText='position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none';
+  v.srcObject=c.captureStream(2);document.body.appendChild(v);awakeVid=v;let n=0;
+  awakeTick=setInterval(()=>{g.fillStyle=n++&1?'#000':'#010101';g.fillRect(0,0,2,2)},500)}  // a stream sends frames only when the canvas changes
+ try{await awakeVid.play()}catch(e){}}
+// the browser drops the wake lock (and may pause the video) when the page is hidden: take it again on return
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&$('tm').classList.contains('open'))keepAwake(true)});
 async function tmOpen(){$('tm').classList.add('open');if(tab!=='workout')show('workout');history.replaceState(null,'','#tablet');
+ keepAwake(true);  // first, while the tap still counts as a user gesture
  try{if(document.documentElement.requestFullscreen&&!document.fullscreenElement)await document.documentElement.requestFullscreen()}catch(e){}
- try{if(navigator.wakeLock)wakeLock=await navigator.wakeLock.request('screen')}catch(e){}  // keeps the screen on (https only)
  if(S)renderTablet(S)}
 function tmClose(){$('tm').classList.remove('open');history.replaceState(null,'','#workout');
- try{if(document.fullscreenElement)document.exitFullscreen()}catch(e){}try{if(wakeLock)wakeLock.release()}catch(e){}wakeLock=null}
+ try{if(document.fullscreenElement)document.exitFullscreen()}catch(e){}keepAwake(false)}
 $('b-tm').onclick=tmOpen;$('b-tm2').onclick=tmOpen;$('b-fstop').onclick=()=>$('b-stop').click();
 if(window.IntersectionObserver)new IntersectionObserver(es=>es.forEach(e=>$('b-fstop').classList.toggle('hide',e.isIntersecting)),{rootMargin:'0px 0px -70px 0px',threshold:.9}).observe($('b-stop'));$('tm-x').onclick=tmClose;
 $('tm-stop').onclick=()=>$('b-stop').click();

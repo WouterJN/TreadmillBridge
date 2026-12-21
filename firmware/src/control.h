@@ -35,7 +35,11 @@ void controlJson(String& j);  // state for /api/status, added to j
 // Short state for MQTT / Home Assistant
 // From PAUSE until the belt runs again after RESUME (the workout continues; the treadmill may reset its counters).
 bool controlInPause();
-const char* controlPhase();  // idle, starting, running, stopping, paused
+enum class Phase : uint8_t { Idle, Starting, Running, Stopping, Paused };
+Phase controlPhaseNow();
+const char* phaseName(Phase p);  // idle, starting, running, stopping, paused (API, MQTT and log text)
+const char* controlPhase();      // phaseName(controlPhaseNow())
+inline bool controlIdle() { return controlPhaseNow() == Phase::Idle; }  // the bridge does not control the belt
 bool controlArmed();
 uint32_t controlArmedLeftS();
 const String& controlLastEvent();
