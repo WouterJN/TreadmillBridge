@@ -16,9 +16,11 @@ const char* stopReason(const RunState& s) {
 
 uint8_t ConsoleWatch::tick(uint32_t now, float speed, int incline, float sentSpeed, int sentIncline, uint32_t lastSend,
                            bool holdingSpeed, bool holdingIncline) {
-  if (fabsf(speed - seenSpd_) > 0.05f) spdSince_ = now;
+  if (fabsf(speed - seenSpd_) > 0.05f) {  // compared with where it stood still: a slow ramp in tiny steps also counts
+    spdSince_ = now;
+    seenSpd_ = speed;
+  }
   if (incline != seenInc_) incSince_ = now;
-  seenSpd_ = speed;
   seenInc_ = incline;
   if (fabsf(speed - sentSpeed) < 0.15f) spdReached_ = true;
   if (incline == sentIncline) incReached_ = true;
@@ -37,31 +39,46 @@ uint8_t ConsoleWatch::tick(uint32_t now, float speed, int incline, float sentSpe
 
 void OwnValues::sent(uint32_t now, float speed, int incline, float prevSpeed, int prevIncline) {
   if (ownSpd_ || fabsf(speed - prevSpeed) > 0.04f) {
-    ownSpd_ = false;
+    ownSpd_ = spdReached_ = away_ = false;
+    setSpd_ = -1;
     spdSent_ = now;
   }
   if (ownInc_ || incline != prevIncline) {
     ownInc_ = incReached_ = false;
+    setInc_ = -1;
     incSent_ = now;
   }
 }
 
 void OwnValues::tick(uint32_t now, float speed, int incline, float targetSpeed, int targetIncline) {
-  if (speed > 0) {  // a belt that stands still says nothing about the speed you want
-    if (fabsf(speed - seenSpd_) > 0.05f) spdSince_ = now;
-    seenSpd_ = speed;
+  if (speed >= 1.0f) {  // slower = starting or stopping: says nothing about the speed you want
+    if (fabsf(speed - stillSpd_) > 0.05f) {
+      stillSpd_ = speed;
+      spdSince_ = now;
+    }
+    liveSpd_ = speed;
     const float off = fabsf(speed - targetSpeed);
-    if (off < 0.15f) ownSpd_ = false;
-    else if (off >= 0.25f && speed >= 1.0f && now - spdSince_ > 3000 && now - spdSent_ > 4000) ownSpd_ = true;
+    const bool quiet = now - spdSent_ > 4000, still = now - spdSince_ > 3000;
+    if (off < 0.25f) away_ = false;
+    if (off < 0.15f) {
+      spdReached_ = true;
+      ownSpd_ = false;
+    } else if (off >= 0.25f) {
+      if (!away_) awaySince_ = now;
+      away_ = true;
+      if (quiet && (still || (spdReached_ && now - awaySince_ > 700))) ownSpd_ = true;
+    }
+    if (quiet && still) setSpd_ = off < 0.25f ? targetSpeed : speed;
   }
-  if (incline != seenInc_) incSince_ = now;
-  seenInc_ = incline;
+  if (incline != liveInc_) incSince_ = now;
+  liveInc_ = incline;
   if (incline == targetIncline) {
     incReached_ = true;
     ownInc_ = false;
-  } else if (incReached_ && now - incSince_ > 4000 && now - incSent_ > 4000) {
+  } else if (incReached_ && now - incSent_ > 4000) {
     ownInc_ = true;
   }
+  if (incReached_ && now - incSince_ > 4000) setInc_ = incline;
 }
 
 int zwiftIncline(int16_t grade100, int strengthPct, int maxIncline) {

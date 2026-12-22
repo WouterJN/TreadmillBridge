@@ -44,26 +44,31 @@ class ConsoleWatch {
   bool spdReached_ = false, incReached_ = false;
 };
 
-// ---- a value changed on the treadmill while the bridge runs the belt (control.cpp) ----
-// Speed and incline always go to the treadmill together. When only one of them is changed (page, Home Assistant), the
-// other one must stay what the belt really does: the bridge's target, or your own value from the treadmill's buttons.
-//  - speed: yours when it stands still (3 s) away from the target, from 4 s after the last send.
-//  - incline: also only after the belt first reached the target: an incline motor can start late, and some treadmills
-//    never report their incline (always 0).
+// ---- a value changed on the treadmill after the bridge set it (control.cpp) ----
+// Speed and incline often go to the treadmill together. When only one of them is changed (page, Home Assistant, Zwift
+// hills), the other one must stay what the belt is set to: the bridge's target, or your own value from the treadmill.
+// Until the belt reaches the target, the target counts: it is still on its way there. From 4 s after a send:
+//  - reached first and then somewhere else (speed for 0.7 s): changed on the treadmill, so its live value counts.
+//  - speed: also when it never got to the target but stands still (3 s) elsewhere.
+//  - incline: only after it was reached, as some treadmills never report their incline (always 0).
+// The settled values are the last ones that stood still: a treadmill that pauses itself slows down first, and a resume
+// must go back to the speed from before that.
 class OwnValues {
  public:
   void reset(uint32_t now) { *this = OwnValues(); spdSent_ = incSent_ = now; }
   // The bridge sent these targets; prev* = the targets before.
   void sent(uint32_t now, float speed, int incline, float prevSpeed, int prevIncline);
   void tick(uint32_t now, float speed, int incline, float targetSpeed, int targetIncline);
-  float speed(float target) const { return ownSpd_ ? seenSpd_ : target; }
-  int incline(int target) const { return ownInc_ ? seenInc_ : target; }
+  float speed(float target) const { return ownSpd_ ? liveSpd_ : target; }
+  int incline(int target) const { return ownInc_ ? liveInc_ : target; }
+  float settledSpeed(float target) const { return setSpd_ > 0 ? setSpd_ : target; }
+  int settledIncline(int target) const { return setInc_ >= 0 ? setInc_ : target; }
 
  private:
-  float seenSpd_ = -1;
-  int seenInc_ = -1000;
-  uint32_t spdSince_ = 0, incSince_ = 0, spdSent_ = 0, incSent_ = 0;
-  bool ownSpd_ = false, ownInc_ = false, incReached_ = false;
+  float liveSpd_ = 0, stillSpd_ = -1, setSpd_ = -1;  // stillSpd_: where the speed stands still, since spdSince_
+  int liveInc_ = -1000, setInc_ = -1;
+  uint32_t spdSince_ = 0, incSince_ = 0, spdSent_ = 0, incSent_ = 0, awaySince_ = 0;
+  bool ownSpd_ = false, ownInc_ = false, spdReached_ = false, incReached_ = false, away_ = false;
 };
 
 // ---- Zwift hills (relay.cpp) ----

@@ -706,12 +706,15 @@ function bigNumbers(){if(!S)return;const m=metrics(S);$('speed').innerHTML=shown
  for(const [id,t] of [['speed',holdSp],['tm-spd',holdSp],['t-inc',holdIn],['tm-inc',holdIn]])$(id).classList.toggle('setp',held(t));renderTablet(S)}
 function noHold(){want=null;wantSp=wantIn=false;holdSp=holdIn=0;bigNumbers()}
 // The first tap goes out at once; during quick taps only the newest value follows, one request at a time.
+// A request that failed goes along with the next one, so a tap on the other value does not lose it.
+const targetUrl=()=>'/api/control/target?'+[wantSp?'speed='+tSpeed:'',wantIn?'incline='+tInc:''].filter(Boolean).join('&');
 async function sendTargets(){if(sending)return;sending=true;
- while(want){const u=want;want=null;wantSp=wantIn=false;const ok=await Promise.race([post(u),wait(3000)]);if(ok===false&&!want)noHold();await wait(200)}sending=false}
+ while(want){const u=want,sp=wantSp,inc=wantIn;want=null;wantSp=wantIn=false;const ok=await Promise.race([post(u).catch(()=>false),wait(3000)]);
+  if(!ok&&want){wantSp=wantSp||sp;wantIn=wantIn||inc;want=targetUrl()}else if(ok===false)noHold();await wait(200)}sending=false}
 // Only the value you change is sent (null = not this one): the bridge keeps the other as it is, also when a program step
 // or the treadmill's own buttons changed it a moment ago.
 function setTarget(sp,inc){dirty=Date.now();if(sp!==null){tSpeed=clampSp(sp);holdSp=dirty;wantSp=true}if(inc!==null){tInc=clampIn(inc);holdIn=dirty;wantIn=true}showTargets();
- if(running()||paused()||extRun()){want='/api/control/target?'+[wantSp?'speed='+tSpeed:'',wantIn?'incline='+tInc:''].filter(Boolean).join('&');sendTargets()}else wantSp=wantIn=false;
+ if(running()||paused()||extRun()){want=targetUrl();sendTargets()}else wantSp=wantIn=false;
  clearTimeout(sendT);sendT=setTimeout(bigNumbers,HOLD+20);bigNumbers();if(S&&S.program&&S.program.active)renderProg(S.program)}
 document.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>setTarget(tSpeed+ +b.dataset.sp,null));
 document.querySelectorAll('[data-in]').forEach(b=>b.onclick=()=>setTarget(null,tInc+ +b.dataset.in));
@@ -765,7 +768,7 @@ function render(j){S=j;const c=j.control,m=metrics(j);bigNumbers();lim=c.limits|
  $('b-start').disabled=!((c.armed||!needArm)&&c.phase==='idle'&&j.connected&&!j.app_connected);
  // now_*: the bridge's target, or your own value from the treadmill's buttons (control.cpp decides): the next tap counts from it
  if((running()||paused())&&Date.now()-dirty>4000){tSpeed=clampSp(c.now_kmh??c.target_kmh);tInc=clampIn(c.now_incline??c.target_incline);showTargets()}
- else if(extRun()&&Date.now()-dirty>4000){tSpeed=clampSp(m.speed);tInc=clampIn(m.inc);showTargets()}
+ else if(extRun()&&Date.now()-dirty>4000){tSpeed=clampSp(c.now_kmh??m.speed);tInc=clampIn(c.now_incline??m.inc);showTargets()}
  const msg=$('msg');if(j.app_connected&&!running())banner(msg,T(appRun()?'App workout: speed and incline changes here are sent to the treadmill too.':'An app is connected: start the workout in the app.')+' '+T(!j.connected?'':j.stop_by==='console'?'This treadmill can only be stopped on its own console.':j.stop_by==='paddle'?'STOP here waits for a push on the treadmill\'s paddle.':'STOP works here too.'),'info');
  else if(msg.classList.contains('info'))banner(msg,'');
  if(!j._cached)hbWant=running();

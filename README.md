@@ -488,7 +488,7 @@ Everything the dashboard does is available as a small JSON API (basic auth `admi
 | | |
 |---|---|
 | Status | `GET /api/status`, `GET /api/log?since=` |
-| Control | `POST /api/control/start`, `stop` (`?pause=1` to pause), `resume`, `target`, `arm` |
+| Control | `POST /api/control/start`, `stop` (`?pause=1` to pause), `resume`, `target?speed=&incline=` (leave one out to keep it as it is), `arm` |
 | History | `GET /api/history`, `/api/history.csv`, `/api/workout.json?start=`, `/api/workout.tcx?start=`, `/api/workout.fit?start=`, `POST /api/history/delete?start=` |
 | Programs | `GET /api/programs`, `GET/POST /api/program?id=`, `GET /api/program/steps?id=`, `GET /api/program.fit?id=` (Garmin workout), `POST /api/program/start?id=` (or `hr=&max=`), `/skip`, `/end`, `/delete` |
 | Live | `GET /api/live/token`, then a WebSocket on port 81 (`ws://<bridge>:81/?t=<token>`): `S` + status JSON every second, `L` + log lines |

@@ -2,6 +2,7 @@
 
 #include <ESPmDNS.h>
 #include <WiFi.h>
+#include <lwip/sockets.h>
 
 #include "dircon_proto.h"
 #include "log.h"
@@ -94,6 +95,12 @@ void dirconLoop() {
     } else {
       slot->sock = n;
       slot->sock.setNoDelay(true);
+      // An app that is gone without closing (phone away, dead Wi-Fi) counts as connected for at most a minute, not for
+      // the default 2 hours: the Wi-Fi repair and the access point check (network.cpp) wait for it.
+      int idleS = 30, everyS = 10, tries = 3;
+      if (slot->sock.setOption(TCP_KEEPIDLE, &idleS) < 0 || slot->sock.setOption(TCP_KEEPINTVL, &everyS) < 0 ||
+          slot->sock.setOption(TCP_KEEPCNT, &tries) < 0)
+        logf("DIRCON: keep-alive not set");
       slot->buf.clear();
       slot->subs.clear();
       slot->used = true;

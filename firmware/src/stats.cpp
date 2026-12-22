@@ -335,7 +335,15 @@ void statsLoop() {
   uint32_t ageT = 0, ageS = 0;
   bool haveT = treadmillLastFtms(t, ageT) && ageT < 3000;
   bool haveS = treadmillLastStatus(s, ageS) && ageS < 3000;
-  if (!haveT && !haveS) return;
+  // Connected but silent: some treadmills only send data while the belt runs. After 60 s the workout is over.
+  static uint32_t silentSince = 0;
+  if (!haveT && !haveS) {
+    if (!gActive || controlInPause()) silentSince = 0;
+    else if (!silentSince) silentSince = now;
+    else if (now - silentSince > 60000) { silentSince = 0; finishWorkout("no more data from the treadmill"); }
+    return;
+  }
+  silentSince = 0;
   uint32_t dist = haveT && t.hasDistance ? t.distanceM : (haveS ? s.distanceRaw : 0);
   uint32_t time = haveT && t.hasElapsed ? t.elapsedS : (haveS ? s.seconds : 0);
   uint32_t kcal = haveT && t.hasEnergy ? t.kcalTotal : (haveS ? s.kcal : 0);

@@ -139,9 +139,11 @@ void test_own_incline_from_the_treadmill() {
   OwnValues o;
   o.reset(0);
   own(o, 0, 6000, 8.0f, 2);
-  own(o, 6250, 9000, 8.0f, 5);
-  TEST_ASSERT_EQUAL(2, o.incline(2));  // not settled yet
-  own(o, 9250, 11000, 8.0f, 5);
+  own(o, 6250, 6250, 8.0f, 5);
+  TEST_ASSERT_EQUAL(5, o.incline(2));  // reached before, so this is a change on the treadmill: at once
+  TEST_ASSERT_EQUAL(2, o.settledIncline(2));
+  own(o, 6500, 11000, 8.0f, 5);
+  TEST_ASSERT_EQUAL(5, o.settledIncline(2));
   TEST_ASSERT_EQUAL(5, o.incline(2));
   TEST_ASSERT_EQUAL_FLOAT(8.0f, o.speed(8.0f));
   o.sent(11000, 8.5f, 5, 8.0f, 2);     // a speed tap takes it over as the target
@@ -184,6 +186,58 @@ void test_incline_not_reported() {  // always 0: never "set to 0 on the treadmil
   o.sent(10000, 8.0f, 5, 8.0f, 0);
   own(o, 10250, 60000, 8.0f, 0, 8.0f, 5);
   TEST_ASSERT_EQUAL(5, o.incline(5));
+}
+
+void test_slowing_down_on_the_treadmill_counts_at_once() {
+  OwnValues o;
+  o.reset(0);
+  own(o, 0, 6000, 8.0f, 2);
+  own(o, 6250, 6500, 7.0f, 2);
+  TEST_ASSERT_EQUAL_FLOAT(8.0f, o.speed(8.0f));  // a dip of half a second is not a change
+  own(o, 6750, 7250, 6.0f, 2);
+  TEST_ASSERT_EQUAL_FLOAT(6.0f, o.speed(8.0f));  // never back up to 8 with an incline change
+}
+
+void test_way_to_a_new_target_is_not_an_own_value() {  // also a very slow belt: 0.01 km/h units, 0.2 km/h per second
+  OwnValues o;
+  o.reset(0);
+  own(o, 0, 6000, 5.0f, 2, 5.0f);
+  o.sent(6000, 10.0f, 2, 5.0f, 2);
+  uint32_t t = 6250;
+  for (float v = 5.0f; v < 10.0f; v += 0.05f, t += 250) {
+    o.tick(t, v, 2, 10.0f, 2);
+    TEST_ASSERT_EQUAL_FLOAT(10.0f, o.speed(10.0f));
+  }
+}
+
+void test_slow_ramp_on_the_treadmill_is_not_held_halfway() {
+  ConsoleWatch w;
+  run(w, 0, 8000, 8.0f, 2);
+  uint32_t t = 8250;
+  for (float v = 8.0f; v < 12.0f; v += 0.04f, t += 250)
+    TEST_ASSERT_EQUAL(ConsoleWatch::NONE, w.tick(t, v, 2, 8.0f, 2, 0, false, false));
+}
+
+void test_pause_at_the_treadmill_keeps_the_speed_before_it() {
+  OwnValues o;
+  o.reset(0);
+  own(o, 0, 6000, 8.0f, 2);
+  own(o, 6250, 12000, 5.0f, 3);  // your own speed and incline
+  uint32_t t = 12250;
+  for (float v = 4.8f; v > 0; v -= 0.2f, t += 250) o.tick(t, v, 3, 8.0f, 2);  // it slows down to its pause
+  own(o, t, t + 3000, 0.0f, 0);
+  TEST_ASSERT_EQUAL_FLOAT(5.0f, o.settledSpeed(8.0f));
+  TEST_ASSERT_EQUAL(3, o.settledIncline(2));
+}
+
+void test_settled_is_the_target_without_a_change() {
+  OwnValues o;
+  o.reset(0);
+  own(o, 0, 9000, 7.9f, 0);  // measured just below the target; the incline is not reported
+  TEST_ASSERT_EQUAL_FLOAT(8.0f, o.settledSpeed(8.0f));
+  TEST_ASSERT_EQUAL(2, o.settledIncline(2));
+  o.sent(9000, 10.0f, 2, 8.0f, 2);
+  TEST_ASSERT_EQUAL_FLOAT(10.0f, o.settledSpeed(10.0f));
 }
 
 void test_zwift_incline() {
@@ -238,6 +292,11 @@ int main(int, char**) {
   RUN_TEST(test_own_speed_also_before_the_target_was_reached);
   RUN_TEST(test_new_target_is_not_an_own_value);
   RUN_TEST(test_incline_not_reported);
+  RUN_TEST(test_slowing_down_on_the_treadmill_counts_at_once);
+  RUN_TEST(test_way_to_a_new_target_is_not_an_own_value);
+  RUN_TEST(test_slow_ramp_on_the_treadmill_is_not_held_halfway);
+  RUN_TEST(test_pause_at_the_treadmill_keeps_the_speed_before_it);
+  RUN_TEST(test_settled_is_the_target_without_a_change);
   RUN_TEST(test_zwift_incline);
   RUN_TEST(test_same_site);
   return UNITY_END();

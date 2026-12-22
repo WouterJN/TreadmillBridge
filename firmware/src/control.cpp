@@ -61,7 +61,8 @@ uint32_t gPausedSince = 0;
 bool gWasMoving = false;     // FTMS: a pause only counts if the belt was running
 float gLastSpeed = 0;        // last speed seen while the belt moved outside the bridge's control (console, app)
 int gLastIncline = 0;
-safety::OwnValues gOwn;      // speed / incline changed on the treadmill while the bridge runs the belt
+safety::OwnValues gOwn;      // speed / incline changed on the treadmill after the bridge set it
+bool gOutside = false;       // Idle: the bridge set a target for a belt that it did not start (gTarget* count, see gOwn)
 String gLastEvent = "idle";
 
 const char* protoName(Proto p) { return p == Proto::FitShow ? "fitshow" : p == Proto::Ftms ? "ftms" : "none"; }
@@ -159,16 +160,17 @@ bool ftmsSend(std::initializer_list<uint8_t> bytes) {
   return treadmillFtmsControl(b, n);
 }
 
-// Sends gTargetSpeed / gTargetIncline with the protocol in use.
-void sendTarget() {
+// Sends gTargetSpeed / gTargetIncline with the protocol in use. FTMS has a command for each: a value that is the
+// treadmill's own (changed there, perhaps still on its way) is then left alone. FitShow always takes both.
+void sendTarget(bool withSpeed = true, bool withIncline = true) {
   if (gProto == Proto::FitShow) {
     // 53 02 <km/h x10> <incline>
     fsSend({fitshow::CMD_CONTROL, 0x02, (uint8_t)(gTargetSpeed * 10 + 0.5f), (uint8_t)gTargetIncline});
   } else if (gProto == Proto::Ftms) {
     uint16_t sp = (uint16_t)(gTargetSpeed * 100 + 0.5f);  // 0.01 km/h
     int16_t in = (int16_t)(gTargetIncline * 10);          // 0.1 %
-    ftmsSend({0x02, (uint8_t)(sp & 0xFF), (uint8_t)(sp >> 8)});
-    ftmsSend({0x03, (uint8_t)(in & 0xFF), (uint8_t)((uint16_t)in >> 8)});
+    if (withSpeed) ftmsSend({0x02, (uint8_t)(sp & 0xFF), (uint8_t)(sp >> 8)});
+    if (withIncline) ftmsSend({0x03, (uint8_t)(in & 0xFF), (uint8_t)((uint16_t)in >> 8)});
   }
   gTargetSent = true;
 }
@@ -335,6 +337,13 @@ bool controlResume(String& error) {
 // New target speed / incline (clamped). fromProgram: set by a running program, which does not count as a heartbeat.
 bool controlSetTarget(float speedKmh, int incline, String& error, bool fromProgram) {
   // Arming is only needed to START; a running belt can always be adjusted.
+  float curSpeed;
+  int curIncline;
+  controlCurrent(curSpeed, curIncline);
+  const bool known = gPhase != Phase::Idle || gOutside;  // gTarget* are what the bridge set for this belt
+  bool withSpeed = fabsf(speedKmh - curSpeed) > 0.04f || (known && fabsf(curSpeed - gTargetSpeed) < 0.04f);
+  bool withIncline = incline != curIncline || (known && curIncline == gTargetIncline);
+  if (!withSpeed && !withIncline) withSpeed = withIncline = true;
   if (gPhase == Phase::Idle) {
     // The belt runs, but the bridge did not start it: started in an app connected to the bridge, or on the treadmill
     // itself (also after a program, or after the bridge restarted). Adjust it directly; the phase stays Idle, so
@@ -355,9 +364,14 @@ bool controlSetTarget(float speedKmh, int incline, String& error, bool fromProgr
       error = app ? "treadmill has no FitShow service" : "the belt is stopping";
       return false;
     }
+    const float before = gTargetSpeed;
+    const int beforeIncline = gTargetIncline;
     gTargetSpeed = clampSpeed(speedKmh);
     gTargetIncline = clampIncline(incline);
-    sendTarget();
+    if (gOutside) gOwn.sent(millis(), gTargetSpeed, gTargetIncline, before, beforeIncline);
+    else gOwn.reset(millis());
+    gOutside = true;
+    sendTarget(withSpeed, withIncline);
     gProto = Proto::None;
     event(String(app ? "app" : "treadmill") + " workout: target " + String(gTargetSpeed, 1) + " km/h incline " + String(gTargetIncline));
     return true;
@@ -377,7 +391,7 @@ bool controlSetTarget(float speedKmh, int incline, String& error, bool fromProgr
   if (!fromProgram)
     programUserTarget(gTargetSpeed, gTargetIncline, fabsf(gTargetSpeed - prevSpeed) > 0.04f, gTargetIncline != prevIncline);
   gOwn.sent(millis(), gTargetSpeed, gTargetIncline, prevSpeed, prevIncline);
-  if (gPhase == Phase::Running) sendTarget();  // while Starting it is sent once RUNNING
+  if (gPhase == Phase::Running) sendTarget(withSpeed, withIncline);  // while Starting it is sent once RUNNING
   event("target " + String(gTargetSpeed, 1) + " km/h incline " + String(gTargetIncline));
   return true;
 }
@@ -392,6 +406,12 @@ void controlStop(bool pause, const char* reason) {
     gTargetSpeed = clampSpeed(gLastSpeed > 0 ? gLastSpeed : cfg.startSpeed);
     gTargetIncline = clampIncline(gLastIncline);
     gRunSince = millis();
+  } else if (pause && gPhase == Phase::Running) {  // resume at your own speed and incline, not at an earlier target
+    float spd;
+    int inc;
+    controlCurrent(spd, inc);
+    gTargetSpeed = clampSpeed(spd);
+    gTargetIncline = clampIncline(inc);
   }
   gStopPause = pause;
   gResuming = false;
@@ -406,12 +426,13 @@ void controlStop(bool pause, const char* reason) {
 // Runs every loop: follows the belt, repeats stops, runs the safety checks. See the phases at the top.
 void controlLoop() {
   uint32_t now = millis();
-  if (gPhase != Phase::Running) {
-    gOwn.reset(now);
-  } else {
+  {
     float spd;
     int inc;
-    if (controlReported(spd, inc)) gOwn.tick(now, spd, inc, gTargetSpeed, gTargetIncline);
+    const bool reported = controlReported(spd, inc);
+    if (gPhase != Phase::Idle || !reported || spd <= 0) gOutside = false;
+    if (gPhase != Phase::Running && !gOutside) gOwn.reset(now);
+    else if (reported) gOwn.tick(now, spd, inc, gTargetSpeed, gTargetIncline);
   }
   if (gPhase == Phase::Idle) {
     float spd;
@@ -531,8 +552,11 @@ void controlLoop() {
     if (!stillSince) stillSince = now;
     if (now - stillSince > 3000) {
       stillSince = 0;
-      if (gProto == Proto::FitShow && fsState() == fitshow::STATE_PAUSED && !relayAppConnected())
+      if (gProto == Proto::FitShow && fsState() == fitshow::STATE_PAUSED && !relayAppConnected()) {
+        gTargetSpeed = clampSpeed(gOwn.settledSpeed(gTargetSpeed));  // resume at the speed from before the pause
+        gTargetIncline = clampIncline(gOwn.settledIncline(gTargetIncline));
         return enterPaused("paused at the treadmill");
+      }
       event("belt stopped at the treadmill");
       setPhase(Phase::Idle);
       gProto = Proto::None;
@@ -567,7 +591,10 @@ float controlTargetSpeed() { return gTargetSpeed; }
 int controlTargetIncline() { return gTargetIncline; }
 
 void controlCurrent(float& speedKmh, int& incline) {
-  if (gPhase == Phase::Idle && controlReported(speedKmh, incline) && speedKmh > 0) return;
+  if (gPhase == Phase::Idle && !gOutside && controlReported(speedKmh, incline) && speedKmh > 0) {
+    if (speedKmh < 1.0f) speedKmh = 1.0f;  // just starting: not a speed to keep
+    return;
+  }
   speedKmh = gOwn.speed(gTargetSpeed);
   incline = gOwn.incline(gTargetIncline);
 }

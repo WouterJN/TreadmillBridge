@@ -3,6 +3,22 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [0.20.4] - 2026-12-22
+
+### Fixed
+- Resume after a pause goes back to the speed and incline you had, also when you had changed them on the treadmill's
+  own buttons. Before, the belt could go back to an earlier, higher speed.
+- A change on the treadmill's own buttons is followed within a second instead of after 3 to 4 seconds, so a speed or
+  incline change on the dashboard right after it no longer brings the old value back.
+- When the belt was started on the treadmill or in an app, an incline change right after a speed change (or the other
+  way round) no longer stops the belt halfway to its new speed. The same goes for a new Zwift gradient.
+- On treadmills with standard FTMS control, a speed or incline that is still changing after a press on the treadmill's
+  own buttons is left alone.
+- A belt that speeds up very slowly is no longer mistaken for a speed set on the treadmill.
+- When a speed change does not reach the bridge, it is sent again together with a next incline change.
+- The Wi-Fi repair no longer waits for hours for an app that left without closing its Wi-Fi connection, or for a
+  treadmill that stays connected but sends no more data after a workout.
+
 ## [0.20.3] - 2026-12-21
 
 ### Fixed

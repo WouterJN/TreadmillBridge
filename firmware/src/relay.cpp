@@ -420,7 +420,8 @@ void zwiftApply() {
   if (programActive()) return;  // the program sets the incline
   int inc = gZwWant;
   bool ok = false;
-  if (controlPhaseNow() == Phase::Running) {  // the bridge runs the belt: through control.cpp, at the belt's speed
+  controlCurrent(spd, reportedInc);  // the speed to keep: what the belt is set to, also while it is still on its way
+  if (controlPhaseNow() == Phase::Running) {  // the bridge runs the belt: through control.cpp
     String err;
     ok = controlSetTarget(spd, inc, err, true);
     if (!ok) logf("ZWIFT: incline %d %% refused: %s", inc, err.c_str());
@@ -429,7 +430,7 @@ void zwiftApply() {
     fitshow::Status s;
     uint32_t age;
     bool haveS = treadmillLastStatus(s, age) && age < 3000 && s.hasMetrics;
-    if (gEmu.running && haveS) fsControl({fitshow::CMD_CONTROL, 0x02, s.speedRaw, gEmu.curIncline});
+    if (gEmu.running && haveS) fsControl({fitshow::CMD_CONTROL, 0x02, (uint8_t)lroundf(spd * 10), gEmu.curIncline});
     ok = gEmu.running && haveS;
   } else {  // the treadmill's own FTMS: not while it still owes the app (or us) a reply
     if (zwiftOwed() || appCpOwed()) return;

@@ -384,9 +384,9 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
       else gWantSpeed = spd;
       if (!controlSetTarget(gWantSpeed, gWantIncline, err)) logf("MQTT: target refused: %s", err.c_str());
     } else if (ph == Phase::Idle && (relayAppConnected() || (controlReported(spd, inc) && spd > 0))) {
-      // Started in an app or on the treadmill itself: change only what HA changed, keep the other value as the
-      // treadmill reports it.
+      // Started in an app or on the treadmill itself: change only what HA changed, keep the other value as it is.
       if (controlReported(spd, inc)) {
+        if (spd > 0) controlCurrent(spd, inc);
         if (c == "speed") gWantIncline = inc;
         else gWantSpeed = spd >= 1.0f ? spd : gWantSpeed;
       }
