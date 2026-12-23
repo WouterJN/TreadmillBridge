@@ -9,8 +9,8 @@ A release with many fixes. Updating is recommended for everyone, and above all f
 and for treadmills without standard FTMS.
 
 ### Safety
-- PitPat, DeerRun and Superun treadmills: most models did not receive the bridge's commands at all, STOP included. Start,
-  speed, incline, pause and stop now reach them.
+- PitPat, DeerRun and Superun treadmills: for most models the bridge dropped its own commands without sending them, STOP
+  included. Start, speed, incline, pause and stop are sent now.
 - Every new workout begins at the start speed and flat. Before, the page and Home Assistant kept the speed and incline of
   the last workout for the next start, and some brands first got those before the right ones.
 - Apps on a treadmill without its own FTMS: a start that an app sent just before it lost its connection could start the
