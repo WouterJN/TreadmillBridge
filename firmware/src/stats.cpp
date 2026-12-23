@@ -36,6 +36,7 @@ bool gHavePrev = false;
 uint32_t gPrevDist = 0, gPrevTime = 0, gPrevKcal = 0, gPrevSteps = 0;
 Workout gCur;
 uint32_t gCurStart = 0;  // epoch, 0 = clock not set
+float gLastKmh = 0;      // speed in the last data from the treadmill
 
 struct __attribute__((packed)) Record {
   uint32_t start;  // epoch (0 = unknown)
@@ -255,7 +256,7 @@ void finishWorkout(const char* why) {
     stravaWorkoutFinished(gCurStart, gCur.timeS);
     logf("STATS: workout finished (%s): %u m, %u s, %u kcal, %u steps, avg %.1f km/h, max %.1f km/h", why,
          (unsigned)gCur.distanceM, (unsigned)gCur.timeS, (unsigned)gCur.kcal, (unsigned)gCur.steps, gCur.avgKmh, gCur.maxKmh);
-  } else {
+  } else if (gTot.workouts) {
     gTot.workouts--;  // too short to count as a workout (time/distance stay counted)
   }
   free(gSamples);
@@ -313,28 +314,39 @@ void statsSetup() {
 }
 
 // Once a second: follows the treadmill's own counters (FTMS first, FitShow status as fallback) and adds their
-// increases to the workout and the totals. Start = time and speed above 0; end = counters reset, 60 s still,
-// connection lost, or a pause that became too long. Implausible jumps are ignored (delta()).
+// increases to the workout and the totals. Start = time and speed above 0; end = counters reset, 60 s still, 60 s
+// without a connection, or a pause that became too long. Implausible jumps are ignored (delta()).
 void statsLoop() {
   static uint32_t lastSample = 0;
   uint32_t now = millis();
   if (now - lastSample < 1000) return;
+  const uint32_t tick = now - lastSample;
   lastSample = now;
   if (!gMaintDate && statsClockValid()) {
     gMaintDate = (uint32_t)::time(nullptr);
     saveMaint();
   }
 
+  // A short loss of the connection while the belt runs does not end the workout: the treadmill counts on, and what it
+  // did meanwhile is added when it is back. A belt that stood still already is finished at once.
+  static uint32_t lostSince = 0, lastGood = 0;
   if (!treadmillConnected()) {
-    if (gActive) finishWorkout("connection lost");
+    if (!gActive) return;
+    if (!lostSince) {
+      lostSince = now;
+      save();  // the power may go too
+    }
+    if (gLastKmh <= 0 || now - lostSince > 60000) finishWorkout("connection lost");
     return;
   }
+  lostSince = 0;
   // Same sources as the rest of the bridge: FTMS first, FitShow as fallback.
   ftms::TreadmillData t;
   fitshow::Status s;
   uint32_t ageT = 0, ageS = 0;
   bool haveT = treadmillLastFtms(t, ageT) && ageT < 3000;
   bool haveS = treadmillLastStatus(s, ageS) && ageS < 3000;
+  if (haveS && s.state == 3 && !s.hasMetrics) haveS = false;  // "running" without values: not counters at 0
   // Connected but silent: some treadmills only send data while the belt runs. After 60 s the workout is over.
   static uint32_t silentSince = 0;
   if (!haveT && !haveS) {
@@ -344,11 +356,24 @@ void statsLoop() {
     return;
   }
   silentSince = 0;
+  const uint32_t gapS = lastGood && gActive ? (now - lastGood) / 1000 : 0;  // seconds without data before this one
+  lastGood = now;
   uint32_t dist = haveT && t.hasDistance ? t.distanceM : (haveS ? s.distanceRaw : 0);
   uint32_t time = haveT && t.hasElapsed ? t.elapsedS : (haveS ? s.seconds : 0);
   uint32_t kcal = haveT && t.hasEnergy ? t.kcalTotal : (haveS ? s.kcal : 0);
   uint32_t steps = haveS ? s.steps : 0;
   float speed = haveT && t.hasSpeed ? t.speedKmh : (haveS ? s.speedKmh() : 0);
+  gLastKmh = speed;
+  // Counted here when the treadmill does not send it (FTMS leaves both to the maker): time and distance of the belt.
+  static float ownS = 0, ownM = 0;
+  if (!gActive && speed <= 0) ownS = ownM = 0;
+  if (speed > 0) {
+    const float s1 = min<uint32_t>(tick, 5000) / 1000.0f;
+    ownS += s1;
+    ownM += speed / 3.6f * s1;
+  }
+  if (!haveS && !t.hasElapsed) time = (uint32_t)ownS;
+  if (!haveS && !t.hasDistance) dist = (uint32_t)ownM;
 
   if (!gActive) {
     if (time > 0 && speed > 0) {  // a workout is running
@@ -397,8 +422,9 @@ void statsLoop() {
     gZeroSince = 0;
   }
 
-  uint32_t dD = delta(dist, gPrevDist, 100), dT = delta(time, gPrevTime, 120), dK = delta(kcal, gPrevKcal, 20),
-           dS = delta(steps, gPrevSteps, 50);
+  // after a gap in the data: as much more as fits in it (30 km/h)
+  uint32_t dD = delta(dist, gPrevDist, 100 + gapS * 9), dT = delta(time, gPrevTime, 120), dK = delta(kcal, gPrevKcal, 20 + gapS),
+           dS = delta(steps, gPrevSteps, 50 + gapS * 5);
   gPrevDist = dist; gPrevTime = time; gPrevKcal = kcal; gPrevSteps = steps;
   if (dD | dT | dK | dS) {
     if (!treadmillSimulated()) gTot.distanceM += dD, gTot.timeS += dT, gTot.kcal += dK, gTot.steps += dS;
@@ -417,6 +443,7 @@ void statsLoop() {
 
 const Totals& statsTotals() { return gTot; }
 const Workout& statsLastWorkout() { return gLast; }
+const Workout* statsCurrentWorkout() { return gActive ? &gCur : nullptr; }
 bool statsWorkoutActive() { return gActive; }
 
 void statsReset() {

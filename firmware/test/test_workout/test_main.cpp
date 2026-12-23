@@ -256,6 +256,14 @@ void test_step_memory() {
   roomFor = nullptr;
 }
 
+void test_long_name_is_cut_between_letters() {
+  Program p;
+  std::string e, name;
+  for (int i = 0; i < 40; i++) name += "\xD0\xB6";  // 2 bytes each
+  TEST_ASSERT_TRUE(parseText("name: x" + name + "\n5:00 5\n", p, e));
+  TEST_ASSERT_EQUAL_UINT(59, p.name.size());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_text_basic);
@@ -271,5 +279,6 @@ int main(int, char**) {
   RUN_TEST(test_hr);
   RUN_TEST(test_power);
   RUN_TEST(test_fit_workout);
+  RUN_TEST(test_long_name_is_cut_between_letters);
   return UNITY_END();
 }

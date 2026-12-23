@@ -19,7 +19,8 @@ void relaySetValue(uint16_t uuid16, const uint8_t* data, size_t len);     // 180
 void relayTreadmillReady(bool ready);                                     // start/stop advertising
 void relayFromTreadmill(uint8_t src, const uint8_t* data, size_t len);    // notifications → app (src = treadmill Source)
 
-bool relayAppConnected();
+bool relayAppConnected();       // anything is connected, also a watch: do not restart or drop Wi-Fi now
+bool relayAppInControl();       // an app that may run the belt itself; a watch that only reads the footpod is none
 bool relayFitshowAppActive();  // an app is using the FitShow service (wrote to FFF2 in the last 5 s)
 bool relayFtmsTranslated();    // FTMS for apps is made by the bridge from FitShow data
 String relayStateText();

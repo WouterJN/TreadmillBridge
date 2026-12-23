@@ -843,6 +843,18 @@ void test_more_brands1() {
   TEST_ASSERT_EQUAL(300, watts);
 }
 
+void test_longest_command_fits_in_the_queue() {
+  uint8_t b[64];
+  const size_t n = pitpat::command(pitpat::CMD_RUN, 1000, 5, true, true, 1, b);
+  TEST_ASSERT_EQUAL_UINT(27, n);
+  TEST_ASSERT_LESS_OR_EQUAL(sizeof(Write::data), n);
+  for (int v = 0; v <= 2200; v += 10)
+    for (int i = 0; i <= 15; i++) {
+      TEST_ASSERT_LESS_OR_EQUAL(sizeof(Write::data), sperax::runFrame(1, v, i, b, sizeof(b)));
+      TEST_ASSERT_LESS_OR_EQUAL(sizeof(Write::data), sperax::speedFrame(v, b, sizeof(b)));
+    }
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_pitpat_request);
@@ -864,5 +876,6 @@ int main() {
   RUN_TEST(test_sole);
   RUN_TEST(test_ks1234);
   RUN_TEST(test_more_brands1);
+  RUN_TEST(test_longest_command_fits_in_the_queue);
   return UNITY_END();
 }

@@ -2,6 +2,8 @@
 #include <string.h>
 #include <unity.h>
 
+#include <initializer_list>
+
 #include "fitshow.h"
 
 using namespace fitshow;
@@ -153,6 +155,62 @@ void test_hex_helpers() {
   TEST_ASSERT_EQUAL_STRING("02 AB", s);
 }
 
+static int gWithValues, gWithout;
+static void onStatus(const uint8_t* f, size_t n, void*) {
+  Status s;
+  if (parseStatus(f, n, s)) (s.hasMetrics ? gWithValues : gWithout)++;
+}
+
+// The counters pass through every value, also 0x03 (the end mark) right behind a byte that is the checksum so far.
+// Every speed and incline, at the moments in a workout where that happens; whole frames, and cut into two parts.
+void test_status_is_never_cut_short() {
+  for (int part : {0, 1, 2})
+    for (int v = 10; v <= 180; v++)
+      for (int inc = 0; inc <= 15; inc++) {
+        FrameAssembler a;
+        gWithValues = gWithout = 0;
+        int sent = 0;
+        for (int t = 1; t < 1200; t += t < 760 ? 1 + v % 7 : 1) {
+          const unsigned d = t * v / 36, k = t * v / 500, st = t * 2;
+          const uint8_t p[] = {0x51, 3, (uint8_t)v, (uint8_t)inc, (uint8_t)t, (uint8_t)(t >> 8), (uint8_t)d, (uint8_t)(d >> 8),
+                               (uint8_t)k, (uint8_t)(k >> 8), (uint8_t)st, (uint8_t)(st >> 8), 0, 0};
+          uint8_t f[2 * kMaxFrame];
+          size_t n = buildFrame(p, sizeof(p), f, kMaxFrame);
+          sent++;
+          if (part == 0) {
+            a.feed(f, n, onStatus, nullptr);
+          } else if (part == 1) {  // two frames in one notification
+            n += buildFrame(p, sizeof(p), f + n, kMaxFrame);
+            sent++;
+            a.feed(f, n, onStatus, nullptr);
+          } else {  // the rest of the frame later, after something that is not a frame
+            const uint8_t noise[] = {0x00, 0xFF};
+            a.feed(noise, 2, onStatus, nullptr);
+            a.feed(f, n - 1, onStatus, nullptr);
+            a.feed(f + n - 1, 1, onStatus, nullptr);
+          }
+        }
+        TEST_ASSERT_EQUAL_INT(0, gWithout);
+        TEST_ASSERT_EQUAL_INT(sent, gWithValues);
+      }
+}
+
+void test_short_status_frames() {  // stopped, countdown, and a "running" that carries no values
+  FrameAssembler a;
+  for (uint8_t state : {0, 1, 2, 3, 4, 5, 6, 10}) {
+    const uint8_t p[] = {0x51, state};
+    uint8_t f[kMaxFrame + 2];
+    const size_t n = buildFrame(p, 2, f, kMaxFrame);
+    gWithValues = gWithout = 0;
+    a.feed(f, n, onStatus, nullptr);
+    TEST_ASSERT_EQUAL_INT(1, gWithout);
+  }
+  const uint8_t padded[] = {0x02, 0x51, 0x00, 0x51, 0x03, 0x00, 0x00};
+  gWithout = 0;
+  a.feed(padded, sizeof(padded), onStatus, nullptr);
+  TEST_ASSERT_EQUAL_INT(1, gWithout);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_status_poll_frame);
@@ -164,6 +222,8 @@ int main(int, char**) {
   RUN_TEST(test_set_heart_rate);
   RUN_TEST(test_parse_short_status);
   RUN_TEST(test_assembler_split_and_noise);
+  RUN_TEST(test_status_is_never_cut_short);
+  RUN_TEST(test_short_status_frames);
   RUN_TEST(test_hex_helpers);
   RUN_TEST(test_pause_codes);
   return UNITY_END();

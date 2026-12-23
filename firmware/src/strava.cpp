@@ -14,6 +14,7 @@
 #include "json.h"
 #include "log.h"
 #include "mqtt.h"
+#include "network.h"
 #include "relay.h"
 #include "settings.h"
 #include "stats.h"
@@ -70,7 +71,8 @@ bool gUrgent = false;  // a click asked for it: go as soon as idle
 uint32_t gRestartAt = 0;
 uint32_t gQuietSince = 0;
 bool gInPlace = false;  // sending with Bluetooth running: no all-roots fallback (that set does not fit in RAM)
-int gLastCode = 0;      // of the last HTTP request (-1 = no connection)
+int gLastCode = 0;      // of the last HTTP request (-1 = no connection, nothing was sent)
+bool gNoNet = false;    // this run: a service could not be reached at all
 // Light TLS (ECDSA chains: intervals.icu, Runalyze, ntfy.sh) with Bluetooth running: measured ~43 kB at the peak of the
 // handshake. RSA-4096 chains (Strava, Telegram, …) do not fit next to Bluetooth: upload mode.
 const uint32_t kInPlaceMinBlock = 48000;
@@ -416,6 +418,7 @@ bool ensureToken(UploadSvc s) {
   } else {
     setErr(s, "token refresh failed: " + (code > 0 ? apiError(code, body) : body));
   }
+  if (gLastCode == HTTPC_ERROR_CONNECTION_REFUSED) gNoNet = true;
   logf("UPLOAD: %s: %s", kName[s], gErr[s].c_str());
   return false;
 }
@@ -549,7 +552,7 @@ int postTcx(const char* host, const String& path, const Header& auth, uint32_t s
   c.write((const uint8_t*)post.data(), post.size());
   int code = readReply(c, reply);
   c.stop();
-  gLastCode = code;
+  gLastCode = code < 0 ? HTTPC_ERROR_READ_TIMEOUT : code;  // sent, but no answer: may have arrived
   return code;
 }
 
@@ -771,8 +774,10 @@ RunResult uploadService(UploadSvc sv) {
       default: break;
     }
     sent++;
+    const bool unreached = gLastCode == HTTPC_ERROR_CONNECTION_REFUSED && u.st == UP_QUEUED;
+    if (unreached) u.tries--, gNoNet = true;  // says nothing about this workout: such a try does not count
     if (gInPlace && u.st == UP_QUEUED && gLastCode < 0 && where(sv) == W_LIGHT) {
-      u.tries--;
+      if (!unreached) u.tries--;
       save();
       return RUN_NO_ROOM;
     }
@@ -781,6 +786,10 @@ RunResult uploadService(UploadSvc sv) {
   }
   return r;
 }
+
+// After a run that did not go well: half an hour, or 2 hours when a service was not even reachable (upload mode restarts
+// the bridge, and an internet outage can last).
+uint32_t retryS() { return gNoNet ? 7200 : 1800; }
 
 // Everything that can go while the bridge keeps running. false: something needs upload mode after all.
 bool sendInPlace() {
@@ -799,6 +808,7 @@ bool sendInPlace() {
     logf("UPLOAD: sending in place (free %u, largest block %u)", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
   }
   gInPlace = true;
+  gNoNet = false;
   bool failed = false, noRoom = false;
   for (int s = 0; s < SVC_COUNT && !noRoom; s++) {
     UploadSvc sv = (UploadSvc)s;
@@ -816,7 +826,7 @@ bool sendInPlace() {
     logf("UPLOAD: no connection in place (min free %u), using upload mode", (unsigned)ESP.getMinFreeHeap());
     return false;
   }
-  gNext = failed ? (uint32_t)time(nullptr) + 1800 : 0;
+  gNext = failed ? (uint32_t)time(nullptr) + retryS() : 0;
   save();
   return true;
 }
@@ -859,7 +869,7 @@ void stravaModeRun() {
   bool ok = WiFi.status() == WL_CONNECTED;
   String why;
   if (ok) {
-    configTzTime(cfg.timezone.c_str(), WiFi.gatewayIP().toString().c_str(), "pool.ntp.org");
+    networkClockStart();
     while (time(nullptr) < 1700000000 && millis() - t0 < 45000) delay(200);
     ok = time(nullptr) >= 1700000000;
     if (!ok) why = "clock not set (no NTP)";
@@ -878,7 +888,7 @@ void stravaModeRun() {
     if (ok && o.code.length() && configured(o.svc)) failed |= !exchangeCode(o);
   for (int s = 0; ok && s < SVC_COUNT; s++)
     if (ready((UploadSvc)s) && queued((UploadSvc)s) && uploadService((UploadSvc)s) != RUN_OK) failed = true;
-  gNext = failed ? (uint32_t)time(nullptr) + 1800 : 0;
+  gNext = failed ? (uint32_t)time(nullptr) + retryS() : 0;
   save();
   logf("UPLOAD MODE: done, restarting");
   delay(500);

@@ -520,7 +520,10 @@ bool brWrite(const uint8_t* b, size_t n) {
 }
 
 void brQueue(const uint8_t* d, size_t n, uint16_t gapMs) {
-  if (gBrQueue.size() >= 24 || n > sizeof(brands::Write::data)) return;
+  if (gBrQueue.size() >= 24 || n > sizeof(brands::Write::data)) {
+    logf("%s: command of %u bytes dropped (%u waiting)", kBrandNames[gBrand], (unsigned)n, (unsigned)gBrQueue.size());
+    return;
+  }
   brands::Write w;
   w.len = (uint8_t)n;
   memcpy(w.data, d, n);

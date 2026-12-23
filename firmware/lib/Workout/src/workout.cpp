@@ -19,6 +19,13 @@ std::string trim(const std::string& s) {
   return s.substr(a, b - a);
 }
 
+void cutName(std::string& s) {  // at most 60 bytes, never halfway a letter (UTF-8)
+  if (s.size() <= 60) return;
+  size_t n = 60;
+  while (n && ((unsigned char)s[n] & 0xC0) == 0x80) n--;
+  s.resize(n);
+}
+
 std::string lower(std::string s) {
   for (auto& c : s) c = (char)tolower((unsigned char)c);
   return s;
@@ -223,7 +230,7 @@ bool parseText(const std::string& text, Program& out, std::string& error) {
     std::string l = lower(line);
     if (l.compare(0, 5, "name:") == 0) {
       out.name = trim(line.substr(5));
-      if (out.name.size() > 60) out.name.resize(60);
+      cutName(out.name);
       continue;
     }
     std::vector<std::string> w = words(line);
@@ -291,7 +298,7 @@ bool parseText(const std::string& text, Program& out, std::string& error) {
 bool parseZwo(const std::string& xml, float threshold, Program& out, std::string& error) {
   out = Program();
   out.name = elementText(xml, "name");
-  if (out.name.size() > 60) out.name.resize(60);
+  cutName(out.name);
   if (threshold <= 0) threshold = 10;
   bool ok = true;
   auto spd = [&](float frac) { return roundf(frac * threshold * 10) / 10; };

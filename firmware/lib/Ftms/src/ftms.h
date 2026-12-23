@@ -38,6 +38,23 @@ struct TreadmillData {
 // Treadmill Data (0x2ACD). Returns false if the packet is shorter than its flags say.
 bool parseTreadmillData(const uint8_t* d, size_t len, TreadmillData& out);
 
+// Some treadmills split their data over two packets, one with the speed and one without ("more data"). feed() gives
+// what is known now: the packet itself, completed with the last other part (not older than 5 s).
+class Merger {
+ public:
+  TreadmillData feed(const TreadmillData& t, uint32_t nowMs);
+  void reset() { *this = Merger(); }
+
+ private:
+  struct Part {
+    TreadmillData data;
+    uint32_t at = 0;
+    bool have = false;
+  };
+  static void take(TreadmillData& to, const TreadmillData& p);  // the fields that are missing in to
+  Part main_, rest_;
+};
+
 // Supported Speed Range (0x2AD4): km/h.
 bool parseSpeedRange(const uint8_t* d, size_t len, float& minKmh, float& maxKmh, float& stepKmh);
 

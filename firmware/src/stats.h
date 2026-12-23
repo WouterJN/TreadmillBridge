@@ -27,6 +27,7 @@ void statsSetup();
 void statsLoop();
 const Totals& statsTotals();
 const Workout& statsLastWorkout();
+const Workout* statsCurrentWorkout();  // the running one, or nullptr
 bool statsWorkoutActive();
 void statsReset();                                              // all totals to 0
 void statsSet(double distanceKm, double kcal, double hours);  // e.g. take over the console odometer; negative = keep

@@ -50,9 +50,10 @@ struct Reading {
 };
 
 // One write to the treadmill; gapMs = wait before the next one.
+// The longest one is a framed PitPat command, 27 bytes (test_brands checks that every command fits).
 struct Write {
   uint8_t len;
-  uint8_t data[24];
+  uint8_t data[32];
   uint16_t gapMs;
 };
 

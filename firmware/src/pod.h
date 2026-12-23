@@ -10,6 +10,7 @@ class NimBLEAdvertisedDevice;
 // (A foot sensor can also BE the treadmill, for one without Bluetooth: picked in the treadmill picker.)
 void podLoop();
 void podNoteAdvert(const NimBLEAdvertisedDevice* dev);  // from the scan callback
+bool podConnecting();                                    // an attempt is running (only one at a time can)
 bool podConnected();
 bool podCadence(uint8_t& spm);                           // fresh (< 5 s) values only
 bool podPower(int16_t& watts);

@@ -622,7 +622,7 @@ repeat 4          ... lines ... end</pre>
    <div class="set"><div class="t"><label for="s-wifi_password">Password</label></div><div class="c"><input id="s-wifi_password" type="password" placeholder="unchanged" autocomplete="new-password"></div></div>
  </div>
  <div class="card scard" id="ss-login"><h2>Web login</h2>
-   <div class="set"><div class="t"><label for="s-web_login">Ask for the password</label><div class="d">Off: anyone on your network can open these pages and control the treadmill, without a password. The password stays needed for firmware uploads over Wi-Fi.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-web_login"><span></span></label></div></div>
+   <div class="set"><div class="t"><label for="s-web_login">Ask for the password</label><div class="d">Off: anyone on your network can open these pages and control the treadmill, without a password. The password stays needed for firmware uploads over Wi-Fi and on the setup hotspot.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-web_login"><span></span></label></div></div>
    <div class="set"><div class="t"><span>User</span></div><div class="c"><span class="fixed">admin</span></div></div>
    <div class="set"><div class="t"><label for="s-admin_password">New password</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span><div class="d">At least 8 characters. Also used for firmware updates over Wi-Fi.</div></div><div class="c"><input id="s-admin_password" type="password" placeholder="unchanged" autocomplete="new-password" maxlength="64"></div></div>
    <div class="set"><div class="t"><label for="s-admin_password2">Repeat</label></div><div class="c"><input id="s-admin_password2" type="password" placeholder="unchanged" autocomplete="new-password" maxlength="64"></div></div>
@@ -740,8 +740,10 @@ function metrics(j){const m=metrics0(j),c=j.stats&&j.stats.active&&j.stats.curre
  if(c){m.secs=Math.max(m.secs,c.time_s||0);m.dist=Math.max(m.dist,Math.round((c.km||0)*1000));m.kcal=Math.max(m.kcal,c.kcal||0)}return m}
 function metrics0(j){const f=j.ftms_data||{},s=j.fitshow_status||{},fr=o=>o.age_ms!==undefined&&o.age_ms<5000,F=fr(f)?f:{},X=fr(s)?s:{};
  return{speed:F.kmh??X.kmh??0,inc:F.incline_pct??X.incline??0,dist:F.distance_m??X.distance_raw??0,secs:F.seconds??X.seconds??0,
- kcal:F.kcal??0,hr:(j.hr_strap&&j.hr_strap.bpm)||F.hr||X.hr||0,steps:X.steps??0,state:X.state||(F.kmh>0?'running':'–'),src:[fr(f)?'FTMS':null,fr(s)?(j.brand||'FitShow'):null].filter(Boolean).join(' + ')}}
+ kcal:F.kcal??X.kcal??0,hr:(j.hr_strap&&j.hr_strap.bpm)||F.hr||X.hr||0,steps:X.steps??0,state:X.state||(F.kmh>0?'running':'–'),src:[fr(f)?'FTMS':null,fr(s)?(j.brand||'FitShow'):null].filter(Boolean).join(' + ')}}
 function render(j){S=j;const c=j.control,m=metrics(j);bigNumbers();lim=c.limits||lim;chips();
+ // The workout is over: the next start begins at the start speed again, not where this one ended.
+ const mv=m.speed>0||c.phase!=='idle';if(render.mv&&!mv){tSpeed=clampSp(lim.start_kmh||2);tInc=0;noHold();showTargets()}render.mv=mv;
  if(!render.done){render.done=1;tSpeed=clampSp(lim.start_kmh||c.target_kmh||2);showTargets()}
  $('ver').textContent='v'+j.version+(j.update&&j.update.available?' · '+T('update')+' '+j.update.latest:'');{const tn=j.connected?(j.treadmill||'').replace(/^connected to /,''):'',mm=tn.match(/^'([^']*)'/);$('tmname').textContent=mm?mm[1]:tn;$('tmname').title=tn}$('hbs').textContent=lim.heartbeat_s;$('hbhint').style.display=lim.auto_stop===false?'none':'';
  pill('p-tm',j.connected?'on':'off');pill('p-app',j.app_connected?'on':'');
@@ -1249,6 +1251,7 @@ $('b-pfit').onclick=async()=>{const id=progEdit.id;if(!id)return;try{const r=awa
  setTimeout(()=>URL.revokeObjectURL(u),5000);banner($('pgmsg'),T('Copy the file to your watch\'s GARMIN/NewFiles folder over USB; the watch adds it to its workouts. Incline is in the step names.'),'info')}catch(e){}};
 $('b-pnew').onclick=()=>{progEdit.id='';$('pg-id').textContent='';pgFitBtn();$('pg-text').value='name: '+T('My program')+'\n5:00 5\n10:00 7 1\n5:00 4.5 0\n';pgCheck();$('pg-sum').textContent='';banner($('pgmsg'),'');$('pg-text').focus()};
 $('b-psave').onclick=async()=>{const body=new URLSearchParams({text:$('pg-text').value});if(progEdit.id)body.set('id',progEdit.id);
+ else{const c=await api('/api/program/check',body);if(c.ok&&c.name&&PROGS.some(p=>p.name===c.name)&&!confirm(T('There already is a program “{n}”. Replace it?',{n:c.name})))return}
  const r=await api('/api/program',body);if(!r.ok)return banner($('pgmsg'),r.error);const p=r.program;progEdit.id=p.id;$('pg-id').textContent=p.id;pgFitBtn();
  banner($('pgmsg'),'Saved.','okb');$('pg-sum').textContent=T('{n} steps',{n:p.steps})+(fmtLen(p)?' · '+fmtLen(p):'');loadProgs()};
 $('b-hrgo').onclick=()=>progStart('hr='+(+$('hr-t').value)+($('hr-m').value?'&max='+(+$('hr-m').value):''));
@@ -1266,7 +1269,7 @@ function gpxToText(xml){const d=new DOMParser().parseFromString(xml,'application
  const seg=Math.max(100,Math.ceil(tot/400/50)*50),out=[];
  for(let x=0;x<tot;x+=seg){const l=Math.min(seg,tot-x);if(l<20)break;const g=Math.max(0,Math.round((sm(x+l)-sm(x))/l*100));
   if(out.length&&out[out.length-1][1]===g)out[out.length-1][0]+=l;else out.push([l,g])}
- return 'name: '+((nm&&nm.textContent.trim())||'GPX route').slice(0,60).replace(/\n/g,' ')+'\n# '+(tot/1000).toFixed(2)+' km, from a GPX route: only the incline changes\n'+out.map(([l,g])=>Math.round(l)+'m - '+g).join('\n')+'\n'}
+ return 'name: '+((nm&&nm.textContent.trim())||'GPX route').slice(0,60).replace(/[\n#]/g,' ')+'\n# '+(tot/1000).toFixed(2)+' km, from a GPX route: only the incline changes\n'+out.map(([l,g])=>Math.round(l)+'m - '+g).join('\n')+'\n'}
 $('pg-file').onchange=async e=>{const f=e.target.files[0];if(!f)return;const t=await f.text();e.target.value='';
  try{$('pg-text').value=/\.gpx$/i.test(f.name)||/<gpx[\s>]/i.test(t.slice(0,2000))?gpxToText(t):t;pgCheck();progEdit.id='';$('pg-id').textContent='';pgFitBtn();
   banner($('pgmsg'),'Imported: check it and press Save.','info')}catch(x){banner($('pgmsg'),String(x))}};

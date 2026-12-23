@@ -131,6 +131,37 @@ void test_with_power() {
   TEST_ASSERT_EQUAL(0, withPower(out, n, 1, 2, out + 0, 24));         // already has power
 }
 
+// Speed in one packet; incline, distance, energy and time in the other.
+void test_data_split_over_two_packets() {
+  Merger m;
+  TreadmillData sp, rest;
+  sp.hasSpeed = true, sp.speedKmh = 6;
+  rest.hasIncline = true, rest.inclinePct = 2;
+  rest.hasElapsed = true, rest.elapsedS = 10;
+  TEST_ASSERT_FALSE(m.feed(sp, 1000).hasElapsed);
+  for (uint32_t t = 1100; t < 20000; t += 500) {
+    rest.elapsedS++;
+    TreadmillData r = m.feed(rest, t);
+    TEST_ASSERT_TRUE(r.hasSpeed && r.hasIncline);
+    TEST_ASSERT_EQUAL_FLOAT(6, r.speedKmh);
+    TEST_ASSERT_EQUAL_UINT16(rest.elapsedS, r.elapsedS);
+    r = m.feed(sp, t + 50);
+    TEST_ASSERT_TRUE(r.hasSpeed && r.hasIncline && r.hasElapsed);
+    TEST_ASSERT_EQUAL_UINT16(rest.elapsedS, r.elapsedS);
+  }
+  TEST_ASSERT_FALSE(m.feed(rest, 40000).hasSpeed);  // the speed is too old by now
+  m.reset();
+  TEST_ASSERT_FALSE(m.feed(sp, 40100).hasIncline);
+}
+
+void test_energy_not_available() {
+  const uint8_t d[] = {0x80, 0x00, 0x20, 0x03, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+  TreadmillData t;
+  TEST_ASSERT_TRUE(parseTreadmillData(d, sizeof(d), t));
+  TEST_ASSERT_TRUE(t.hasSpeed);
+  TEST_ASSERT_FALSE(t.hasEnergy);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_speed_only);
@@ -141,5 +172,7 @@ int main(int, char**) {
   RUN_TEST(test_status_names);
   RUN_TEST(test_with_heart_rate);
   RUN_TEST(test_with_power);
+  RUN_TEST(test_data_split_over_two_packets);
+  RUN_TEST(test_energy_not_available);
   return UNITY_END();
 }

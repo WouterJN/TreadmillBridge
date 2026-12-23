@@ -294,6 +294,7 @@ No configuration file is needed: everything is set in the browser.
 The bridge then connects and shows its IP address.
 
 If the bridge cannot reach Wi-Fi for 45 seconds later on, the hotspot comes back so you can fix it.
+The hotspot is open, so on it the password is always asked, also when you switched the web login off.
 
 ### 3. Open the dashboard
 
@@ -501,7 +502,7 @@ See `firmware/src/web.cpp` and `firmware/src/program.cpp`.
 ```bash
 cd firmware
 pio run -e esp32dev          # build
-pio test -e native           # protocol and program unit tests on your computer
+pio test -e native           # tests on your computer: protocols, programs, belt control, apps, workouts
 ```
 
 The code is split into small modules in `firmware/src/`: `treadmill` (BLE client and the brand protocols), `relay` (BLE

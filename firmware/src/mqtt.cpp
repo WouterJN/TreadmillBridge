@@ -281,6 +281,27 @@ void noteExtras(bool haveT, const ftms::TreadmillData& t) {
 
 const char* onOff(bool b) { return b ? "ON" : "OFF"; }
 
+// The target speed and incline in Home Assistant: what the belt is set to while it runs (also when that was changed on
+// the page or the treadmill), and after a workout the start speed again: the next start must not begin where the last
+// workout ended. What is set while the belt stands still counts for the next start.
+void followTargets() {
+  static bool moved = false;
+  float spd = 0;
+  int inc = 0;
+  const bool moves = controlReported(spd, inc) && spd > 0;
+  if (moves || !controlIdle()) {
+    moved = true;
+    if (controlPhaseNow() == Phase::Stopping) return;
+    controlCurrent(spd, inc);
+    gWantSpeed = fmaxf(1.0f, spd);
+    gWantIncline = inc;
+  } else if (moved) {
+    moved = false;
+    gWantSpeed = cfg.startSpeed;
+    gWantIncline = 0;
+  }
+}
+
 // One JSON state message with every sensor value (HA picks its value with a template); every 1 s while the belt
 // runs or an app is connected, else every 5 s.
 void publishState() {
@@ -290,6 +311,7 @@ void publishState() {
   bool haveT = treadmillLastFtms(t, ageT) && ageT < 5000;
   bool haveS = treadmillLastStatus(s, ageS) && ageS < 5000;
   bool conn = treadmillConnected();
+  const Workout* cur = statsCurrentWorkout();  // for what the treadmill does not send
 
   float speed = haveT && t.hasSpeed ? t.speedKmh : (haveS ? s.speedKmh() : 0);
   uint8_t strap = 0;
@@ -297,10 +319,11 @@ void publishState() {
   j.reserve(1400);
   put(j, "{\"connected\":\"%\",\"app\":\"%\",\"running\":\"%\",\"speed\":%,\"incline\":%,\"distance\":%,\"elapsed\":%,\"kcal\":%,\"hr\":%,"
          "\"steps\":%,\"fs_state\":\"%\"",
-      {onOff(conn), onOff(relayAppConnected()), onOff(speed > 0), {speed, 2},
+      {onOff(conn), onOff(relayAppInControl()), onOff(speed > 0), {speed, 2},
        {haveT && t.hasIncline ? t.inclinePct : (haveS ? (float)s.incline : 0), 1},
-       haveT && t.hasDistance ? t.distanceM : (haveS ? s.distanceRaw : 0), haveT && t.hasElapsed ? t.elapsedS : (haveS ? s.seconds : 0),
-       haveT && t.hasEnergy ? t.kcalTotal : 0, hrBpm(strap) ? strap : (haveT && t.hasHeartRate ? t.heartRate : (haveS ? s.heartRate : 0)),
+       haveT && t.hasDistance ? t.distanceM : haveS ? s.distanceRaw : cur ? cur->distanceM : 0,
+       haveT && t.hasElapsed ? t.elapsedS : haveS ? s.seconds : cur ? cur->timeS : 0,
+       haveT && t.hasEnergy ? t.kcalTotal : (haveS ? s.kcal : 0), hrBpm(strap) ? strap : (haveT && t.hasHeartRate ? t.heartRate : (haveS ? s.heartRate : 0)),
        haveS ? s.steps : 0, !conn ? "disconnected" : haveS ? fitshow::stateName(s.state) : "unknown"});
   const Totals& tot = statsTotals();
   const Workout& lw = statsLastWorkout();
@@ -371,19 +394,19 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
     if (v == "ON") controlArm();
     else { gStartedByHa = false; controlDisarm(); }
   } else if (c == "speed" || c == "incline") {
-    if (c == "speed") gWantSpeed = constrain(v.toFloat(), 1.0f, controlMaxSpeed());
+    if (c == "speed") gWantSpeed = fminf(fmaxf(1.0f, v.toFloat()), controlMaxSpeed());  // in this order "nan" becomes 1
     else gWantIncline = constrain(v.toInt(), 0, controlMaxIncline());
     const Phase ph = controlPhaseNow();
     float spd = 0;
     int inc = 0;
-    if (ph == Phase::Running || ph == Phase::Starting) {
+    if (ph == Phase::Running || ph == Phase::Starting || ph == Phase::Paused) {
       // Change only what HA changed: the other value stays what the belt is set to now (a program step, a change from
       // the page or on the treadmill itself), not HA's own last value.
       controlCurrent(spd, inc);
       if (c == "speed") gWantIncline = inc;
       else gWantSpeed = spd;
       if (!controlSetTarget(gWantSpeed, gWantIncline, err)) logf("MQTT: target refused: %s", err.c_str());
-    } else if (ph == Phase::Idle && (relayAppConnected() || (controlReported(spd, inc) && spd > 0))) {
+    } else if (ph == Phase::Idle && (relayAppInControl() || (controlReported(spd, inc) && spd > 0))) {
       // Started in an app or on the treadmill itself: change only what HA changed, keep the other value as it is.
       if (controlReported(spd, inc)) {
         if (spd > 0) controlCurrent(spd, inc);
@@ -499,6 +522,7 @@ void mqttLoop() {
     publishUpdate();
   }
 
+  followTargets();
   uint32_t every = active || relayAppConnected() ? 1000 : 5000;
   if (gLastState == 0 || now - gLastState > every) {
     gLastState = now ? now : 1;

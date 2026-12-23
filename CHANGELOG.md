@@ -3,6 +3,43 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [0.20.5] - 2026-12-23
+
+A release with many fixes. Updating is recommended for everyone, and above all for PitPat, DeerRun and Superun treadmills
+and for treadmills without standard FTMS.
+
+### Safety
+- PitPat, DeerRun and Superun treadmills: most models did not receive the bridge's commands at all, STOP included. Start,
+  speed, incline, pause and stop now reach them.
+- Every new workout begins at the start speed and flat. Before, the page and Home Assistant kept the speed and incline of
+  the last workout for the next start, and some brands first got those before the right ones.
+- Apps on a treadmill without its own FTMS: a start that an app sent just before it lost its connection could start the
+  belt when an app or watch connected later, and a speed that an app had set while the belt stood still was used when
+  someone pressed Start on the console much later. Both are forgotten now.
+- On the setup hotspot the password is always asked, also when the web login is switched off. The hotspot is open and
+  comes up by itself when Wi-Fi is gone.
+
+### Fixed
+- FitShow treadmills without FTMS: a longer workout was saved, and uploaded, as two or more, and at a few combinations of
+  speed and incline it was not saved at all.
+- A short loss of the Bluetooth connection no longer splits a workout in two; what the treadmill counted meanwhile is added.
+- Treadmills with FTMS that send no workout time or distance: the bridge counts these itself, so workouts are saved.
+- A second tap on Pause no longer ends the workout, and a workout that was started on the treadmill itself can be paused
+  and resumed too.
+- Apps on a treadmill without FTMS: a speed directly followed by an incline no longer stops the belt halfway, and a speed
+  from the app keeps the incline you set on the treadmill.
+- Treadmills with only FTMS and a countdown of more than 4 seconds now go to the start speed, also after a pause.
+- A sports watch that uses the footpod no longer blocks Start and programs.
+- A heart-rate strap and a foot sensor together: one of the two could stay at "connecting" until a restart. Choosing
+  another strap or sensor now works at once.
+- Saving a new program never replaces a program with another name (long names and names in other alphabets), and asks first
+  when the name is the same.
+- Home Assistant: calories for treadmills without FTMS, target speed and incline follow changes made elsewhere, and can be
+  changed during a pause.
+- The maximum run time no longer counts pauses.
+- The clock is set sooner after a start.
+- Uploads: a time without internet no longer uses up the tries, so the workout is still uploaded afterwards.
+
 ## [0.20.4] - 2026-12-22
 
 ### Fixed

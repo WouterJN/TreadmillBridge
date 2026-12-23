@@ -76,6 +76,7 @@ class FrameAssembler {
   void reset() { len_ = 0; }
 
  private:
+  bool cutStatus() const;
   uint8_t buf_[kMaxFrame] = {};
   size_t len_ = 0;
 };

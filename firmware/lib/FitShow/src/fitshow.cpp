@@ -72,14 +72,28 @@ const char* stateName(uint8_t state) {
   }
 }
 
+// A status of a moving or paused belt carries values: a short one may be the first part of a longer frame.
+bool FrameAssembler::cutStatus() const {
+  return buf_[1] == CMD_STATUS && len_ < 16 && (buf_[2] == 3 || buf_[2] == 4 || buf_[2] == STATE_PAUSED);
+}
+
 void FrameAssembler::feed(const uint8_t* data, size_t len, Handler handler, void* ctx) {
+  // Nearly always a notification is exactly one frame. Taken as a whole: a counter that happens to be 0x03 behind a
+  // byte that happens to match the checksum would otherwise end the frame too early (once in every longer workout).
+  if (isValidFrame(data, len)) {
+    len_ = 0;
+    if (handler) handler(data, len, ctx);
+    return;
+  }
   for (size_t i = 0; i < len; i++) {
     uint8_t b = data[i];
     if (len_ == 0 && b != kStx) continue;  // wait for start of frame
     buf_[len_++] = b;
     // 0x03 can also occur inside data, so only accept it as the end
     // when the checksum works out.
-    if (b == kEtx && isValidFrame(buf_, len_)) {
+    // does another frame (02 5x) or nothing follow?
+    const bool atEnd = i + 1 == len || (i + 2 < len && data[i + 1] == kStx && (data[i + 2] & 0xF8) == 0x50);
+    if (b == kEtx && isValidFrame(buf_, len_) && (atEnd || !cutStatus())) {
       if (handler) handler(buf_, len_, ctx);
       len_ = 0;
     } else if (len_ >= kMaxFrame) {

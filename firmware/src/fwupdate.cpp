@@ -11,6 +11,7 @@
 #include "control.h"
 #include "json.h"
 #include "log.h"
+#include "network.h"
 #include "relay.h"
 #include "settings.h"
 #include "stats.h"
@@ -232,7 +233,7 @@ void updateModeRun() {
   if (WiFi.status() != WL_CONNECTED) {
     setState("check failed: no Wi-Fi in update mode");
   } else {
-    configTzTime(cfg.timezone.c_str(), WiFi.gatewayIP().toString().c_str(), "pool.ntp.org");
+    networkClockStart();
     while (time(nullptr) < 1700000000 && millis() - t0 < 45000) delay(200);  // certificates need the date
     if (time(nullptr) < 1700000000) setState("check failed: clock not set (no NTP)");
     else if (doCheck() && job == JOB_INSTALL) {

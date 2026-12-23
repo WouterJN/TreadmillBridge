@@ -6,6 +6,7 @@
 
 #include "dircon_proto.h"
 #include "log.h"
+#include "network.h"
 #include "relay.h"
 #include "settings.h"
 
@@ -89,7 +90,10 @@ void dirconLoop() {
     DcClient* slot = nullptr;
     for (auto& c : gClients)
       if (!c.used) { slot = &c; break; }
-    if (!slot) {
+    if (networkFromHotspot(n)) {  // open to everyone, and there is no login here
+      logf("DIRCON: refused %s (setup hotspot)", n.remoteIP().toString().c_str());
+      n.stop();
+    } else if (!slot) {
       logf("DIRCON: refused %s (already %d apps)", n.remoteIP().toString().c_str(), kMaxClients);
       n.stop();
     } else {

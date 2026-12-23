@@ -135,7 +135,7 @@ bool cleanList(const String& in, float lo, float hi, String& out) {
     part.trim();
     if (part.length()) {
       float v = part.toFloat();
-      if (v < lo || v > hi) return false;
+      if (!(v >= lo && v <= hi)) return false;
       if (out.length()) out += ",";
       out += (v == (int)v) ? String((int)v) : String(v, 1);
     }
@@ -201,7 +201,7 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
     if (!get(k, v)) return true;
     v.trim();
     float x = v.toFloat();
-    if (v.length() == 0 || x < lo || x > hi) { error = String(k) + ": must be " + String((long)lo) + "–" + String((long)hi); return false; }
+    if (v.length() == 0 || !(x >= lo && x <= hi)) { error = String(k) + ": must be " + String((long)lo) + "–" + String((long)hi); return false; }
     out = x;
     return true;
   };

@@ -111,6 +111,37 @@ String slug(const String& name) {
   return s.length() ? s : String("program");
 }
 
+// Is this the name in that program file? Looks only at its first lines: the whole program does not have to fit in memory.
+bool programNamed(const String& id, const String& name) {
+  char b[513];
+  FILE* f = fopen(("/littlefs" + path(id)).c_str(), "r");
+  if (!f) return false;
+  b[fread(b, 1, sizeof(b) - 1, f)] = 0;
+  fclose(f);
+  for (const char* p = b; *p; p++) {
+    const bool line = (p == b || p[-1] == '\n') && !strncasecmp(p, "name:", 5), tag = !strncasecmp(p, "<name>", 6);
+    if (!line && !tag) continue;
+    for (p += line ? 5 : 6; *p == ' ' || *p == '\t'; p++) {}
+    if (strncmp(p, name.c_str(), name.length()) != 0) return false;
+    p += name.length();
+    while (*p == ' ' || *p == '\t' || *p == '\r') p++;
+    return !*p || *p == '\n' || *p == '#' || *p == '<' || name.length() >= 57;  // a longer name was cut at 60
+  }
+  return false;
+}
+
+// A file name for a new program. "Week 1" and "Week 10" of a long name can come down to the same text, and a name in
+// Greek or Chinese has no letters for it at all: another program is never replaced for that, only one of the same name.
+String freeId(const String& name) {
+  const String base = slug(name.length() ? name : String("program"));
+  for (int i = 1; i <= kMaxPrograms + 1; i++) {
+    const String nr = i > 1 ? "-" + String(i) : String("");
+    const String id = base.substring(0, 24 - nr.length()) + nr;
+    if (!LittleFS.exists(path(id)) || (name.length() && programNamed(id, name))) return id;
+  }
+  return base;
+}
+
 bool validId(const String& id) {
   if (!id.length() || id.length() > 24) return false;
   for (char c : id)
@@ -472,7 +503,7 @@ void handleSave() {
   std::string text;
   if (!programArg(p, text)) return;
   String id = server.arg("id");
-  if (!id.length()) id = slug(p.name.length() ? String(p.name.c_str()) : String("program"));
+  if (!id.length()) id = freeId(p.name.c_str());
   if (!validId(id)) return sendErr(400, "bad id");
   if (!LittleFS.exists(path(id))) {
     if (programCount() >= kMaxPrograms) return sendErr(409, "too many programs: delete one first");

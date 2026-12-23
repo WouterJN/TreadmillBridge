@@ -218,8 +218,7 @@ void networkLoop() {
            WiFi.BSSIDstr().c_str(), WiFi.channel(), WiFi.localIP().toString().c_str());
       gConnectedSince = now;
       gNextRoamCheck = now + 30000;
-      // Clock for the workout history: the router first (usually also an NTP server), then the public pool.
-      configTzTime(cfg.timezone.c_str(), WiFi.gatewayIP().toString().c_str(), "pool.ntp.org");
+      networkClockStart();  // for the workout history
       if (!gStarted) startServices();
     } else {
       logf("Wi-Fi status %d", (int)st);
@@ -249,6 +248,19 @@ void networkLoop() {
 }
 
 bool networkHotspotOn() { return gApActive; }
+
+bool networkFromHotspot(const WiFiClient& c) {
+  if (!gApActive) return false;
+  if (WiFi.status() != WL_CONNECTED) return true;  // there is no other way in
+  const IPAddress ap = WiFi.softAPIP(), to = c.localIP(), from = c.remoteIP();
+  return to == ap || (from[0] == ap[0] && from[1] == ap[1] && from[2] == ap[2]);
+}
+
+void networkClockStart() {
+  static char router[16];  // the time client keeps only the pointer
+  strlcpy(router, WiFi.gatewayIP().toString().c_str(), sizeof(router));
+  configTzTime(cfg.timezone.c_str(), "pool.ntp.org", router);
+}
 
 void networkWifiJson(String& j) {
   put(j, "{\"connected\":%,\"ssid\":\"%\",\"ip\":\"%\",\"rssi\":%,\"hotspot\":%,\"hotspot_name\":\"%\",\"password_set\":%}",

@@ -55,7 +55,8 @@ static constexpr size_t kOpenBody = 2048;  // larger bodies need the login befor
 
 static bool loginHeaderOk(const char* v, size_t n);
 
-static __attribute__((noinline)) Req requestIn(int fd) {
+static __attribute__((noinline)) Req requestIn(WiFiClient& c) {
+  const int fd = c.fd();
   // A peek shows only the first TCP segment that came in (lwIP), at most 1436 bytes. A browser's header is well under
   // 1 kB and comes in one segment; a longer one could hide the length or the login, and is refused.
   char b[1460];
@@ -80,7 +81,8 @@ static __attribute__((noinline)) Req requestIn(int fd) {
   }
   if (!len) return Req::Serve;
   if (len > kMaxBody && strncmp(b, "POST /update ", 13) != 0) return Req::TooBig;
-  if (len > kOpenBody && cfg.webLogin && cfg.adminPass.length() && !loginHeaderOk(auth, authLen)) return Req::Login;
+  if (len > kOpenBody && cfg.adminPass.length() && (cfg.webLogin || networkFromHotspot(c)) && !loginHeaderOk(auth, authLen))
+    return Req::Login;
   int in = 0;
   if (lwip_ioctl(fd, FIONREAD, &in) < 0) return Req::Wait;
   return (size_t)in >= head + std::min<size_t>(len, kInSocket) ? Req::Serve : Req::Wait;
@@ -120,7 +122,7 @@ void Web::handleClient() {
       w.since = now;
       if (w.c.fd() < 0) continue;
     }
-    const Req r = requestIn(w.c.fd());
+    const Req r = requestIn(w.c);
     if (r == Req::TooBig || r == Req::Login || r == Req::LongHead) {
       refuse(w.c, r);
       w.c = WiFiClient();
@@ -256,8 +258,8 @@ Reply::~Reply() {
 // ---------- login ----------
 
 // No admin password yet (first start): nothing that needs a login works until one is set at /setup.
-// With the web login switched off (Settings → Web login) the pages open without a password; the password still
-// exists for firmware updates from PlatformIO (OTA).
+// With the web login switched off (Settings → Web login) the pages open without a password on your own network; the
+// password still counts for firmware updates from PlatformIO (OTA) and on the setup hotspot, which is open to everyone.
 //
 // A wrong password makes the next try wait (1 s, after 5 wrong ones in a row 10 s): guessing takes too long that way.
 // The wait is not a delay (that would hold up the main loop): tries in it are answered "wait" without a check.
@@ -270,7 +272,7 @@ static bool loginWaiting() { return gBadLogins && millis() - gBadLoginAt < (gBad
 static bool authOk() {
   gLoginWaits = false;
   if (cfg.adminPass.length() == 0) return false;
-  if (!cfg.webLogin) return true;
+  if (!cfg.webLogin && !networkFromHotspot(server.client())) return true;
   if (!server.hasHeader("Authorization")) return false;  // the first request of a browser: no try yet
   if (loginWaiting()) {
     gLoginWaits = true;
@@ -378,7 +380,7 @@ static void statusJson(String& j) {
          "\"ftms_control\":%,\"brand\":\"%\",\"stop_by\":\"%\",\"app_connected\":%,\"treadmill\":\"%\",\"relay\":\"%\",\"mqtt\":\"%\","
          "\"ip\":\"%\",\"heap\":%",
       {millis() / 1000, WiFi.RSSI(), treadmillConnected(), treadmillHasFitshow(), treadmillHasFtmsControl(), treadmillBrand(),
-       treadmillStopBy(), relayAppConnected(), esc(treadmillStateText()), esc(relayStateText()), esc(mqttStateText()),
+       treadmillStopBy(), relayAppInControl(), esc(treadmillStateText()), esc(relayStateText()), esc(mqttStateText()),
        WiFi.localIP().toString(), ESP.getFreeHeap()});  // heap: internal RAM (what TLS and Bluetooth need)
   if (psramFound()) put(j, ",\"psram\":{\"size\":%,\"free\":%}", {ESP.getPsramSize(), ESP.getFreePsram()});
   put(j, ",\"build\":\"" __DATE__ " " __TIME__ "\",\"program\":");
@@ -531,7 +533,11 @@ static void handleTarget() {
   int incline;
   controlCurrent(speed, incline);  // a value that is not in the request stays as it is
   if (server.hasArg("speed")) speed = server.arg("speed").toFloat();
-  if (server.hasArg("incline")) incline = (int)lroundf(server.arg("incline").toFloat());
+  if (server.hasArg("incline")) {
+    const float v = server.arg("incline").toFloat();
+    if (!isfinite(v)) return sendErr(400, "that is not an incline");
+    incline = (int)lroundf(v);
+  }
   if (!controlSetTarget(speed, incline, err)) return sendErr(409, err);
   sendOk();
 }

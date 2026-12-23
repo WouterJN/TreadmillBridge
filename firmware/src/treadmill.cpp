@@ -131,6 +131,7 @@ NimBLERemoteCharacteristic* gFtmsCp = nullptr;
 uint8_t gFtmsRespOp = 0, gFtmsRespResult = 0;
 uint32_t gFtmsRespMs = 0;
 ftms::TreadmillData gLastFtms;
+static ftms::Merger gFtmsParts;  // for treadmills that split their data over two packets
 uint32_t gLastFtmsMs = 0;
 uint32_t gFtmsRx = 0;
 uint32_t gLastFtmsLog = 0;
@@ -424,6 +425,10 @@ void connect() {
   gWriteChr = nullptr;
   gBrand = BR_NONE;
   gBrWrite = nullptr;
+  gRangeMaxSpeed = 0;  // nothing of an earlier treadmill
+  gRangeMaxIncline = -1;
+  gFtmsMachine = gFtmsTraining = "";
+  gFtmsParts.reset();
   // Sperax and some PitPat models use FFF0 too (PitPat with write/notify the other way round): known by their name,
   // they are not tried as FitShow.
   Brand byName = brandForName(gTargetName);
@@ -596,9 +601,7 @@ void handleFtms(const Packet& p) {
     logf("FTMS data (could not decode, flags vs length mismatch): %s", hex(p.data, p.len).c_str());
     return;
   }
-  // Some treadmills split their data over several packets ("more data" bit):
-  // keep speed/incline from the packet that has them.
-  if (t.hasSpeed || t.hasIncline || !gLastFtmsMs) gLastFtms = t;
+  gLastFtms = gFtmsParts.feed(t, now);
   gLastFtmsMs = now;
   if (gBrand == BR_MERACH || gBrand == BR_KICKRUN) {  // its status for control.cpp, made from FTMS
     if (t.hasSpeed) gBrCur.speed100 = (uint16_t)lroundf(t.speedKmh * 100), gBrCur.state = gBrCur.speed100 ? 3 : 0;
@@ -926,6 +929,7 @@ void treadmillLoop() {
 
   switch (gState) {
     case State::Scanning:
+      if (hrConnecting() || podConnecting()) break;  // one connection attempt at a time (5 s at most)
       if (gFound || takePick()) {
         setState(State::Connecting);
         connect();
@@ -1042,7 +1046,8 @@ bool treadmillSimulated() { return gSimMode; }
 bool treadmillSimButton(const String& name) {
   if (!gSimMode) return false;
   if (name == "lost") {
-    gSimGoneAt = millis() | 1;
+    gSimGoneAt = millis();
+    if (!gSimGoneAt) gSimGoneAt = 1;
     return true;
   }
   logf("SIMULATOR: console button '%s'", name.substring(0, 10).c_str());

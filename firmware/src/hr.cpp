@@ -9,6 +9,7 @@
 
 #include "json.h"
 #include "log.h"
+#include "pod.h"
 #include "settings.h"
 
 namespace {
@@ -31,7 +32,7 @@ volatile uint8_t gBpm = 0;        // last heart rate, written in the BLE task
 volatile uint32_t gBpmAt = 0;     // when (0 = never); older than 5 s counts as no heart rate
 volatile bool gConnecting = false;
 bool gSubscribed = false;         // discovery + subscribe done for this connection
-String gName;
+String gName, gAddr;  // of the strap the connection is (being) made to
 uint32_t gNextTry = 0, gNextScan = 0;  // next connect attempt / next short scan when the strap was not seen
 
 // Heart Rate Measurement 2A37 (BLE task): flags, then the heart rate as 8 or 16 bits.
@@ -102,6 +103,11 @@ void hrLoop() {
     gClient->setConnectTimeout(5000);
   }
   if (gClient->isConnected()) {
+    if (!cfg.hrAddr.equalsIgnoreCase(gAddr)) {  // another strap was chosen
+      gClient->disconnect();
+      gBpmAt = 0;
+      return;
+    }
     if (!gSubscribed) {  // discover once, right after connecting (short, a few hundred ms)
       gSubscribed = true;
       NimBLERemoteService* svc = gClient->getService(kHrService);
@@ -115,13 +121,17 @@ void hrLoop() {
     }
     return;
   }
-  if (gConnecting || (int32_t)(now - gNextTry) < 0 || bleScansPaused()) return;
+  if (gConnecting || podConnecting() || (int32_t)(now - gNextTry) < 0 || bleScansPaused()) return;
   Cand c;
   if (findCandidate(cfg.hrAddr, c) && now - c.seenAt < 30000) {
     gNextTry = now + 15000;
     gName = c.name.c_str();
+    gAddr = cfg.hrAddr;
     gConnecting = true;
-    gClient->connect(NimBLEAddress(c.addr, c.addrType), true, true);  // async: the loop keeps running
+    if (!gClient->connect(NimBLEAddress(c.addr, c.addrType), true, true)) {  // async: the loop keeps running
+      gConnecting = false;  // not even started (Bluetooth busy): no callback comes
+      gNextTry = now + 3000;
+    }
     return;
   }
   // not seen recently: search a little (shares the radio with Wi-Fi and the treadmill)
@@ -137,6 +147,7 @@ bool hrBpm(uint8_t& bpm) {
   return true;
 }
 
+bool hrConnecting() { return gConnecting; }
 bool hrConnected() { return gClient && gClient->isConnected(); }
 
 String hrStateText() {

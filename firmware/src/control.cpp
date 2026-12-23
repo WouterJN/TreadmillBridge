@@ -10,6 +10,7 @@
 // - Starting: the start sequence of the protocol in use (stepStart): FitShow user data + 53 01, or FTMS
 //   request control + start. The target speed is sent once the treadmill reports RUNNING (its countdown
 //   ignores speed commands).
+//   FTMS: also every 4 s before that, for treadmills that wait for a speed before they move.
 // - Running / Starting: every loop safety::stopReason() (lib/Safety) stops the belt when the heartbeat is older than
 //   heartbeat_s (only with auto-stop on), the maximum run time is over (if set), the treadmill reports a speed
 //   above the limit + margin, or the belt has not reached RUNNING 20 s after the start.
@@ -50,15 +51,15 @@ int gStep = 0;           // sub-step within Starting
 uint32_t gStepAt = 0;
 float gTargetSpeed = 1.0f;   // what the bridge wants (already clamped to the limits)
 int gTargetIncline = 0;
-bool gTargetSent = false;
 int gStopTries = 0;          // stop / pause commands sent in this Stopping phase
 uint32_t gLastStopTx = 0;
+uint32_t gStillSince = 0;    // Stopping: when the belt came to a stand (0 = it still moves)
 float gStopSpeed = 0;        // belt speed at the last stop command: lower now = it is slowing down
 bool gStopPause = false;     // the Stopping phase is a pause, not a stop
 bool gResuming = false;      // Starting after a real (state 10) pause: no user data, the treadmill keeps its counters
 bool gResumed = false;       // Starting after any pause (keeps the run time)
 uint32_t gPausedSince = 0;
-bool gWasMoving = false;     // FTMS: a pause only counts if the belt was running
+bool gWasMoving = false;     // a pause only counts if the belt was running
 float gLastSpeed = 0;        // last speed seen while the belt moved outside the bridge's control (console, app)
 int gLastIncline = 0;
 safety::OwnValues gOwn;      // speed / incline changed on the treadmill after the bridge set it
@@ -93,7 +94,7 @@ int maxIncline() {
 }
 
 float clampSpeed(float v) {
-  if (v < 0.5f) v = 0.5f;
+  if (!(v >= 0.5f)) v = 0.5f;  // also for "not a number"
   if (v > maxSpeed()) v = maxSpeed();
   return v;
 }
@@ -136,6 +137,12 @@ int fsState() {
   return s.state;
 }
 
+// The belt runs again after a pause: the pause does not count for the maximum run time.
+void leavePaused(uint32_t now) {
+  if (gPausedSince) gRunSince += now - gPausedSince;
+  gPausedSince = 0;
+}
+
 void enterPaused(const String& why) {
   setPhase(Phase::Paused);
   gPausedSince = millis();
@@ -172,7 +179,6 @@ void sendTarget(bool withSpeed = true, bool withIncline = true) {
     if (withSpeed) ftmsSend({0x02, (uint8_t)(sp & 0xFF), (uint8_t)(sp >> 8)});
     if (withIncline) ftmsSend({0x03, (uint8_t)(in & 0xFF), (uint8_t)((uint16_t)in >> 8)});
   }
-  gTargetSent = true;
 }
 
 // One stop (or pause, gStopPause) command. Works also when the bridge did not start the belt (gProto None).
@@ -192,10 +198,21 @@ void sendStop() {
 
 // ---- start sequence (called from controlLoop while Starting) ----
 
+// The treadmill reports that the belt runs: now it listens to the speed (during its countdown it does not).
+void beltRuns(uint32_t now) {
+  sendTarget();
+  if (gResumed) leavePaused(now);
+  else gRunSince = now;
+  gResuming = gResumed = false;
+  setPhase(Phase::Running);
+  event("running, target " + String(gTargetSpeed, 1) + " km/h incline " + String(gTargetIncline));
+}
+
 void stepStart(uint32_t now, float speed, bool running) {
   if (gProto == Proto::FitShow) {
     switch (gStep) {
       case 0:  // user data first, as the FitShow app does (not for a resume: the app sends only 53 01)
+        if (*treadmillBrand()) sendTarget();  // these start at the speed asked for last: that must be this one
         if (!gResuming) fsSend({fitshow::CMD_CONTROL, 0x00, 0x00, 0x00, 110, 30, 75, 170});
         gStep = 1;
         gStepAt = now;
@@ -211,11 +228,7 @@ void stepStart(uint32_t now, float speed, bool running) {
       case 2:
         // The controller ignores speed during the START countdown: wait for RUNNING.
         if (running) {
-          sendTarget();
-          if (!gResumed) gRunSince = now;
-          gResuming = gResumed = false;
-          setPhase(Phase::Running);
-          event("running, target " + String(gTargetSpeed, 1) + " km/h incline " + String(gTargetIncline));
+          beltRuns(now);
         }
         break;
     }
@@ -235,12 +248,11 @@ void stepStart(uint32_t now, float speed, bool running) {
         }
         break;
       case 2:
-        if (running || now - gStepAt > 4000) {
+        if (running) {
+          beltRuns(now);
+        } else if (now - gStepAt > 4000) {  // still counting down, or it waits for a speed before it moves: ask again
+          gStepAt = now;
           sendTarget();
-          if (!gResumed) gRunSince = now;
-          gResuming = gResumed = false;
-          setPhase(Phase::Running);
-          event("running, target " + String(gTargetSpeed, 1) + " km/h incline " + String(gTargetIncline));
         }
         break;
     }
@@ -286,7 +298,7 @@ bool controlStart(const String& proto, float speedKmh, String& error) {
   if (cfg.requireArm && !armed()) { error = "not armed"; return false; }
   if (!treadmillConnected()) { error = "treadmill not connected"; return false; }
   if (gPhase != Phase::Idle) { error = String("busy: ") + phaseName(gPhase); return false; }
-  if (relayAppConnected()) { error = "an app is connected to the bridge over Bluetooth: control the belt from the app"; return false; }
+  if (relayAppInControl()) { error = "an app is connected to the bridge over Bluetooth: control the belt from the app"; return false; }
 
   Proto p = Proto::None;
   if (proto == "fitshow") p = Proto::FitShow;
@@ -299,10 +311,10 @@ bool controlStart(const String& proto, float speedKmh, String& error) {
   gProto = p;
   gTargetSpeed = clampSpeed(speedKmh > 0 ? speedKmh : cfg.startSpeed);
   gTargetIncline = 0;
-  gTargetSent = false;
   gStep = 0;
   gStopTries = 0;
   gResuming = gResumed = false;
+  gPausedSince = 0;
   gLastHeartbeat = millis();
   setPhase(Phase::Starting);
   event(String("START requested via ") + protoName(p) + ", " + String(gTargetSpeed, 1) + " km/h");
@@ -313,7 +325,7 @@ bool controlResume(String& error) {
   if (gPhase != Phase::Paused) { error = String("not paused: ") + phaseName(gPhase); return false; }
   if (cfg.requireArm && !armed()) { error = "not armed"; return false; }
   if (!treadmillConnected()) { error = "treadmill not connected"; return false; }
-  if (relayAppConnected()) { error = "an app is connected to the bridge over Bluetooth: resume in the app"; return false; }
+  if (relayAppInControl()) { error = "an app is connected to the bridge over Bluetooth: resume in the app"; return false; }
   int st = gProto == Proto::FitShow ? fsState() : -1;
   if (gProto == Proto::FitShow && st != fitshow::STATE_PAUSED && st != 0 && st != 1) {
     error = String("treadmill is not ready: ") + (st >= 0 ? fitshow::stateName(st) : "no state");
@@ -327,7 +339,6 @@ bool controlResume(String& error) {
   // took the pause as a stop and reset their counters, so the full start is sent again and the bridge adds up.
   gResumed = true;
   gResuming = gProto == Proto::FitShow ? st == fitshow::STATE_PAUSED : true;
-  gTargetSent = false;
   gLastHeartbeat = millis();
   setPhase(Phase::Starting);
   event("RESUME requested, " + String(gTargetSpeed, 1) + " km/h");
@@ -336,6 +347,7 @@ bool controlResume(String& error) {
 
 // New target speed / incline (clamped). fromProgram: set by a running program, which does not count as a heartbeat.
 bool controlSetTarget(float speedKmh, int incline, String& error, bool fromProgram) {
+  if (!isfinite(speedKmh)) { error = "that is not a speed"; return false; }
   // Arming is only needed to START; a running belt can always be adjusted.
   float curSpeed;
   int curIncline;
@@ -348,7 +360,7 @@ bool controlSetTarget(float speedKmh, int incline, String& error, bool fromProgr
     // The belt runs, but the bridge did not start it: started in an app connected to the bridge, or on the treadmill
     // itself (also after a program, or after the bridge restarted). Adjust it directly; the phase stays Idle, so
     // the bridge's own auto-stop does not apply. STOP from the bridge is still sent (controlStop).
-    const bool app = relayAppConnected();
+    const bool app = relayAppInControl();
     float spd = 0;
     bool moving = false, running = false;
     if (!beltReport(spd, moving, running) || !running) {
@@ -398,13 +410,19 @@ bool controlSetTarget(float speedKmh, int incline, String& error, bool fromProgr
 
 // STOP / PAUSE: always accepted, whoever started the belt (bridge, console, app) and whatever the phase.
 void controlStop(bool pause, const char* reason) {
-  if (pause && gPhase == Phase::Paused) return;  // already paused: nothing to send
-  // Only the bridge's own workout (or nothing) is remembered as paused; FTMS cannot report a pause.
-  gWasMoving = gPhase == Phase::Running || gPhase == Phase::Starting;
+  // Already paused, or stopping (which is repeated until the belt stands still): a second tap on Pause changes nothing.
+  if (pause && (gPhase == Phase::Paused || gPhase == Phase::Stopping)) return;
+  // Only a belt that really moved is remembered as paused: FTMS and some FitShow treadmills cannot report a pause.
+  bool moving = false, running = false;
+  if (!beltReport(gStopSpeed, moving, running)) gStopSpeed = 0;
+  gWasMoving = gPhase == Phase::Running || gPhase == Phase::Starting || (gPhase == Phase::Idle && moving);
   if (pause && gPhase == Phase::Idle) {  // pausing a workout started at the console: resume at its speed
-    if (gProto == Proto::None && treadmillHasFitshow()) gProto = Proto::FitShow;
-    gTargetSpeed = clampSpeed(gLastSpeed > 0 ? gLastSpeed : cfg.startSpeed);
-    gTargetIncline = clampIncline(gLastIncline);
+    if (gProto == Proto::None) gProto = treadmillHasFitshow() ? Proto::FitShow : treadmillHasFtmsControl() ? Proto::Ftms : Proto::None;
+    float spd;
+    int inc;
+    if (!controlReported(spd, inc) || spd <= 0) spd = gLastSpeed > 0 ? gLastSpeed : cfg.startSpeed, inc = gLastIncline;
+    gTargetSpeed = clampSpeed(spd);
+    gTargetIncline = clampIncline(inc);
     gRunSince = millis();
   } else if (pause && gPhase == Phase::Running) {  // resume at your own speed and incline, not at an earlier target
     float spd;
@@ -416,8 +434,7 @@ void controlStop(bool pause, const char* reason) {
   gStopPause = pause;
   gResuming = false;
   gStopTries = 0;
-  bool moving = false, running = false;
-  if (!beltReport(gStopSpeed, moving, running)) gStopSpeed = 0;
+  gStillSince = 0;
   setPhase(Phase::Stopping);
   sendStop();
   event(String(pause ? "PAUSE" : "STOP") + " (" + reason + ")");
@@ -437,14 +454,19 @@ void controlLoop() {
   if (gPhase == Phase::Idle) {
     float spd;
     int inc;
-    if (controlReported(spd, inc) && spd > 0) {
-      gLastSpeed = spd;
-      gLastIncline = inc;
+    static float at = 0;  // where the speed stands still: a belt that pauses itself slows down first
+    static uint32_t since = 0;
+    if (!controlReported(spd, inc) || spd <= 0) {
+      at = 0;
+    } else {
+      if (at == 0) gLastSpeed = 0;  // a new run
+      if (fabsf(spd - at) > 0.05f) at = spd, since = now;
+      if (gLastSpeed <= 0 || now - since > 2500) gLastSpeed = spd, gLastIncline = inc;
     }
     // Paused at the console or by an app that has gone: take it over, so it can be resumed or stopped from here.
     // With an app connected the app is in charge (it shows its own resume button).
     static uint32_t seenSince = 0;
-    if (treadmillConnected() && !relayAppConnected() && fsState() == fitshow::STATE_PAUSED) {
+    if (treadmillConnected() && !relayAppInControl() && fsState() == fitshow::STATE_PAUSED) {
       if (!seenSince) seenSince = now;
       if (now - seenSince > 2000) {
         seenSince = 0;
@@ -472,18 +494,23 @@ void controlLoop() {
   bool fresh = beltReport(speed, moving, running);
 
   if (gPhase == Phase::Stopping) {
+    if (fresh && !moving) {
+      if (!gStillSince) gStillSince = now ? now : 1;
+    } else if (fresh) {
+      gStillSince = 0;
+    }
     if (fresh && !moving && now - gPhaseSince > 1500) {
       int st = gProto == Proto::FitShow ? fsState() : -1;
       if (!gStopPause) {
         event("belt stopped");
-      } else if (relayAppConnected()) {
+      } else if (relayAppInControl()) {
         event("paused (resume in the app)");
       } else if (gProto == Proto::FitShow && st == fitshow::STATE_PAUSED) {
         return enterPaused("paused");
       } else if (gProto == Proto::Ftms && gWasMoving) {
         return enterPaused("paused");
-      } else if (gProto == Proto::FitShow && st != 0 && st != 1 && now - gPhaseSince < 8000) {
-        return;  // belt still, waiting for the treadmill to report paused
+      } else if (gProto == Proto::FitShow && st != 0 && st != 1 && now - gStillSince < 8000) {
+        return;  // belt still, waiting for the treadmill to report paused or stopped: only then it takes a resume
       } else if (gWasMoving) {
         // No pause in the treadmill itself (it stopped and reset its counters): the bridge keeps the workout.
         return enterPaused("paused (the treadmill stopped; resume starts it again)");
@@ -518,6 +545,7 @@ void controlLoop() {
 
   if (gPhase == Phase::Paused) {
     if (fresh && moving) {  // resumed at the console (or by the app)
+      leavePaused(now);
       setPhase(Phase::Running);
       gLastHeartbeat = now;
       gStopTries = 0;
@@ -548,11 +576,11 @@ void controlLoop() {
   // Stopped at the treadmill itself (console STOP, safety key, the app): give control back instead of staying
   // "running" forever (which also blocked the next Start and kept the HA heartbeat alive).
   static uint32_t stillSince = 0;
-  if (gPhase == Phase::Running && now - gRunSince > 10000 && fresh && !moving) {  // not during the ramp-up
+  if (gPhase == Phase::Running && now - gPhaseSince > 10000 && fresh && !moving) {  // not during the ramp-up
     if (!stillSince) stillSince = now;
     if (now - stillSince > 3000) {
       stillSince = 0;
-      if (gProto == Proto::FitShow && fsState() == fitshow::STATE_PAUSED && !relayAppConnected()) {
+      if (gProto == Proto::FitShow && fsState() == fitshow::STATE_PAUSED && !relayAppInControl()) {
         gTargetSpeed = clampSpeed(gOwn.settledSpeed(gTargetSpeed));  // resume at the speed from before the pause
         gTargetIncline = clampIncline(gOwn.settledIncline(gTargetIncline));
         return enterPaused("paused at the treadmill");

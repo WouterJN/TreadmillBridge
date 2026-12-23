@@ -16,6 +16,7 @@
 #include <NimBLEDevice.h>
 #include <freertos/queue.h>
 
+#include <atomic>
 #include <map>
 
 #include "config.h"
@@ -120,8 +121,10 @@ bool strapForApps(uint8_t& bpm) { return cfg.hrToApps && hrBpm(bpm) && bpm > 0; 
 // ---- FTMS made from FitShow (treadmills without FTMS, or ftms_mode = translate) ----
 bool gEmulate = false;
 struct Emu {
-  uint8_t pendingSpeed = 0, curIncline = 0;  // FitShow units: km/h x10, incline steps
-  bool havePending = false;
+  // Targets that came while the belt stood still: sent once it runs, but only after a START of the app itself. A belt
+  // started later on the console must not run off to a speed that an app asked for some time ago.
+  float wantSpeed = 0;   // km/h, 0 = none
+  int wantIncline = -1;  // -1 = none
   int startStep = 0;  // 0 idle, 1 user data sent, 2 start sent (waiting for RUNNING)
   uint32_t stepAt = 0, lastData = 0;
   bool running = false;
@@ -129,6 +132,25 @@ struct Emu {
 } gEmu;
 
 void put16(uint8_t* b, size_t& n, uint16_t v) { b[n++] = v & 0xFF; b[n++] = v >> 8; }
+
+// Forgets a start or a target that was not carried out: the app is gone, stopped, or the belt did not start.
+void emuForget() {
+  gEmu.startStep = 0;
+  gEmu.wantSpeed = 0;
+  gEmu.wantIncline = -1;
+}
+
+// A target of the app for a running belt: through control.cpp, which keeps the other value as it is (also when it was
+// changed on the console, or is still on its way there after the command before this one).
+bool emuTarget(bool haveSpeed, float speed, bool haveIncline, int incline) {
+  float spd;
+  int inc;
+  String err;
+  controlCurrent(spd, inc);
+  if (controlSetTarget(haveSpeed ? speed : spd, haveIncline ? incline : inc, err)) return true;
+  logf("RELAY/FTMS: target refused: %s", err.c_str());
+  return false;
+}
 
 void emuSetValue(NimBLECharacteristic* c, const uint8_t* d, size_t n) { if (c) c->setValue(d, n); }
 
@@ -176,13 +198,6 @@ void fsControl(std::initializer_list<uint8_t> bytes) {
   treadmillFitshowControl(b, n);
 }
 
-uint8_t clampSpeedRaw(uint16_t hundredths) {
-  float kmh = hundredths / 100.0f, mx = controlMaxSpeed();
-  if (kmh > mx) kmh = mx;
-  if (kmh < 0) kmh = 0;
-  return (uint8_t)(kmh * 10 + 0.5f);
-}
-
 // An FTMS control point command from the app, translated to FitShow.
 void emuControlPoint(const uint8_t* d, size_t n) {
   if (!n) return;
@@ -197,10 +212,15 @@ void emuControlPoint(const uint8_t* d, size_t n) {
       return cpReply(op, 0x01);
     case 0x02: {  // target speed, uint16 0.01 km/h
       if (n < 3) return cpReply(op, 0x03);
-      uint8_t sp = clampSpeedRaw(d[1] | (d[2] << 8));
-      if (gEmu.running) fsControl({fitshow::CMD_CONTROL, 0x02, sp, gEmu.curIncline});
-      else { gEmu.pendingSpeed = sp; gEmu.havePending = true; }
-      logf("RELAY/FTMS: app target speed %.1f km/h%s", sp / 10.0f, gEmu.running ? "" : " (after start)");
+      const float sp = (d[1] | (d[2] << 8)) / 100.0f;
+      logf("RELAY/FTMS: app target speed %.1f km/h%s", sp, gEmu.running ? "" : " (after start)");
+      if (!gEmu.running) {
+        gEmu.wantSpeed = sp;
+      } else if (sp < 0.5f) {  // "0 km/h": as it is, for the treadmill to deal with (many stop)
+        fsControl({fitshow::CMD_CONTROL, 0x02, 0, (uint8_t)(haveS && s.incline > 0 ? s.incline : 0)});
+      } else if (!emuTarget(true, sp, false, 0)) {
+        return cpReply(op, 0x04);  // operation failed
+      }
       return cpReply(op, 0x01);
     }
     case 0x03: {  // target incline, sint16 0.1 %
@@ -209,10 +229,9 @@ void emuControlPoint(const uint8_t* d, size_t n) {
       int inc = (v + 5) / 10;
       if (inc < 0) inc = 0;
       if (inc > controlMaxIncline()) inc = controlMaxIncline();
-      gEmu.curIncline = (uint8_t)inc;
-      uint8_t sp = haveS && s.hasMetrics ? s.speedRaw : gEmu.pendingSpeed;
-      if (gEmu.running) fsControl({fitshow::CMD_CONTROL, 0x02, sp, gEmu.curIncline});
-      logf("RELAY/FTMS: app target incline %d", inc);
+      logf("RELAY/FTMS: app target incline %d%s", inc, gEmu.running ? "" : " (after start)");
+      if (!gEmu.running) gEmu.wantIncline = inc;
+      else if (!emuTarget(false, 0, true, inc)) return cpReply(op, 0x04);
       return cpReply(op, 0x01);
     }
     case 0x07:  // start / resume
@@ -222,6 +241,11 @@ void emuControlPoint(const uint8_t* d, size_t n) {
         gEmu.stepAt = millis();
         logf("RELAY/FTMS: app RESUME");
       } else if (!gEmu.running && gEmu.startStep == 0) {
+        // brand treadmills start at the speed asked for last: that must not be the one of the workout before
+        if (*treadmillBrand()) {
+          const float sp = gEmu.wantSpeed >= 1.0f ? min(gEmu.wantSpeed, controlMaxSpeed()) : 1.0f;
+          fsControl({fitshow::CMD_CONTROL, 0x02, (uint8_t)(sp * 10 + 0.5f), (uint8_t)max(gEmu.wantIncline, 0)});
+        }
         fsControl({fitshow::CMD_CONTROL, 0x00, 0x00, 0x00, 110, 30, 75, 170});  // user data, as the FitShow app does
         gEmu.startStep = 1;
         gEmu.stepAt = millis();
@@ -231,8 +255,7 @@ void emuControlPoint(const uint8_t* d, size_t n) {
     case 0x08: {  // stop (01) / pause (02)
       bool pause = n >= 2 && d[1] == 0x02;
       fsControl({fitshow::CMD_CONTROL, pause ? fitshow::CTRL_PAUSE : fitshow::CTRL_STOP});
-      gEmu.startStep = 0;
-      gEmu.havePending = false;
+      emuForget();
       logf("RELAY/FTMS: app %s", pause ? "PAUSE" : "STOP");
       machineStatus({0x02, (uint8_t)(pause ? 0x02 : 0x01)});
       return cpReply(op, 0x01);
@@ -260,16 +283,14 @@ void emuLoop() {
     gEmu.running = running;
     if (running) {
       machineStatus({0x04});  // started or resumed by the user
-      if (gEmu.havePending) {
-        fsControl({fitshow::CMD_CONTROL, 0x02, gEmu.pendingSpeed, gEmu.curIncline});
-        gEmu.havePending = false;
-      }
-      gEmu.startStep = 0;
+      const bool speed = gEmu.wantSpeed >= 0.5f, incline = gEmu.wantIncline >= 0;
+      if (gEmu.startStep && (speed || incline)) emuTarget(speed, gEmu.wantSpeed, incline, gEmu.wantIncline);
+      emuForget();
     } else {
       machineStatus({0x02, (uint8_t)(haveS && s.state == fitshow::STATE_PAUSED ? 0x02 : 0x01)});  // paused / stopped
     }
   }
-  if (gEmu.startStep == 2 && now - gEmu.stepAt > 20000) gEmu.startStep = 0;  // never reached RUNNING
+  if (gEmu.startStep == 2 && now - gEmu.stepAt > 20000) emuForget();  // never reached RUNNING
   uint8_t training = running ? 0x0D : 0x01;  // manual mode / idle
   if (training != gEmu.training) {
     gEmu.training = training;
@@ -316,8 +337,29 @@ String hex(const uint8_t* d, size_t n) {
   return String(buf);
 }
 
+// Which connections only read the footpod: sports watches. They do not run the belt, so START and programs stay allowed.
+// Whoever subscribes to the treadmill's own data or writes a command is an app. One bit per connection handle; written
+// by the BLE task, read by the loop.
+std::atomic<uint32_t> gReadsFootpod{0}, gUsesTreadmill{0};
+uint32_t connBit(const NimBLEConnInfo& i) { return i.getConnHandle() < 32 ? 1u << i.getConnHandle() : 0; }
+
+class SubscribeCallbacks : public NimBLECharacteristicCallbacks {
+ public:
+  explicit SubscribeCallbacks(std::atomic<uint32_t>& mask) : mask_(mask) {}
+  void onSubscribe(NimBLECharacteristic*, NimBLEConnInfo& info, uint16_t value) override {
+    if (value) mask_ |= connBit(info);
+    if (value && &mask_ == &gReadsFootpod) logf("RELAY: footpod in use by %s", info.getAddress().toString().c_str());
+  }
+
+ private:
+  std::atomic<uint32_t>& mask_;
+};
+SubscribeCallbacks gFootpodSubscribe(gReadsFootpod), gTreadmillSubscribe(gUsesTreadmill);
+
 class ServerCallbacks : public NimBLEServerCallbacks {
   void onConnect(NimBLEServer*, NimBLEConnInfo& info) override {
+    gReadsFootpod &= ~connBit(info);
+    gUsesTreadmill &= ~connBit(info);
     gAppConnections++;
     logf("RELAY: app connected (%s)", info.getAddress().toString().c_str());
   }
@@ -326,6 +368,8 @@ class ServerCallbacks : public NimBLEServerCallbacks {
   }
   void onDisconnect(NimBLEServer*, NimBLEConnInfo& info, int reason) override {
     if (gAppConnections > 0) gAppConnections--;
+    gReadsFootpod &= ~connBit(info);
+    gUsesTreadmill &= ~connBit(info);
     if (gAppConnections == 0) gAppMtu = 23;
     logf("RELAY: app disconnected (%s, reason %d)", info.getAddress().toString().c_str(), reason);
   }
@@ -336,7 +380,8 @@ class ServerCallbacks : public NimBLEServerCallbacks {
 class WriteCallbacks : public NimBLECharacteristicCallbacks {
  public:
   explicit WriteCallbacks(uint8_t target) : target_(target) {}
-  void onWrite(NimBLECharacteristic* c, NimBLEConnInfo&) override {
+  void onWrite(NimBLECharacteristic* c, NimBLEConnInfo& info) override {
+    gUsesTreadmill |= connBit(info);
     NimBLEAttValue v = c->getValue();
     AppWrite w;
     w.target = target_;
@@ -421,17 +466,10 @@ void zwiftApply() {
   int inc = gZwWant;
   bool ok = false;
   controlCurrent(spd, reportedInc);  // the speed to keep: what the belt is set to, also while it is still on its way
-  if (controlPhaseNow() == Phase::Running) {  // the bridge runs the belt: through control.cpp
+  if (controlPhaseNow() == Phase::Running || gEmulate) {  // the bridge runs the belt, or translates for the app
     String err;
     ok = controlSetTarget(spd, inc, err, true);
     if (!ok) logf("ZWIFT: incline %d %% refused: %s", inc, err.c_str());
-  } else if (gEmulate) {  // translated FTMS: as an app's "target incline" (without a reply to the app)
-    gEmu.curIncline = (uint8_t)inc;
-    fitshow::Status s;
-    uint32_t age;
-    bool haveS = treadmillLastStatus(s, age) && age < 3000 && s.hasMetrics;
-    if (gEmu.running && haveS) fsControl({fitshow::CMD_CONTROL, 0x02, (uint8_t)lroundf(spd * 10), gEmu.curIncline});
-    ok = gEmu.running && haveS;
   } else {  // the treadmill's own FTMS: not while it still owes the app (or us) a reply
     if (zwiftOwed() || appCpOwed()) return;
     int16_t v = (int16_t)(inc * 10);
@@ -549,6 +587,7 @@ void relaySetup() {
   NimBLEService* fs = gServer->createService(NimBLEUUID((uint16_t)0xfff0));
   gFff1 = fs->createCharacteristic(NimBLEUUID((uint16_t)0xfff1), NIMBLE_PROPERTY::NOTIFY);
   gFff2 = fs->createCharacteristic(NimBLEUUID((uint16_t)0xfff2), NIMBLE_PROPERTY::WRITE_NR);
+  gFff1->setCallbacks(&gTreadmillSubscribe);
   gFff2->setCallbacks(&gFitshowWrite);
 
   // FTMS
@@ -559,6 +598,7 @@ void relaySetup() {
   gReadable[0x2ad3] = gFtmsTraining;
   gFtmsMachine = ftms->createCharacteristic(NimBLEUUID((uint16_t)0x2ada), NIMBLE_PROPERTY::NOTIFY);
   gFtmsCp = ftms->createCharacteristic(NimBLEUUID((uint16_t)0x2ad9), NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::INDICATE);
+  gFtmsData->setCallbacks(&gTreadmillSubscribe);
   gFtmsCp->setCallbacks(&gFtmsCpWrite);
   for (uint16_t u : {0x2ad4, 0x2ad5, 0x2ad6, 0x2ad8, 0x2ad7}) addReadable(ftms, u);
 
@@ -594,6 +634,7 @@ void relaySetup() {
   if (cfg.footpod) {
     rsc = gServer->createService(NimBLEUUID((uint16_t)0x1814));
     gRscMeasure = rsc->createCharacteristic(NimBLEUUID((uint16_t)0x2a53), NIMBLE_PROPERTY::NOTIFY);
+    gRscMeasure->setCallbacks(&gFootpodSubscribe);
     NimBLECharacteristic* feat = rsc->createCharacteristic(NimBLEUUID((uint16_t)0x2a54), NIMBLE_PROPERTY::READ);
     const uint8_t f[2] = {0x02, 0x00};  // total distance supported
     feat->setValue(f, 2);
@@ -642,6 +683,7 @@ void relayTreadmillReady(bool ready) {
     startAdvertising();
   } else {
     stopAdvertising();
+    gEmulate = false;  // the next treadmill may have FTMS of its own: its values are read before it is ready
     // Without the treadmill the app must not keep talking to a dead end: drop it.
     if (gServer) {
       for (uint16_t h : gServer->getPeerDevices()) gServer->disconnect(h);
@@ -754,7 +796,8 @@ void relayLoop() {
     }
   }
   if (cfg.zwiftIncline) zwiftApply();
-  if (gEmulate && gTreadmillReady && anyClient()) emuLoop();
+  if (!anyClient()) emuForget();  // an app that is gone starts nothing any more
+  else if (gEmulate && gTreadmillReady) emuLoop();
   static uint32_t lastHr = 0;
   uint8_t bpm = 0;
   if (gHrMeasure && gAppConnections > 0 && millis() - lastHr > 1000 && strapForApps(bpm)) {
@@ -777,6 +820,9 @@ void relayLoop() {
 }
 
 bool relayAppConnected() { return gAppConnections > 0; }
+bool relayAppInControl() {
+  return gAppConnections > __builtin_popcount(gReadsFootpod.load() & ~gUsesTreadmill.load());
+}
 
 int estimatedPowerW() {
   int16_t measured;

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "brands.h"
+#include "hr.h"
 #include "json.h"
 #include "log.h"
 #include "settings.h"
@@ -32,7 +33,7 @@ std::mutex gMx;
 NimBLEClient* gPod = nullptr;
 volatile bool gBusy = false;  // connect in progress
 bool gSetUp = false;
-String gPodName;
+String gPodName, gPodAddrNow;  // of the sensor the connection is (being) made to
 uint32_t gRetryAt = 0, gSearchAt = 0;
 volatile uint8_t gCad = 0;
 volatile uint16_t gStride = 0;
@@ -107,6 +108,11 @@ void podLoop() {
     gPod->setConnectTimeout(5000);
   }
   if (gPod->isConnected()) {
+    if (!cfg.podAddr.equalsIgnoreCase(gPodAddrNow)) {  // another sensor was chosen
+      gPod->disconnect();
+      gCadAt = gStrideAt = gWattsAt = 0;
+      return;
+    }
     if (gSetUp) return;
     gSetUp = true;
     NimBLERemoteService* rs = gPod->getService(kRsc);
@@ -122,7 +128,7 @@ void podLoop() {
     logf("Foot sensor: connected to %s '%s' (cadence%s)", cfg.podAddr.c_str(), gPodName.c_str(), power ? ", power" : "");
     return;
   }
-  if (gBusy || (int32_t)(now - gRetryAt) < 0 || bleScansPaused()) return;
+  if (gBusy || hrConnecting() || (int32_t)(now - gRetryAt) < 0 || bleScansPaused()) return;
   Seen s;
   bool found = false;
   {
@@ -133,8 +139,12 @@ void podLoop() {
   if (found && now - s.at < 30000) {
     gRetryAt = now + 15000;
     gPodName = s.name.c_str();
+    gPodAddrNow = cfg.podAddr;
     gBusy = true;
-    gPod->connect(NimBLEAddress(s.addr, s.type), true, true);  // async
+    if (!gPod->connect(NimBLEAddress(s.addr, s.type), true, true)) {  // async
+      gBusy = false;  // not even started (Bluetooth busy): no callback comes
+      gRetryAt = now + 3000;
+    }
     return;
   }
   if ((int32_t)(now - gSearchAt) >= 0) {  // not seen lately: look for it a little
@@ -143,6 +153,7 @@ void podLoop() {
   }
 }
 
+bool podConnecting() { return gBusy; }
 bool podConnected() { return gPod && gPod->isConnected(); }
 
 bool podCadence(uint8_t& spm) {

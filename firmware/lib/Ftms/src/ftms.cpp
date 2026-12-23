@@ -67,6 +67,7 @@ bool parseTreadmillData(const uint8_t* d, size_t len, TreadmillData& out) {
     out.kcalTotal = r.u16();
     out.kcalPerHour = r.u16();
     out.kcalPerMin = r.u8();
+    if (out.kcalTotal == 0xFFFF) out.hasEnergy = false;  // "not available"
   }
   if (f & (1 << 8)) { out.hasHeartRate = true; out.heartRate = r.u8(); }
   if (f & (1 << 9)) { out.hasMet = true; out.met = r.u8() / 10.0f; }
@@ -74,6 +75,35 @@ bool parseTreadmillData(const uint8_t* d, size_t len, TreadmillData& out) {
   if (f & (1 << 11)) { out.hasRemaining = true; out.remainingS = r.u16(); }
   if (f & (1 << 12)) { out.hasForcePower = true; out.forceN = r.s16(); out.powerW = r.s16(); }
   return r.ok;
+}
+
+void Merger::take(TreadmillData& to, const TreadmillData& p) {
+  if (!to.hasSpeed && p.hasSpeed) to.hasSpeed = true, to.speedKmh = p.speedKmh;
+  if (!to.hasAvgSpeed && p.hasAvgSpeed) to.hasAvgSpeed = true, to.avgSpeedKmh = p.avgSpeedKmh;
+  if (!to.hasDistance && p.hasDistance) to.hasDistance = true, to.distanceM = p.distanceM;
+  if (!to.hasIncline && p.hasIncline) to.hasIncline = true, to.inclinePct = p.inclinePct, to.rampDeg = p.rampDeg;
+  if (!to.hasElevation && p.hasElevation)
+    to.hasElevation = true, to.elevGainPosM = p.elevGainPosM, to.elevGainNegM = p.elevGainNegM;
+  if (!to.hasPace && p.hasPace) to.hasPace = true, to.paceKmMin = p.paceKmMin;
+  if (!to.hasAvgPace && p.hasAvgPace) to.hasAvgPace = true, to.avgPaceKmMin = p.avgPaceKmMin;
+  if (!to.hasEnergy && p.hasEnergy)
+    to.hasEnergy = true, to.kcalTotal = p.kcalTotal, to.kcalPerHour = p.kcalPerHour, to.kcalPerMin = p.kcalPerMin;
+  if (!to.hasHeartRate && p.hasHeartRate) to.hasHeartRate = true, to.heartRate = p.heartRate;
+  if (!to.hasMet && p.hasMet) to.hasMet = true, to.met = p.met;
+  if (!to.hasElapsed && p.hasElapsed) to.hasElapsed = true, to.elapsedS = p.elapsedS;
+  if (!to.hasRemaining && p.hasRemaining) to.hasRemaining = true, to.remainingS = p.remainingS;
+  if (!to.hasForcePower && p.hasForcePower) to.hasForcePower = true, to.forceN = p.forceN, to.powerW = p.powerW;
+}
+
+TreadmillData Merger::feed(const TreadmillData& t, uint32_t nowMs) {
+  Part& mine = t.hasSpeed ? main_ : rest_;
+  const Part& other = t.hasSpeed ? rest_ : main_;
+  mine.data = t;
+  mine.at = nowMs;
+  mine.have = true;
+  TreadmillData r = t;
+  if (other.have && nowMs - other.at < 5000) take(r, other.data);
+  return r;
 }
 
 size_t withHeartRate(const uint8_t* in, size_t len, uint8_t bpm, uint8_t* out, size_t maxLen) {
