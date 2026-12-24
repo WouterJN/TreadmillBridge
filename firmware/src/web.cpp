@@ -366,6 +366,7 @@ static void handleSetupPage() {
 // Translations for the pages (web/i18n): English text -> other language. No login needed (also used by /setup).
 static void handleNl() { sendGz("application/json", kI18nNlGz, kI18nNlGzLen, kI18nNlGzTag); }
 static void handleDe() { sendGz("application/json", kI18nDeGz, kI18nDeGzLen, kI18nDeGzTag); }
+static void handleIt() { sendGz("application/json", kI18nItGz, kI18nItGzLen, kI18nItGzTag); }
 
 static void handleControlPage() { redirect("/"); }  // old test-control page: now part of the dashboard
 
@@ -989,6 +990,7 @@ static const Route kRoutes[] = {
     {"/oauth", HTTP_GET, handleOauthBack},
     {"/i18n/nl.json", HTTP_GET, handleNl},
     {"/i18n/de.json", HTTP_GET, handleDe},
+    {"/i18n/it.json", HTTP_GET, handleIt},
     {"/log", HTTP_ANY, handleLog},
     {"/services", HTTP_ANY, handleServices},
     {"/send", HTTP_ANY, handleSend},

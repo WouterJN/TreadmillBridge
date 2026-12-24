@@ -3,6 +3,16 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [0.21.1] - 2026-12-24
+
+### Added
+- **Italian**: the web pages and the Wi-Fi setup page are now also in Italian. They follow the language of your device, or
+  pick one under Settings → Language & time. Corrections are welcome: all texts are in `firmware/web/i18n/it.json`.
+
+### Fixed
+- The names in the list of programs no longer run under the buttons on some screen sizes, in any language.
+- The menu fits better on small phones and narrower computer screens in languages with longer words.
+
 ## [0.21.0] - 2026-12-24
 
 ### Added

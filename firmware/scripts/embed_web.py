@@ -11,7 +11,8 @@ except NameError:  # run by hand: python scripts/embed_web.py
     ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 PAGES = [("index.html", "kIndexHtmlGz"), ("setup.html", "kSetupHtmlGz"),
-         ("i18n/nl.json", "kI18nNlGz"), ("i18n/de.json", "kI18nDeGz")]  # translations: web/i18n/<lang>.json
+         ("i18n/nl.json", "kI18nNlGz"), ("i18n/de.json", "kI18nDeGz"),  # translations: web/i18n/<lang>.json
+         ("i18n/it.json", "kI18nItGz")]
 OUT = os.path.join(ROOT, "src", "generated", "webui_gz.h")
 
 

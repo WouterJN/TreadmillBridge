@@ -80,8 +80,8 @@ button:hover{border-color:#3a4452}button:active{transform:scale(.97)}button:disa
 #tm .tprg .pn{font-size:clamp(15px,2.6vh,28px);font-weight:700}#tm .tprg .pl{font-size:clamp(12px,1.9vh,20px);color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (orientation:portrait){#tm .tprg{flex-direction:column;height:clamp(110px,20vh,220px)}#tm .tprg .pi{flex:0 0 auto}}
 #p-programs{grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));grid-auto-rows:max-content;align-content:start;align-items:start}
-.plist{display:flex;flex-direction:column;gap:6px}.plist .pi{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:6px}
-.plist .pi .n{flex:1;min-width:0}.plist .pi .n small{display:block;color:var(--mut)}
+.plist{display:flex;flex-direction:column;gap:6px}.plist .pi{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;border-top:1px solid var(--line);padding-top:6px}
+.plist .pi .n{flex:1 1 140px;min-width:0;overflow-wrap:anywhere}.plist .pi .pb{display:flex;gap:8px;margin-left:auto}.plist .pi .n small{display:block;color:var(--mut)}
 #pg-text{width:100%;min-height:260px;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px;resize:vertical}
 #simbar{display:flex;flex:0 0 auto;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:6px 16px;background:#3a1517;color:#ffb3b5;font-size:13px}
 #simbar .sx{flex:1 1 300px}#simbar b{color:#fff;margin-right:6px}#simbar .sbt{display:none;gap:6px;overflow-x:auto;scrollbar-width:none;max-width:100%}.wk #simbar .sbt{display:flex}
@@ -274,13 +274,15 @@ nav .ic{display:none}
  .snav .sg{display:none}.snav a{white-space:nowrap;border:1px solid var(--line);border-radius:99px;padding:5px 11px;font-size:13px}
 }
 @media(max-width:480px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}.tile{padding:6px 7px}.tile .v{font-size:19px}.tile .l{font-size:11px}}
+@media(max-width:380px){nav{gap:0}nav button{font-size:9.5px;padding:6px 1px 4px}}
+@media(min-width:821px) and (max-width:1300px){nav button{padding:7px 9px}}
 nav .tabbtn{color:var(--acc);margin-left:32px;position:relative;border:1px solid var(--line)}nav .tabbtn::before{content:"";position:absolute;left:-17px;top:20%;height:60%;border-left:1px solid var(--line)}
 </style>
 <script>
 // Translations: English is in the page; /i18n/<lang>.json maps English text to the other language. Text nodes,
 // placeholders and titles are translated as they appear (also while the page is parsed, so there is no flash);
 // JS builds other text with T(). Elements with translate="no" are left alone. Language per browser (localStorage).
-const LANGS={en:'English',nl:'Nederlands',de:'Deutsch'};
+const LANGS={en:'English',nl:'Nederlands',de:'Deutsch',it:'Italiano'};
 let LGSET='auto';try{LGSET=localStorage.getItem('tb-lang')||'auto'}catch(e){}
 const LG=(l=>LANGS[l]?l:'en')(LGSET==='auto'?(navigator.language||'en').slice(0,2).toLowerCase():LGSET);
 let D={};try{if(LG!=='en')D=JSON.parse(localStorage.getItem('tb-i18n-'+LG)||'{}')}catch(e){}
@@ -628,7 +630,7 @@ repeat 4          ... lines ... end</pre>
    <div class="set"><div class="t"><label for="s-admin_password2">Repeat</label></div><div class="c"><input id="s-admin_password2" type="password" placeholder="unchanged" autocomplete="new-password" maxlength="64"></div></div>
  </div>
  <div class="card scard" id="ss-lang"><h2>Language &amp; time</h2>
-   <div class="set"><div class="t"><label for="lang-pick">Language</label><div class="d">For this browser only. Automatic follows the language of the device.</div></div><div class="c"><select id="lang-pick"><option value="auto">Automatic</option><option value="en" translate="no">English</option><option value="nl" translate="no">Nederlands</option><option value="de" translate="no">Deutsch</option></select></div></div>
+   <div class="set"><div class="t"><label for="lang-pick">Language</label><div class="d">For this browser only. Automatic follows the language of the device.</div></div><div class="c"><select id="lang-pick"><option value="auto">Automatic</option><option value="en" translate="no">English</option><option value="nl" translate="no">Nederlands</option><option value="de" translate="no">Deutsch</option><option value="it" translate="no">Italiano</option></select></div></div>
    <div class="set"><div class="t"><label for="tz-pick">Time zone</label><div class="d"><span id="tz-h">For the dates in the workout history.</span></div></div><div class="c"><select id="tz-pick"></select></div></div>
    <div class="sub hide" id="tz-cr">
    <div class="set"><div class="t"><label for="s-timezone">POSIX rule</label><div class="d">e.g. CET-1CEST,M3.5.0,M10.5.0/3</div></div><div class="c"><input id="s-timezone" type="text" placeholder=""></div></div>
@@ -965,7 +967,7 @@ $('st-hist').onclick=async e=>{const b=e.target.closest('[data-up]');if(!b)retur
  if(!confirm(o&&o.in_place?T('Upload this workout to {s}?',{s:n}):T('Upload this workout to {s}? The bridge restarts for about 30 s without Bluetooth.',{s:n})))return;
  const r=await api('/api/strava/upload',new URLSearchParams({start:b.dataset.up,to:b.dataset.to}));banner($('stmsg'),r.ok?(o&&o.in_place?'Uploading…':'Uploading… the bridge is back in about 30 s.'):r.error,r.ok?'info':'err');loadHist()};
 function histTable(l){lastHist=l;const on=UPS.filter(u=>upOn(u[0]));
- $('st-hist').innerHTML=l.length?'<tr><th></th><th>Start</th><th>Time</th><th>km</th><th>kcal</th><th>Steps</th><th>Avg</th><th>Max</th><th>Export</th>'+on.map(u=>'<th translate="no">'+u[1]+'</th>').join('')+'<th></th></tr>'+l.map(w=>'<tr data-w="'+w.id+'"'+(wkOpen.id==w.id?' class="sel"':'')+'><td>'+(w.tcx?'<button type="button" class="ic2" data-wk="'+w.id+'" title="'+T('Chart')+'" aria-label="'+T('Chart')+'"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width:17px;height:17px"><path d="M3 20h18M4 16l5-6 4 3 7-8"/></svg></button>':'')+'</td><td>'+(w.start?w.start.slice(0,16).replace('T',' '):'?')+'</td><td>'+fmtT(w.time_s)+'</td><td>'+w.km.toFixed(2)+'</td><td>'+w.kcal+'</td><td>'+w.steps+'</td><td>'+w.avg_kmh.toFixed(1)+'</td><td>'+w.max_kmh.toFixed(1)+'</td><td>'+(w.tcx?'<a href="/api/workout.tcx?start='+w.id+'">TCX</a> · <a href="/api/workout.fit?start='+w.id+'">FIT</a>':'–')+'</td>'+on.map(u=>'<td>'+upCell(w,u[0])+'</td>').join('')+'<td>'+(w.id?'<button type="button" class="ic2 dl" data-del="'+w.id+'" title="'+T('Delete')+'">✕</button>':'')+'</td></tr>').join(''):'<tr><td class="note">No workouts yet.</td></tr>';
+ $('st-hist').innerHTML=l.length?'<tr><th></th><th>Started</th><th>Time</th><th>km</th><th>kcal</th><th>Steps</th><th>Avg</th><th>Max</th><th>Export</th>'+on.map(u=>'<th translate="no">'+u[1]+'</th>').join('')+'<th></th></tr>'+l.map(w=>'<tr data-w="'+w.id+'"'+(wkOpen.id==w.id?' class="sel"':'')+'><td>'+(w.tcx?'<button type="button" class="ic2" data-wk="'+w.id+'" title="'+T('Chart')+'" aria-label="'+T('Chart')+'"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width:17px;height:17px"><path d="M3 20h18M4 16l5-6 4 3 7-8"/></svg></button>':'')+'</td><td>'+(w.start?w.start.slice(0,16).replace('T',' '):'?')+'</td><td>'+fmtT(w.time_s)+'</td><td>'+w.km.toFixed(2)+'</td><td>'+w.kcal+'</td><td>'+w.steps+'</td><td>'+w.avg_kmh.toFixed(1)+'</td><td>'+w.max_kmh.toFixed(1)+'</td><td>'+(w.tcx?'<a href="/api/workout.tcx?start='+w.id+'">TCX</a> · <a href="/api/workout.fit?start='+w.id+'">FIT</a>':'–')+'</td>'+on.map(u=>'<td>'+upCell(w,u[0])+'</td>').join('')+'<td>'+(w.id?'<button type="button" class="ic2 dl" data-del="'+w.id+'" title="'+T('Delete')+'">✕</button>':'')+'</td></tr>').join(''):'<tr><td class="note">No workouts yet.</td></tr>';
  $('st-hist').querySelectorAll('[data-wk]').forEach(b=>b.onclick=()=>wkOpen(+b.dataset.wk));
  $('st-hist').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>wkDelete(+b.dataset.del))}
 // one past workout: chart (speed, incline, heart rate), summary and splits per km
@@ -1234,7 +1236,7 @@ async function loadProgs(){try{const j=await (await fetch('/api/programs',{cache
  PROGS.sort((a,b)=>a.name.localeCompare(b.name));
  $('plist').innerHTML=PROGS.length?PROGS.map(p=>'<div class="pi"><canvas class="pmini" data-pv="'+p.id+'"></canvas><div class="n"><span translate="no">'+escH(p.name)+'</span><small>'+
   (p.error?'<span style="color:var(--bad)">'+escH(p.error)+'</span>':escH(T('{n} steps',{n:p.steps})+(fmtLen(p)?' · '+fmtLen(p):'')))+'</small></div>'+
-  '<button class="sm prim" data-go="'+p.id+'"'+(p.error?' disabled':'')+'>'+T('Start')+'</button><button class="sm" data-ed="'+p.id+'">'+T('Edit')+'</button><button class="sm" data-del="'+p.id+'">'+T('Delete')+'</button></div>').join(''):'<div class="note">'+T('No programs yet.')+'</div>';
+  '<span class="pb"><button class="sm prim" data-go="'+p.id+'"'+(p.error?' disabled':'')+'>'+T('Start')+'</button><button class="sm" data-ed="'+p.id+'">'+T('Edit')+'</button><button class="sm" data-del="'+p.id+'">'+T('Delete')+'</button></span></div>').join(''):'<div class="note">'+T('No programs yet.')+'</div>';
  $('plist').querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>progStart('id='+b.dataset.go));
  $('plist').querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>progEdit(b.dataset.ed));
  $('plist').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>progDel(b.dataset.del));progMinis()}catch(e){banner($('pmsg'),'Could not load the programs')}}
