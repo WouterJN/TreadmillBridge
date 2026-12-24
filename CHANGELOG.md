@@ -11,7 +11,7 @@ update when its version is higher than the installed one.
   FTMS made by the bridge. Made possible by the measurements of [ilsalgo](https://github.com/ilsalgo/TreadmillBridge):
   thank you!
 - Footpod for watches: the bridge can be paired without a code and announces the footpod where more watches look for it.
-  Garmin watches need both.
+  Some Garmin watches need both.
 - Treadmills that go faster than 18 km/h or steeper than 15 %: the limits in the settings now go up to 25 km/h and 40 %.
   Your own settings do not change.
 
