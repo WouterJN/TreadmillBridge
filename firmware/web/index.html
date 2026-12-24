@@ -282,9 +282,9 @@ nav .tabbtn{color:var(--acc);margin-left:32px;position:relative;border:1px solid
 // Translations: English is in the page; /i18n/<lang>.json maps English text to the other language. Text nodes,
 // placeholders and titles are translated as they appear (also while the page is parsed, so there is no flash);
 // JS builds other text with T(). Elements with translate="no" are left alone. Language per browser (localStorage).
-const LANGS={en:'English',nl:'Nederlands',de:'Deutsch',it:'Italiano'};
+const LANGS={en:'English',nl:'Nederlands',de:'Deutsch',es:'Español',it:'Italiano',pt:'Português (Portugal)','pt-br':'Português (Brasil)'};
 let LGSET='auto';try{LGSET=localStorage.getItem('tb-lang')||'auto'}catch(e){}
-const LG=(l=>LANGS[l]?l:'en')(LGSET==='auto'?(navigator.language||'en').slice(0,2).toLowerCase():LGSET);
+const LG=(l=>LANGS[l]?l:LANGS[l.slice(0,2)]?l.slice(0,2):'en')((LGSET==='auto'?navigator.language||'en':LGSET).toLowerCase());
 let D={};try{if(LG!=='en')D=JSON.parse(localStorage.getItem('tb-i18n-'+LG)||'{}')}catch(e){}
 function T(s,o){let t=D[s]??s;if(o)for(const k in o)t=t.split('{'+k+'}').join(o[k]);return t}
 const trDone=new WeakMap();
@@ -630,7 +630,7 @@ repeat 4          ... lines ... end</pre>
    <div class="set"><div class="t"><label for="s-admin_password2">Repeat</label></div><div class="c"><input id="s-admin_password2" type="password" placeholder="unchanged" autocomplete="new-password" maxlength="64"></div></div>
  </div>
  <div class="card scard" id="ss-lang"><h2>Language &amp; time</h2>
-   <div class="set"><div class="t"><label for="lang-pick">Language</label><div class="d">For this browser only. Automatic follows the language of the device.</div></div><div class="c"><select id="lang-pick"><option value="auto">Automatic</option><option value="en" translate="no">English</option><option value="nl" translate="no">Nederlands</option><option value="de" translate="no">Deutsch</option><option value="it" translate="no">Italiano</option></select></div></div>
+   <div class="set"><div class="t"><label for="lang-pick">Language</label><div class="d">For this browser only. Automatic follows the language of the device.</div></div><div class="c"><select id="lang-pick"><option value="auto">Automatic</option><option value="en" translate="no">English</option><option value="nl" translate="no">Nederlands</option><option value="de" translate="no">Deutsch</option><option value="es" translate="no">Español</option><option value="it" translate="no">Italiano</option><option value="pt" translate="no">Português (Portugal)</option><option value="pt-br" translate="no">Português (Brasil)</option></select></div></div>
    <div class="set"><div class="t"><label for="tz-pick">Time zone</label><div class="d"><span id="tz-h">For the dates in the workout history.</span></div></div><div class="c"><select id="tz-pick"></select></div></div>
    <div class="sub hide" id="tz-cr">
    <div class="set"><div class="t"><label for="s-timezone">POSIX rule</label><div class="d">e.g. CET-1CEST,M3.5.0,M10.5.0/3</div></div><div class="c"><input id="s-timezone" type="text" placeholder=""></div></div>

@@ -20,9 +20,9 @@ a{color:var(--acc)}
 // Translations: English is in the page; /i18n/<lang>.json maps English text to the other language. Text nodes,
 // placeholders and titles are translated as they appear (also while the page is parsed, so there is no flash);
 // JS builds other text with T(). Elements with translate="no" are left alone. Language per browser (localStorage).
-const LANGS={en:'English',nl:'Nederlands',de:'Deutsch',it:'Italiano'};
+const LANGS={en:'English',nl:'Nederlands',de:'Deutsch',es:'Español',it:'Italiano',pt:'Português (Portugal)','pt-br':'Português (Brasil)'};
 let LGSET='auto';try{LGSET=localStorage.getItem('tb-lang')||'auto'}catch(e){}
-const LG=(l=>LANGS[l]?l:'en')(LGSET==='auto'?(navigator.language||'en').slice(0,2).toLowerCase():LGSET);
+const LG=(l=>LANGS[l]?l:LANGS[l.slice(0,2)]?l.slice(0,2):'en')((LGSET==='auto'?navigator.language||'en':LGSET).toLowerCase());
 let D={};try{if(LG!=='en')D=JSON.parse(localStorage.getItem('tb-i18n-'+LG)||'{}')}catch(e){}
 function T(s,o){let t=D[s]??s;if(o)for(const k in o)t=t.split('{'+k+'}').join(o[k]);return t}
 const trDone=new WeakMap();
@@ -56,7 +56,7 @@ if(LG!=='en'){document.documentElement.lang=LG;
  <div class="mut" style="margin-top:6px">Leave the network empty to keep the current one.</div></div>
 <button class="prim" id="save">Save and connect</button>
 <div class="msg" id="msg"></div>
-<p class="mut" style="margin-top:16px;display:flex;justify-content:space-between;align-items:center"><a href="/">Open the dashboard</a><select id="lang-pick" style="width:auto" translate="no"><option value="auto">🌐</option><option value="en">English</option><option value="nl">Nederlands</option><option value="de">Deutsch</option><option value="it">Italiano</option></select></p>
+<p class="mut" style="margin-top:16px;display:flex;justify-content:space-between;align-items:center"><a href="/">Open the dashboard</a><select id="lang-pick" style="width:auto" translate="no"><option value="auto">🌐</option><option value="en">English</option><option value="nl">Nederlands</option><option value="de">Deutsch</option><option value="es">Español</option><option value="it">Italiano</option><option value="pt">Português (Portugal)</option><option value="pt-br">Português (Brasil)</option></select></p>
 </main><script>
 const $=id=>document.getElementById(id);let W={};
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');

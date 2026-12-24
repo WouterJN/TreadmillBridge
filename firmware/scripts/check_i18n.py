@@ -10,7 +10,8 @@ from html.parser import HTMLParser
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SAME = {"Treadmill Bridge", "Home Assistant", "HA", "Wi-Fi", "km/h", "km", "/km", "kcal", "bpm", "STOP", "min", "MET",
-        "kcal/h", "FitShow", "admin", "/update", "English", "Nederlands", "Deutsch", "Italiano", "aa:bb:cc:dd:ee:ff"}
+        "kcal/h", "FitShow", "admin", "/update", "English", "Nederlands", "Deutsch", "Español",
+        "Italiano", "Português (Portugal)", "Português (Brasil)", "aa:bb:cc:dd:ee:ff"}
 
 
 class Texts(HTMLParser):

@@ -159,8 +159,8 @@ Most treadmills that work with Zwift, Kinomap or the FitShow app speak one of th
   settings. Works on a phone, tablet or desktop, and installs nothing. Live data is pushed to the page (WebSocket),
   with polling as a fallback.
 - **Tablet mode** — full screen with huge numbers, the program ahead, a big STOP button, your speed presets and speed and incline buttons. Also fits a phone.
-- **In your language** — English, Dutch (Nederlands), German (Deutsch) and Italian (Italiano); it follows your device,
-  or pick one under Settings → Language & time.
+- **In your language** — English, Dutch (Nederlands), German (Deutsch), Spanish (Español), Italian (Italiano) and
+  Portuguese (Português, for Portugal and Brazil); it follows your device, or pick one under Settings → Language & time.
 - **Extra values appear automatically** when your treadmill reports them: average speed, elevation gain, kcal/h,
   MET, remaining time, power, machine and training status.
 
@@ -481,7 +481,7 @@ Treadmill Bridge gets better with every treadmill, watch and app it meets. Thing
 - **Your board.** Reports from ESP32-S3 and ESP32-C3 boards (which board, any quirks).
 - **Other protocols.** Have a treadmill with yet another Bluetooth protocol? Logs from the Log tab and a
   description of the official app help a lot.
-- **Translations and docs.** The web pages are in English, Dutch, German and Italian. Another language is mostly one file:
+- **Translations and docs.** The web pages are in English, Dutch, German, Spanish, Italian and Portuguese. Another language is mostly one file:
   copy `firmware/web/i18n/nl.json`, translate the right-hand side, and `python3 firmware/scripts/check_i18n.py <lang>`
   lists anything missing; then open a pull request. Guides, photos of your setup and Home
   Assistant dashboards and automations are welcome too.
