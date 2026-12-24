@@ -158,7 +158,8 @@ Most treadmills that work with Zwift, Kinomap or the FitShow app speak one of th
 - **Web dashboard** — live workout view, controls, programs, speed/incline/heart-rate graph, statistics, log and
   settings. Works on a phone, tablet or desktop, and installs nothing. Live data is pushed to the page (WebSocket),
   with polling as a fallback.
-- **Tablet mode** — full screen with huge numbers, the program ahead, a big STOP button, your speed presets and speed and incline buttons. Also fits a phone.
+- **Tablet mode** — full screen with huge numbers, the program ahead, a big STOP button, your speed presets and speed
+  and incline buttons. Keeps the screen on while you train. Also fits a phone.
 - **In your language** — English, Dutch (Nederlands), German (Deutsch), Spanish (Español), Italian (Italiano) and
   Portuguese (Português, for Portugal and Brazil); it follows your device, or pick one under Settings → Language & time.
 - **Extra values appear automatically** when your treadmill reports them: average speed, elevation gain, kcal/h,
@@ -180,11 +181,16 @@ Most treadmills that work with Zwift, Kinomap or the FitShow app speak one of th
 **Stay safe**
 - **STOP is always available**, without a password, from every screen, Home Assistant and apps (a few treadmills can
   only be stopped on the treadmill itself: see [Safety](#safety)).
-- **Pause and resume** — pause keeps the workout; resume continues at the same speed and incline.
+- **A calm start** — a new workout never takes over the speed or incline of the last one: it begins at your start speed
+  and without incline, unless you choose something else first or start a program.
+- **Pause and resume** — pause keeps the workout; resume continues at the same speed and incline, also when you had
+  changed them on the treadmill's own buttons.
 - **Optional automatic stop** when the page or Home Assistant controlling the belt goes silent (off by default).
-- **Limits** for speed, incline and run time; speed and incline also never go above what the treadmill itself reports.
-  Programs obey them too.
+- **Limits** for speed (up to 25 km/h), incline (up to 40 %) and run time; speed and incline also never go above what
+  the treadmill itself reports. Programs obey them too.
 - **Optional arming**: a remote start only works shortly after "Arm".
+- **Protected** — the web pages ask for a password (you can switch that off), with a waiting time after a wrong one, and
+  commands that another website sends through your browser are refused.
 - **Automatic return to the previous firmware** after repeated crashes.
 
 **Easy to run**
@@ -192,6 +198,10 @@ Most treadmills that work with Zwift, Kinomap or the FitShow app speak one of th
   ESP32 and sets up Wi-Fi in one go. No tools, no code.
 - **Updates from GitHub** — weekly check, one-click install from the dashboard or Home Assistant, with a stable
   and a beta channel.
+- **Wi-Fi that looks after itself** — the bridge picks the strongest access point of your network at the start, moves to
+  another one when that disappears, and connects again when your MQTT broker stays out of reach, but never while someone
+  is training.
+- **Simulated treadmill** — try the page, programs, apps and Home Assistant without a belt.
 - **Treadmill report** — one click collects what the bridge sees over Bluetooth and opens a GitHub issue.
 - **Backup and restore** — all settings and counters in one file.
 
@@ -234,7 +244,7 @@ ESP32 and the ESP32-C3 work too; search for the name in your favourite shop:
 
 | Board | Search for | Memory | Good to know |
 |---|---|---|---|
-| **ESP32-S3 DevKit** (recommended) | "ESP32-S3 DevKitC-1 N16R8" or "ESP32-S3-WROOM-1 N8R2" | 512 kB RAM in the chip, plus 8 MB (R8) or 2 MB (R2) PSRAM and 16 or 8 MB flash on the module | The most memory, the most free space in the firmware (about 14 % of the app slot free, against 8 % on the classic ESP32), Bluetooth 5, usually USB-C. R8 boards: use the installer's button for 8 MB PSRAM. |
+| **ESP32-S3 DevKit** (recommended) | "ESP32-S3 DevKitC-1 N16R8" or "ESP32-S3-WROOM-1 N8R2" | 512 kB RAM in the chip, plus 8 MB (R8) or 2 MB (R2) PSRAM and 16 or 8 MB flash on the module | The most memory, the most free space in the firmware (about 19 % of the app slot free, against 13 % on the classic ESP32), Bluetooth 5, usually USB-C. R8 boards: use the installer's button for 8 MB PSRAM. |
 | **ESP32 DevKit** (classic ESP32) | "ESP32 DevKitC", "ESP32-WROOM-32 development board" | 520 kB RAM in the chip, usually 4 MB flash, no PSRAM | Cheap and everywhere, dual core, good antenna. Fine for everything the bridge does today. |
 | **ESP32-C3 mini board** | "ESP32-C3 SuperMini" | 400 kB RAM in the chip, 4 MB flash | Tiny and very cheap, single core. Its small antenna has less range: keep it within a few metres of the treadmill. |
 
@@ -291,7 +301,8 @@ No configuration file is needed: everything is set in the browser.
 
 (Already done if you used the web installer.) On first start the bridge opens the open hotspot
 **`TreadmillBridge-XXXX`**. Join it with your phone; the setup page opens by itself (otherwise browse to
-`http://192.168.4.1/setup`). Pick your network, enter its password and choose an **admin password** for the web pages.
+`http://192.168.4.1/setup`). Pick your network, enter its password and choose an **admin password** (8 to 64
+characters) for the web pages.
 The bridge then connects and shows its IP address.
 
 If the bridge cannot reach Wi-Fi for 45 seconds later on, the hotspot comes back so you can fix it.
@@ -411,7 +422,9 @@ moment a Zwift subscription). This feature is new: please share how it works wit
 ### Tablet mode
 
 Tap **Tablet** in the menu, or open `http://treadmill-bridge.local/#tablet` (handy as a home-screen bookmark).
-Browsers only keep the screen on over https, so set the tablet's own screen timeout to "never" while you train.
+Tablet mode asks your phone or tablet to keep its screen on for as long as it is open. Opened from a bookmark, it may
+need one tap on the screen first. If your device still switches the screen off, for example because it is saving power,
+set its own screen timeout to "never" while you train.
 
 ### Updates
 
@@ -439,7 +452,7 @@ All settings live in the browser and are stored on the ESP32. Settings with a **
 after a restart; the page offers it after saving. The search field at the top finds a setting by name or description.
 
 - **Treadmill** — *Treadmill & safety*: which treadmill (or a ProForm / NordicTrack Wi-Fi console), maximum
-  speed, incline and run time, auto-stop, arming.
+  speed (up to 25 km/h), incline (up to 40 %) and run time, auto-stop, arming.
   *Workout*: start speed, speed and incline presets, maintenance interval, programs (threshold speed for Zwift
   workouts, incline strength, your changes hold) and running power (body weight).
 - **Connections** — *Apps & watches*: app relay, name in apps, FTMS for apps, footpod, Zwift over Wi-Fi,
@@ -481,10 +494,11 @@ Treadmill Bridge gets better with every treadmill, watch and app it meets. Thing
 - **Your board.** Reports from ESP32-S3 and ESP32-C3 boards (which board, any quirks).
 - **Other protocols.** Have a treadmill with yet another Bluetooth protocol? Logs from the Log tab and a
   description of the official app help a lot.
-- **Translations and docs.** The web pages are in English, Dutch, German, Spanish, Italian and Portuguese. Another language is mostly one file:
-  copy `firmware/web/i18n/nl.json`, translate the right-hand side, and `python3 firmware/scripts/check_i18n.py <lang>`
-  lists anything missing; then open a pull request. Guides, photos of your setup and Home
-  Assistant dashboards and automations are welcome too.
+- **Translations and docs.** The web pages are in English, Dutch, German, Spanish, Italian and Portuguese (Portugal and
+  Brazil). Something that sounds wrong in your language? Corrections are welcome: the texts are in `firmware/web/i18n`.
+  Another language is mostly one file: copy `nl.json` there, translate the right-hand side, and
+  `python3 firmware/scripts/check_i18n.py <lang>` lists anything missing; then open a pull request. Guides, photos of
+  your setup and Home Assistant dashboards and automations are welcome too.
 - **Ideas.** Missing something? Open a [feature request](../../issues/new?template=feature_request.yml) or start a
   [discussion](../../discussions).
 
@@ -495,8 +509,8 @@ Everything the dashboard does is available as a small JSON API (basic auth `admi
 | | |
 |---|---|
 | Status | `GET /api/status`, `GET /api/log?since=` |
-| Control | `POST /api/control/start`, `stop` (`?pause=1` to pause), `resume`, `target?speed=&incline=` (leave one out to keep it as it is), `arm` |
-| History | `GET /api/history`, `/api/history.csv`, `/api/workout.json?start=`, `/api/workout.tcx?start=`, `/api/workout.fit?start=`, `POST /api/history/delete?start=` |
+| Control | `POST /api/control/start`, `stop` (`?pause=1` to pause), `resume`, `target?speed=&incline=` (leave one out to keep it as it is), `heartbeat` (send it regularly when auto-stop is on), `arm`, `disarm` |
+| History | `GET /api/track` (the current workout), `/api/history`, `/api/history.csv`, `/api/workout.json?start=`, `/api/workout.tcx?start=`, `/api/workout.fit?start=`, `POST /api/history/delete?start=` |
 | Programs | `GET /api/programs`, `GET/POST /api/program?id=`, `GET /api/program/steps?id=`, `GET /api/program.fit?id=` (Garmin workout), `POST /api/program/start?id=` (or `hr=&max=`), `/skip`, `/end`, `/delete` |
 | Live | `GET /api/live/token`, then a WebSocket on port 81 (`ws://<bridge>:81/?t=<token>`): `S` + status JSON every second, `L` + log lines |
 | Settings | `GET/POST /api/settings`, `GET /api/backup`, `POST /api/restore`, `POST /api/maintenance/done` |
@@ -516,11 +530,11 @@ server for apps, including the translation to FTMS), `dircon` (Zwift over Wi-Fi)
 `program` (programs and heart-rate mode), `mqtt` (Home Assistant), `network` (Wi-Fi, hotspot, mDNS, OTA), `web` (web
 server and API), `stats` (counters, history and tracks), `strava` (uploads and notifications), `live` (WebSocket push),
 `hr` (heart-rate strap), `pod` (foot sensor), `wifitm` (iFit Wi-Fi consoles), `improv_serial` (Wi-Fi setup from the web
-installer), `update`, `ca` (root certificates), `settings`, `log` and `health`. `web/` holds the dashboard and setup
-page, gzipped into the firmware at build time, with the translations in `web/i18n/`. Protocol and format code lives in
-`firmware/lib/` (FitShow, FTMS, WalkingPad, Brands, Safety, Dircon, Workout, Improv, Simulator, and TCX/FIT export in
-BridgeUtil), all covered by unit tests. To try a change without a treadmill, turn on the simulated treadmill under
-Settings → System → Debug.
+installer), `fwupdate` (updates from GitHub), `ca` (root certificates), `settings`, `log` and `health`. `web/` holds the
+dashboard and setup page, gzipped into the firmware at build time, with the translations in `web/i18n/`. Protocol and
+format code lives in `firmware/lib/` (FitShow, FTMS, WalkingPad, Brands, Safety, Dircon, Workout, Improv, Simulator, and
+TCX/FIT export in BridgeUtil), all covered by unit tests. To try a change without a treadmill, turn on the simulated
+treadmill under Settings → System → Debug.
 
 Every push and pull request is built, unit-tested, fuzzed and statically analysed by GitHub Actions. To release: raise
 `FW_VERSION` in `firmware/platformio.ini`, add a section to [CHANGELOG.md](CHANGELOG.md) and push a tag such as
