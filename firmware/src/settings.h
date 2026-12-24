@@ -11,8 +11,8 @@ struct Settings {
   String treadmillAddr;   // only this treadmill ("" = automatic: the one from before, else the strongest)  [restart]
   // Control
   bool requireArm;        // START needs "Arm" first (off by default)
-  float maxSpeed;         // km/h, 1..18
-  int maxIncline;         // 0..15
+  float maxSpeed;         // km/h, 1..25 (FitShow sends the speed x10 in one byte)
+  int maxIncline;         // 0..40
   int maxRunMin;          // 0 = no limit
   bool autoStop;          // stop the belt when the controller goes silent (off by default; on for bridges set up before 0.16)
   int heartbeatS;         // ... after this long (5..120)

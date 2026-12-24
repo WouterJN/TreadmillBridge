@@ -3,6 +3,25 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [0.21.0] - 2026-12-24
+
+### Added
+- Treadmills with a FitShow "SW" Bluetooth module (names like `SW5101CAI-2082`, service `FFE0`). They need a registration
+  before the start and send their values in a format of their own; their standard FTMS service is empty, so apps get
+  FTMS made by the bridge. Made possible by the measurements of [ilsalgo](https://github.com/ilsalgo/TreadmillBridge):
+  thank you!
+- Footpod for watches: the bridge can be paired without a code and announces the footpod where more watches look for it.
+  Garmin watches need both.
+- Treadmills that go faster than 18 km/h or steeper than 15 %: the limits in the settings now go up to 25 km/h and 40 %.
+  Your own settings do not change.
+
+### Changed
+- Wi-Fi is ready about 5 to 10 seconds after a start, at the strongest access point right away. Before, the bridge could
+  begin at a far one and drop out for a quarter of a minute when it switched.
+- When its access point disappears, the bridge moves to another one of the same network after 12 seconds.
+- The weekly check for updates is made up for when the bridge was off on Sunday night, once nobody has used it for a few
+  minutes. A failed check is no longer repeated every minute.
+
 ## [0.20.5] - 2026-12-23
 
 A release with many fixes. Updating is recommended for everyone, and above all for PitPat, DeerRun and Superun treadmills

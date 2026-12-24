@@ -29,6 +29,8 @@
 
 #include "treadmill_int.h"
 
+#include "fitshow_sw.h"
+
 namespace tmi {
 
 std::vector<Candidate> gCandidates;
@@ -121,6 +123,8 @@ uint32_t gLastTx = 0;
 uint32_t gConnectedAt = 0;
 uint32_t gFramesRx = 0;
 bool gWarnedSilent = false;
+static bool gSw = false;  // a FitShow "SW" module (lib/FitShow/fitshow_sw.h): registers before the start, its FTMS is empty
+static SwModule gSwModule;
 
 // FTMS (the standard fitness-machine protocol)
 bool gHasFtms = false;    // the treadmill's FTMS data could be subscribed to
@@ -412,6 +416,34 @@ bool setupFtms() {
   return data;
 }
 
+// A FitShow "SW" module? By its name, or, when the advertisement had none, by what it says about itself.
+static bool isSwModule() {
+  if (!gWriteChr || gWriteChr->getUUID() != kUuidSets[1].write) return false;  // they use FFE0
+  if (isSwName(gTargetName.c_str(), false)) return true;
+  auto text = [](uint16_t service, uint16_t chr) {
+    NimBLEAttValue v = gClient->getValue(NimBLEUUID(service), NimBLEUUID(chr));
+    return std::string((const char*)v.data(), v.size());
+  };
+  const std::string name = text(0x1800, 0x2a00);
+  if (gTargetName.empty()) gTargetName = name;
+  return isSwName(name.c_str(), false) || text(0x180a, 0x2a29) == "Freqchip";
+}
+
+// Its FTMS service only sends zeros; the speed range in it is right.
+static void setupSwModule() {
+  float lo, hi, step;
+  uint8_t buf[8];
+  size_t n = 0;
+  NimBLERemoteService* svc = gClient->getService(kFtms);
+  if (svc && readChr(svc, ftms::UUID_SPEED_RANGE, buf, sizeof(buf), n) && ftms::parseSpeedRange(buf, n, lo, hi, step) &&
+      hi >= 1 && hi <= 40) {
+    gRangeMaxSpeed = hi;
+    gRangeMaxIncline = 40;  // not known: the setting counts
+  }
+  gSwModule.connected();
+  logf("FitShow SW module: registering, then the belt can start; its own FTMS is empty and not used");
+}
+
 // Connects to gTargetAddr (blocking, up to 10 s) and finds the protocol; ends in Connected or Backoff.
 void connect() {
   logf("connecting to '%s' %s ...", gTargetName.c_str(), gTargetAddr.toString().c_str());
@@ -463,7 +495,9 @@ void connect() {
     }
   }
 
-  gHasFtms = setupFtms();
+  gSw = isSwModule();
+  if (gSw) setupSwModule();
+  gHasFtms = !gSw && setupFtms();
   if (!gWriteChr && !gWpWrite && !gHasFtms) setupBrand(byName);
   else if (gHasFtms && !gWriteChr && !gWpWrite && gClient->getService(NimBLEUUID(brands::merach::kService)))
     setupBrand(BR_MERACH);  // its FTMS control point does not drive the belt
@@ -548,6 +582,7 @@ void onFrame(const uint8_t* f, size_t n, void*) {
   if (f[1] == CMD_STATUS) {
     Status s;
     if (!parseStatus(f, n, s)) return;
+    if (gSw) gSwModule.apply(f, n, millis(), s);
     gLastStatus = s;
     gLastStatusMs = millis();
     bool changed = n != gLastStatusLen || memcmp(f, gLastStatusFrame, n) != 0;
@@ -916,6 +951,7 @@ void treadmillLoop() {
     gWriteChr = nullptr;
     gFtmsCp = nullptr;
     gHasFtms = false;
+    gSw = false;
     gTechnogym = false;
     gWpWrite = nullptr;
     gWpQueue.clear();
@@ -953,7 +989,13 @@ void treadmillLoop() {
       if (gWpWrite) wpLoop(now);
       if (gBrWrite) brLoop(now);
       if (gWriteChr && !relayFitshowAppActive()) {  // while the FitShow app talks to it, the app polls; we only listen
-        if (gInfoSent < sizeof(kInfoRequests) / sizeof(kInfoRequests[0])) {
+        if (gSw) {
+          const bool wasReady = gSwModule.registered();
+          uint8_t p[8];
+          const size_t n = gSwModule.next(now, now - gLastStatusMs < 3000 ? gLastStatus.state : 0, p);
+          if (n) sendFrame(p, n);
+          if (!wasReady && gSwModule.registered()) logf("FitShow SW module: registered, ready for a workout");
+        } else if (gInfoSent < sizeof(kInfoRequests) / sizeof(kInfoRequests[0])) {
           if (now - gLastTx > 300) sendFrame(kInfoRequests[gInfoSent++], 2);
         } else if (now - gLastTx > 1000) {
           const uint8_t poll[] = {CMD_STATUS};
@@ -1016,7 +1058,7 @@ String treadmillStateText() {
     case State::Connected:
       return String("connected to '") + gTargetName.c_str() + "' " + gTargetAddr.toString().c_str() +
              " (FitShow " + (gWriteChr ? "yes" : "no") + ", FTMS " + (gHasFtms ? "yes" : "no") +
-             (gWpWrite ? ", WalkingPad yes" : "") + (gBrand ? String(", ") + kBrandNames[gBrand] + " yes" : "") +
+             (gWpWrite ? ", WalkingPad yes" : "") + (gSw ? ", SW module" : "") + (gBrand ? String(", ") + kBrandNames[gBrand] + " yes" : "") +
              ")";
   }
   return "?";
@@ -1088,6 +1130,7 @@ bool treadmillFitshowControl(const uint8_t* payload, size_t len) {
   if (gWifiMode) return wifiControl(payload, len);
   if (gBrand != BR_NONE && !gBrWrite) return false;  // status only: run it from its console
   if (!gWriteChr) return gBrWrite ? brControl(payload, len) : wpControl(payload, len);
+  if (gSw && len >= 2 && payload[1] == 0x00) return sendFrame(kSwUser, sizeof(kSwUser));  // the user it was registered for
   return sendFrame(payload, len);
 }
 

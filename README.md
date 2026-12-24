@@ -66,6 +66,7 @@ applies to treadmills that have one. Whatever your treadmill speaks, your apps s
 |---|:-:|:-:|:-:|:-:|---|
 | **FTMS** (Bluetooth Fitness Machine Service, `0x1826`) | ✅ | ✅ | ✅ | ✅ |  |
 | **FitShow** (service `FFF0`) | ✅ | ✅ | ✅ | ✅ | The FitShow app keeps working |
+| **FitShow "SW" modules** (service `FFE0`, names like `SW5101CAI-2082`) | ✅ | ✅ | ✅ | ✅ | Switch the treadmill on first and wait a few seconds before you start |
 | **Both FTMS and FitShow** | ✅ | ✅ | ✅ | ✅ | You choose which one your apps get |
 
 <details>
@@ -347,6 +348,10 @@ Turn on **Settings → Apps & watches → Footpod for watches**, save and restar
 source to the foot pod. Then start an *indoor run* or *treadmill* activity. Watches that only support ANT+
 footpods, and the Apple Watch, cannot use it.
 
+The bridge only shows up while it is connected to the treadmill, so switch that on first. If a watch connects and
+drops out again, remove the sensor from the watch and pair it once more. A connected watch leaves Start, programs and
+Home Assistant free to run the belt.
+
 The ESP32 holds at most 3 Bluetooth connections at once: the treadmill, plus two of app, watch, heart-rate strap
 and foot sensor.
 
@@ -410,7 +415,8 @@ Browsers only keep the screen on over https, so set the tablet's own screen time
 
 ### Updates
 
-The bridge checks GitHub for a new release every Sunday night. Under **Bridge → Firmware** you can check now,
+The bridge checks GitHub for a new release every Sunday night, or later when it was switched off then (after a few
+minutes in which nobody uses it). Under **Bridge → Firmware** you can check now,
 install with one click, turn the weekly check off, or choose the **beta** channel to get pre-releases before
 everyone else. Home Assistant shows the same as an update entity. Checking and installing restart the bridge into
 a short update mode without Bluetooth (about 30 s for a check, 1–2 minutes for an install), and only happen while

@@ -3,8 +3,10 @@
 #include <unity.h>
 
 #include <initializer_list>
+#include <string>
 
 #include "fitshow.h"
+#include "fitshow_sw.h"
 
 using namespace fitshow;
 
@@ -211,6 +213,120 @@ void test_short_status_frames() {  // stopped, countdown, and a "running" that c
   TEST_ASSERT_EQUAL_INT(1, gWithout);
 }
 
+// ---- "SW" modules ----
+// Frames of a SW5101CAI-2082, measured by GitHub user ilsalgo: countdown, then 1.0 to 8.0 km/h in 56 s.
+static const struct { uint32_t ms; const char* hex; } kSwLog[] = {
+    {0, "02 51 02 01 52 03"},
+    {1000, "02 51 03 0a 00 00 00 00 00 00 00 00 00 00 01 59 03"},
+    {2000, "02 51 03 0a 00 00 01 00 00 00 00 00 00 00 01 58 03"},
+    {3000, "02 51 03 0a 00 00 02 00 00 00 00 00 00 00 01 5b 03"},
+    {4300, "02 51 03 0c 00 00 03 00 00 00 00 00 00 00 01 5c 03"},
+    {6000, "02 51 03 14 00 00 05 00 00 00 01 00 00 00 01 43 03"},
+    {8000, "02 51 03 29 00 00 07 00 00 00 01 00 00 00 01 7c 03"},
+    {11000, "02 51 03 32 00 00 0a 00 00 00 01 00 00 00 01 6a 03"},
+    {13000, "02 51 03 32 00 00 0c 00 00 00 02 00 00 00 01 6f 03"},
+    {17000, "02 51 03 32 00 00 10 00 00 00 02 00 00 00 01 73 03"},
+    {21000, "02 51 03 32 00 00 14 00 00 00 02 00 00 00 01 77 03"},
+    {26000, "02 51 03 32 00 00 19 00 00 00 03 00 00 00 01 7b 03"},
+    {30000, "02 51 03 32 00 00 1d 00 00 00 03 00 00 00 01 7f 03"},
+    {34000, "02 51 03 32 00 00 21 00 00 00 03 00 00 00 01 43 03"},
+    {38000, "02 51 03 32 00 00 25 00 00 00 03 00 00 00 01 47 03"},
+    {41000, "02 51 03 50 00 00 28 00 00 00 04 00 00 00 01 2f 03"},
+    {45000, "02 51 03 50 00 00 2c 00 00 00 05 00 00 00 01 2a 03"},
+    {49000, "02 51 03 50 00 00 30 00 00 00 05 00 00 00 01 36 03"},
+    {53000, "02 51 03 50 00 00 34 00 00 00 06 00 00 00 01 31 03"},
+    {57000, "02 51 03 50 00 00 38 00 00 00 07 00 00 00 01 3c 03"},
+};
+
+static Status swStatus(SwModule& m, const uint8_t* f, size_t n, uint32_t ms) {
+  Status s;
+  TEST_ASSERT_TRUE(parseStatus(f, n, s));
+  m.apply(f, n, ms, s);
+  return s;
+}
+
+void test_sw_values() {
+  SwModule m;
+  Status s;
+  for (auto& l : kSwLog) {
+    uint8_t f[kMaxFrame];
+    const size_t n = parseHex(l.hex, f, sizeof(f));
+    s = swStatus(m, f, n, l.ms);
+  }
+  TEST_ASSERT_EQUAL_UINT8(3, s.state);
+  TEST_ASSERT_EQUAL_FLOAT(8, s.speedKmh());
+  TEST_ASSERT_EQUAL_UINT16(56, s.seconds);
+  TEST_ASSERT_EQUAL_UINT16(7, s.kcal);
+  TEST_ASSERT_EQUAL_UINT16(0, s.steps);
+  TEST_ASSERT_UINT16_WITHIN(12, 85, s.distanceRaw);
+}
+
+static Status swRun(SwModule& m, uint8_t speed10, unsigned seconds, uint32_t ms) {
+  const uint8_t p[] = {0x51, 3, speed10, 0, (uint8_t)(seconds / 60), (uint8_t)(seconds % 60), 0, 0, 0, 9, 0, 0, 0, 1};
+  uint8_t f[kMaxFrame];
+  const size_t n = buildFrame(p, sizeof(p), f, sizeof(f));
+  return swStatus(m, f, n, ms);
+}
+
+void test_sw_time_and_distance() {
+  SwModule m;
+  Status s;
+  unsigned t = 1;
+  for (; t <= 1800; t++) s = swRun(m, 60, t, t * 1000);  // half an hour at 6 km/h
+  TEST_ASSERT_EQUAL_UINT16(1800, s.seconds);
+  TEST_ASSERT_UINT16_WITHIN(5, 3000, s.distanceRaw);
+  m.connected();  // Bluetooth was away for 30 s, the belt went on
+  s = swRun(m, 60, 1830, 1830 * 1000);
+  TEST_ASSERT_UINT16_WITHIN(5, 3050, s.distanceRaw);
+  s = swRun(m, 60, 1, 3600 * 1000);  // another workout
+  TEST_ASSERT_EQUAL_UINT16(0, s.distanceRaw);
+}
+
+void test_sw_registration() {
+  SwModule m;
+  uint8_t p[8], f[kMaxFrame];
+  std::string sent, last;
+  auto run = [&](uint32_t from, uint32_t to, uint8_t state) {
+    int polls = 0;
+    sent = "";
+    for (uint32_t t = from; t < to; t += 10) {
+      const size_t n = m.next(t, state, p);
+      if (!n) continue;
+      if (n == 1) {
+        TEST_ASSERT_EQUAL_HEX8(CMD_STATUS, p[0]);
+        polls++;
+        continue;
+      }
+      char h[60];
+      toHex(f, buildFrame(p, n, f, sizeof(f)), h, sizeof(h));
+      if (last != h || sent.empty()) sent += std::string(h) + "|";
+      last = h;
+    }
+    return polls;
+  };
+  TEST_ASSERT_FALSE(m.registered());
+  TEST_ASSERT_GREATER_THAN(10, run(1000, 15000, 0));
+  TEST_ASSERT_EQUAL_STRING("02 50 05 55 03|02 52 01 AA 13 00 00 EA 03|", sent.c_str());
+  TEST_ASSERT_TRUE(m.registered());
+  TEST_ASSERT_INT_WITHIN(1, 10, run(15000, 25000, 0));  // ready: only the status, once a second
+  TEST_ASSERT_EQUAL_STRING("", sent.c_str());
+  run(25000, 26000, 2);  // countdown
+  TEST_ASSERT_EQUAL_STRING("02 52 02 00 50 03|02 53 00 AA 13 5A 19 4B AF 4D 03|", sent.c_str());
+  TEST_ASSERT_INT_WITHIN(2, 20, run(26000, 36000, 3));
+  TEST_ASSERT_EQUAL_STRING("", sent.c_str());
+  run(36000, 50000, 0);  // stopped: again, for the next workout
+  TEST_ASSERT_TRUE(m.registered());
+  TEST_ASSERT_EQUAL_STRING("02 50 05 55 03|02 52 01 AA 13 00 00 EA 03|", sent.c_str());
+}
+
+void test_sw_names() {
+  for (const char* n : {"SW5101CAI-2082", "SW6741CAI-0714", "sw5101cai-2082"}) TEST_ASSERT_TRUE(isSwName(n, true));
+  TEST_ASSERT_TRUE(isSwName("SW-ABCDEFGHIJK", false));
+  for (const char* n : {"SW-ABCDEFGHIJK", "SWITCHBOARD-01", "SW5101CAI-208", "FS-12345678901", ""})
+    TEST_ASSERT_FALSE(isSwName(n, true));
+  TEST_ASSERT_FALSE(isSwName(nullptr, false));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_status_poll_frame);
@@ -226,5 +342,9 @@ int main(int, char**) {
   RUN_TEST(test_short_status_frames);
   RUN_TEST(test_hex_helpers);
   RUN_TEST(test_pause_codes);
+  RUN_TEST(test_sw_values);
+  RUN_TEST(test_sw_time_and_distance);
+  RUN_TEST(test_sw_registration);
+  RUN_TEST(test_sw_names);
   return UNITY_END();
 }

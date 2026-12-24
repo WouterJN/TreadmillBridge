@@ -231,14 +231,14 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   n.treadmillAddr.toLowerCase();
   flag("require_arm", n.requireArm, false);
   flag("auto_stop", n.autoStop, false);
-  f = n.maxSpeed;    if (!num("max_speed", 1, 18, f)) return false;     n.maxSpeed = roundf(f * 10) / 10;
-  f = n.maxIncline;  if (!num("max_incline", 0, 15, f)) return false;   n.maxIncline = (int)f;
+  f = n.maxSpeed;    if (!num("max_speed", 1, 25, f)) return false;     n.maxSpeed = roundf(f * 10) / 10;
+  f = n.maxIncline;  if (!num("max_incline", 0, 40, f)) return false;   n.maxIncline = (int)f;
   f = n.maxRunMin;   if (!num("max_run_min", 0, 600, f)) return false;  n.maxRunMin = (int)f;
   f = n.heartbeatS;  if (!num("heartbeat_s", 5, 120, f)) return false;  n.heartbeatS = (int)f;
   f = n.startSpeed;  if (!num("start_speed", 1, 18, f)) return false;   n.startSpeed = roundf(f * 10) / 10;
   f = n.progEndKmh;  if (!num("prog_end_kmh", 1, 18, f)) return false;  n.progEndKmh = roundf(f * 10) / 10;
-  if (get("speed_presets", v) && !cleanList(v, 1, 18, n.speedPresets)) { error = "speed presets: numbers 1–18"; return false; }
-  if (get("incline_presets", v) && !cleanList(v, 0, 15, n.inclinePresets)) { error = "incline presets: numbers 0–15"; return false; }
+  if (get("speed_presets", v) && !cleanList(v, 1, 25, n.speedPresets)) { error = "speed presets: numbers 1–25"; return false; }
+  if (get("incline_presets", v) && !cleanList(v, 0, 40, n.inclinePresets)) { error = "incline presets: numbers 0–40"; return false; }
   if (!str("mqtt_host", n.mqttHost, 64, true, true)) return false;
   f = n.mqttPort;    if (!num("mqtt_port", 1, 65535, f)) return false;
   if ((int)f != n.mqttPort) { n.mqttPort = (int)f; restart = true; }

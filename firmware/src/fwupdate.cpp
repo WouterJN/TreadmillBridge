@@ -9,6 +9,7 @@
 
 #include "config.h"
 #include "control.h"
+#include "dircon.h"
 #include "json.h"
 #include "log.h"
 #include "network.h"
@@ -16,6 +17,8 @@
 #include "settings.h"
 #include "stats.h"
 #include "release_pick.h"
+#include "treadmill.h"
+#include "update_due.h"
 #include "ca.h"
 #include "version.h"
 
@@ -35,7 +38,7 @@ namespace {
 enum Job : uint8_t { JOB_NONE = 0, JOB_CHECK = 1, JOB_INSTALL = 2 };
 Preferences prefs;  // NVS "upd": job, latest, asset, page, state, checked (epoch)
 String gLatest, gAsset, gPage, gState = "not checked yet";
-uint32_t gChecked = 0;
+uint32_t gChecked = 0, gTried = 0;  // epoch: last check that worked, last automatic try
 uint32_t gRestartAt = 0;  // millis: restart into update mode (after the web reply went out)
 Job gPending = JOB_NONE;
 
@@ -205,6 +208,7 @@ void updateSetup() {
   gPage = prefs.getString("page", "");
   gState = prefs.getString("state", "not checked yet");
   gChecked = prefs.getUInt("checked", 0);
+  gTried = prefs.getUInt("tried", 0);
   prefs.end();
   // after an install the stored state would be stale: recompute against the running version
   if (gLatest.length() && !gState.startsWith("check failed") && !gState.startsWith("install failed"))
@@ -253,19 +257,30 @@ void updateLoop() {
     delay(200);
     ESP.restart();
   }
-  // weekly automatic check: Sunday night ~03:30 local time, only while idle
-  static uint32_t lastTry = 0;
-  if (!cfg.updateCheck || gPending != JOB_NONE || millis() - lastTry < 60000) return;
-  lastTry = millis();
+  // The weekly check, see update_due.h.
+  static uint32_t lastLook = 0, busyAt = 0;
+  if (millis() - lastLook < 5000) return;
+  lastLook = millis();
+  String err;
+  float kmh = 0;
+  int incline = 0;
+  const bool busy = !updateIdleEnough(err) || dirconConnected() || (controlReported(kmh, incline) && kmh > 0);
+  if (busy) busyAt = millis();
   time_t now = time(nullptr);
-  if (now < 1700000000) return;
+  if (!cfg.updateCheck || gPending != JOB_NONE || busy || now < 1700000000) return;
   struct tm lt;
   localtime_r(&now, &lt);
-  bool window = lt.tm_wday == 0 && lt.tm_hour == 3 && lt.tm_min >= 30;
-  if (window && (uint32_t)now - gChecked > 6UL * 86400) {
-    String err;
-    if (!request(JOB_CHECK, err)) logf("UPDATE: weekly check postponed: %s", err.c_str());
-  }
+  bridge::UpdateClock c;
+  c.now = (uint32_t)now;
+  c.weekday = lt.tm_wday, c.hour = lt.tm_hour, c.minute = lt.tm_min;
+  c.checked = gChecked, c.tried = gTried;
+  c.quietS = (millis() - busyAt) / 1000;
+  c.treadmillOn = treadmillConnected();
+  if (!bridge::updateCheckDue(c) || !request(JOB_CHECK, err)) return;
+  gTried = c.now;
+  prefs.begin("upd", false);
+  prefs.putUInt("tried", gTried);
+  prefs.end();
 }
 
 bool updateCheckNow(String& error) { return request(JOB_CHECK, error); }

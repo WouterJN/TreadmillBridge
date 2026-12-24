@@ -51,6 +51,8 @@ static void startServices() {
 // ---------- Wi-Fi: station, with a setup hotspot as fallback ----------
 //
 // - Connects with the network from the settings, or (if none) the one stored in the ESP32 by an earlier firmware.
+// - At the start a quick scan (1 to 2 s) before Bluetooth takes its share of the radio: then straight to the strongest
+//   access point. A scan next to Bluetooth takes 5 to 10 s and can miss the one nearby.
 // - No network configured, or no connection for kApFallbackMs: starts the open hotspot "TreadmillBridge-XXXX"
 //   with a captive portal (any address opens /setup). The station keeps trying in the background.
 // - Once connected again and nobody uses the hotspot, the hotspot is switched off.
@@ -61,6 +63,7 @@ static DNSServer gDns;
 static uint32_t gLastConnected = 0;   // last time the station was connected (or boot)
 static uint32_t gConnectedSince = 0;
 static uint32_t gLastRetry = 0;
+static bool gPinned = false;          // connecting (or connected) to one access point, not to "the strongest"
 
 static bool haveStoredWifi() {
   if (cfg.wifiSsid.length()) return true;
@@ -94,6 +97,7 @@ static void stopAp() {
 }
 
 static void beginStation() {
+  gPinned = false;
   // Scan all channels and take the STRONGEST access point of the network (default: the first one found,
   // which with several access points can be a far one).
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
@@ -127,8 +131,9 @@ static bool wifiMayDrop() {
 }
 
 // Roam check: the ESP32 does not roam by itself and an automatic reconnect can end up on a far access point.
-// Shortly after connecting and then every 10 minutes (only while the belt and the app are idle): scan, and if an
-// access point of the same network is clearly stronger, connect to that one (Wi-Fi drops for a few seconds).
+// Shortly after connecting and then every 10 minutes (only with a weak signal, and while the belt and the app are
+// idle): scan, and if an access point of the same network is clearly stronger, connect to that one (Wi-Fi drops for a
+// few seconds).
 static uint32_t gNextRoamCheck = 0;
 static bool gRoamScanning = false;
 
@@ -144,11 +149,49 @@ static bool stationCredentials(String& ssid, String& pass) {
   return true;
 }
 
+// The strongest access point of ssid in the scan results, -1 = none.
+static int strongest(int n, const String& ssid) {
+  int best = -1;
+  for (int i = 0; i < n; i++)
+    if (WiFi.SSID(i) == ssid && (best < 0 || WiFi.RSSI(i) > WiFi.RSSI(best))) best = i;
+  return best;
+}
+
+// Connects to access point i of the scan results.
+static void beginAt(int i, const String& ssid, const String& pass) {
+  uint8_t bssid[6];
+  memcpy(bssid, WiFi.BSSID(i), 6);
+  const int ch = WiFi.channel(i);
+  WiFi.scanDelete();
+  WiFi.begin(ssid.c_str(), pass.c_str(), ch, bssid);
+  gPinned = true;
+}
+
+// At the start, before Bluetooth runs. False: not seen (a hidden network, or out of range), nothing done.
+static bool quickStart() {
+  String ssid, pass;
+  if (!stationCredentials(ssid, pass)) return false;
+  const uint32_t t0 = millis();
+  const int n = WiFi.scanNetworks(false, false, false, 60), best = strongest(n, ssid);
+  if (best < 0) {
+    WiFi.scanDelete();
+    return false;
+  }
+  logf("Wi-Fi: connecting to '%s', access point %s (%d dBm, the strongest of a %lu ms scan)", ssid.c_str(),
+       WiFi.BSSIDstr(best).c_str(), WiFi.RSSI(best), millis() - t0);
+  beginAt(best, ssid, pass);
+  return true;
+}
+
 static void roamLoop(uint32_t now) {
   if (WiFi.status() != WL_CONNECTED || gApActive) return;
   bool idle = wifiMayDrop();
   if (!gRoamScanning) {
     if (!idle || (int32_t)(now - gNextRoamCheck) < 0) return;
+    if (WiFi.RSSI() > -65) {  // good enough: a scan keeps the radio busy for seconds, and the page waits
+      gNextRoamCheck = now + 60000;
+      return;
+    }
     if (WiFi.scanComplete() == WIFI_SCAN_RUNNING) return;  // someone else is scanning (setup page)
     WiFi.scanDelete();
     if (WiFi.scanNetworks(true) == WIFI_SCAN_FAILED) { gNextRoamCheck = now + 60000; return; }
@@ -161,19 +204,13 @@ static void roamLoop(uint32_t now) {
   gNextRoamCheck = now + 600000;
   if (n <= 0) return;
   String cur = WiFi.SSID(), curBssid = WiFi.BSSIDstr();
-  int curRssi = WiFi.RSSI(), best = -1;
-  for (int i = 0; i < n; i++)
-    if (WiFi.SSID(i) == cur && (best < 0 || WiFi.RSSI(i) > WiFi.RSSI(best))) best = i;
+  const int curRssi = WiFi.RSSI(), best = strongest(n, cur);
   if (best >= 0 && WiFi.BSSIDstr(best) != curBssid && WiFi.RSSI(best) > curRssi + 12 && idle) {
     String ssid, pass;
     if (stationCredentials(ssid, pass) && ssid == cur) {
       logf("Wi-Fi: switching to a stronger access point %s (%d dBm, now %d dBm on %s)", WiFi.BSSIDstr(best).c_str(),
            WiFi.RSSI(best), curRssi, curBssid.c_str());
-      uint8_t bssid[6];
-      memcpy(bssid, WiFi.BSSID(best), 6);
-      int ch = WiFi.channel(best);
-      WiFi.scanDelete();
-      WiFi.begin(ssid.c_str(), pass.c_str(), ch, bssid);
+      beginAt(best, ssid, pass);
       return;
     }
   }
@@ -205,7 +242,14 @@ void networkSetup() {
     logf("Wi-Fi: no network configured");
     startAp();
   }
-  beginStation();  // always try: harmless when nothing is stored
+  WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t i) {  // runs in the Wi-Fi task
+    const auto& d = i.wifi_sta_disconnected;
+    logf("Wi-Fi: no longer at access point %02X:%02X:%02X:%02X:%02X:%02X (reason %u)", d.bssid[0], d.bssid[1], d.bssid[2],
+         d.bssid[3], d.bssid[4], d.bssid[5], d.reason);
+  }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  if (!quickStart()) return beginStation();  // always try: harmless when nothing is stored
+  // Bluetooth starts right after this and would disturb the connecting: normally done in 1 to 2 s.
+  for (const uint32_t t0 = millis(); WiFi.status() != WL_CONNECTED && millis() - t0 < 4000;) delay(10);
 }
 
 void networkLoop() {
@@ -228,6 +272,11 @@ void networkLoop() {
     gLastConnected = now;
     if (gApActive && now - gConnectedSince > kApOffAfterConnectMs && WiFi.softAPgetStationNum() == 0) stopAp();
   } else {
+    if (gPinned && now - gLastConnected > 12000) {  // that access point is gone, or refuses: any other one will do
+      logf("Wi-Fi: no connection to the chosen access point, trying them all");
+      WiFi.disconnect();
+      beginStation();
+    }
     if (!gApActive && now - gLastConnected > kApFallbackMs) {
       logf("Wi-Fi: no connection for %u s", (unsigned)(kApFallbackMs / 1000));
       startAp();

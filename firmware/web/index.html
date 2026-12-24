@@ -374,7 +374,7 @@ if(LG!=='en'){document.documentElement.lang=LG;
   <p class="note" style="margin-top:0">The speed follows your heart rate: faster below the target, slower above it (checked every 10 s). Needs a heart-rate strap or the treadmill's own sensor.</p>
   <div class="f">
    <label for="hr-t">Target heart rate</label><div class="in"><input id="hr-t" type="number" min="60" max="220" step="1" value="130"><span>bpm</span></div>
-   <label for="hr-m">Max speed</label><div class="in"><input id="hr-m" type="number" min="1" max="18" step="0.1" placeholder="limit"><span>km/h</span></div>
+   <label for="hr-m">Max speed</label><div class="in"><input id="hr-m" type="number" min="1" max="25" step="0.1" placeholder="limit"><span>km/h</span></div>
    <label></label><div><button class="prim" type="button" id="b-hrgo">Start</button></div>
   </div>
  </div>
@@ -454,7 +454,7 @@ repeat 4          ... lines ... end</pre>
   A file can still be uploaded by hand at <a href="/update">/update</a>.</p>
   <div class="f" style="margin-top:10px">
    <label for="s-update_check">Check weekly</label><label class="sw"><input type="checkbox" id="s-update_check"><span></span></label>
-   <div class="h">Sunday night, only when idle. Installing always needs a click here or in Home Assistant.</div>
+   <div class="h">Sunday night, or later if the bridge was off then; only when nobody uses it. Installing always needs a click here or in Home Assistant.</div>
    <label for="s-update_beta">Channel</label><select id="s-update_beta"><option value="0">stable</option><option value="1">beta (pre-releases too)</option></select>
    <div class="h">Beta gets new versions a few days earlier, but they are tested less.</div>
   </div><div class="banner" id="updmsg"></div></div>
@@ -487,8 +487,8 @@ repeat 4          ... lines ... end</pre>
    <div class="set wide"><div class="t"><label for="s-treadmill_address">Treadmill</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span><div class="d">Empty = automatic: the treadmill from before, else the strongest nearby.</div></div><div class="c"><input id="s-treadmill_address" type="text" placeholder="automatic"><button id="b-findtm" type="button" class="sm" style="min-width:9.5em">Find</button></div></div>
    <div id="tmlist" class="chips pick"></div>
    <div class="set wide"><div class="t"><label for="s-wifi_treadmill">ProForm / NordicTrack over Wi-Fi</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span><div class="d">Older iFit consoles with Wi-Fi: the console's IP address. Reads it and sets speed and incline; start and stop stay on the console. Empty = the treadmill is found over Bluetooth.</div></div><div class="c"><input id="s-wifi_treadmill" type="text" placeholder="e.g. 192.168.1.50"></div></div>
-   <div class="set"><div class="t"><label for="s-max_speed">Max speed</label><div class="d">The belt never goes faster, whoever asks.</div></div><div class="c"><div class="in"><input id="s-max_speed" type="number" step="0.1" min="1" max="18"><span>km/h</span></div></div></div>
-   <div class="set"><div class="t"><label for="s-max_incline">Max incline</label></div><div class="c"><div class="in"><input id="s-max_incline" type="number" step="1" min="0" max="15"><span>%</span></div></div></div>
+   <div class="set"><div class="t"><label for="s-max_speed">Max speed</label><div class="d">The belt never goes faster, whoever asks.</div></div><div class="c"><div class="in"><input id="s-max_speed" type="number" step="0.1" min="1" max="25"><span>km/h</span></div></div></div>
+   <div class="set"><div class="t"><label for="s-max_incline">Max incline</label></div><div class="c"><div class="in"><input id="s-max_incline" type="number" step="1" min="0" max="40"><span>%</span></div></div></div>
    <div class="set"><div class="t"><label for="s-max_run_min">Max run time</label><div class="d">The belt stops after this long. 0 = no limit.</div></div><div class="c"><div class="in"><input id="s-max_run_min" type="number" step="1" min="0" max="600"><span>min</span></div></div></div>
    <div class="set"><div class="t"><label for="s-auto_stop">Auto-stop</label><div class="d">Stops the belt when the page or Home Assistant that started it goes silent, e.g. a phone that locks or loses Wi-Fi. Off: the belt keeps running until STOP.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-auto_stop"><span></span></label></div></div>
    <div class="sub" data-dep="auto_stop">

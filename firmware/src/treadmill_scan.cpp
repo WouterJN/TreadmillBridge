@@ -3,6 +3,7 @@
 // the top of treadmill.cpp.
 
 #include "treadmill_int.h"
+#include "fitshow_sw.h"
 #ifdef USING_NIMBLE_ARDUINO_HEADERS  // as NimBLEScan.cpp does: the event queue of the BLE task
 #include "nimble/porting/nimble/include/nimble/nimble_port.h"
 #else
@@ -141,7 +142,7 @@ class ScanCallbacks : public NimBLEScanCallbacks {
     std::string addr = dev->getAddress().toString();
     std::string name = dev->haveName() ? dev->getName() : "";
     bool fitshowSvc = dev->isAdvertisingService(kUuidSets[0].service) ||
-                      dev->isAdvertisingService(kUuidSets[1].service);
+                      dev->isAdvertisingService(kUuidSets[1].service) || fitshow::isSwName(name.c_str(), true);
     bool ftms = dev->isAdvertisingService(kFtms);
     bool notTreadmill = ftms && ftmsNotTreadmill(dev, kFtms);  // an FTMS bike / rower / cross trainer
     bool wp = walkingpad::isWalkingPadName(name.c_str()) || dev->isAdvertisingService(kWalkingPad);

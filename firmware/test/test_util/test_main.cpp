@@ -5,8 +5,11 @@
 #include <array>
 #include <string>
 #include <unity.h>
+
+#include <initializer_list>
 #include <vector>
 
+#include "adv_build.h"
 #include "ble_adv.h"
 #include "bridge_json.h"
 #include "line_ring.h"
@@ -17,6 +20,7 @@
 #include "rsc.h"
 #include "strava_util.h"
 #include "tcx.h"
+#include "update_due.h"
 #include "version.h"
 
 using namespace bridge;
@@ -540,6 +544,103 @@ void test_adv_reader() {
   }
 }
 
+// Weekly on Sunday night; a bridge that is off then makes up for it once it is left alone. Never twice a day.
+void test_update_check_due() {
+  using bridge::updateCheckDue;
+  bridge::UpdateClock c;
+  const uint32_t day = 86400;
+  c.now = 1800000000;
+  c.weekday = 0, c.hour = 3, c.minute = 35;
+  c.checked = c.now - 7 * day;
+  TEST_ASSERT_TRUE(updateCheckDue(c));
+  c.tried = c.now - 60;  // a minute ago, it failed
+  TEST_ASSERT_FALSE(updateCheckDue(c));
+  c.tried = c.now - 7 * day;
+  TEST_ASSERT_TRUE(updateCheckDue(c));
+  c.minute = 20;
+  TEST_ASSERT_FALSE(updateCheckDue(c));
+  c.weekday = 3, c.hour = 19;  // some evening
+  c.quietS = 100000;
+  c.checked = c.now - 7 * day;
+  TEST_ASSERT_FALSE(updateCheckDue(c));
+  c.checked = c.now - 9 * day;
+  TEST_ASSERT_TRUE(updateCheckDue(c));
+  c.quietS = 120;
+  TEST_ASSERT_FALSE(updateCheckDue(c));
+  c.quietS = 200;
+  TEST_ASSERT_TRUE(updateCheckDue(c));
+  c.treadmillOn = true;  // somebody may be about to start
+  TEST_ASSERT_FALSE(updateCheckDue(c));
+  c.quietS = 1000;
+  TEST_ASSERT_TRUE(updateCheckDue(c));
+  c.tried = c.now - 3600;
+  TEST_ASSERT_FALSE(updateCheckDue(c));
+  c.checked = c.tried = 0;  // a new bridge
+  TEST_ASSERT_FALSE(updateCheckDue(c));
+  c.quietS = 2000;
+  TEST_ASSERT_TRUE(updateCheckDue(c));
+}
+
+// The TR200i: flags, manufacturer data, services FFF0 + 1826, service data, name.
+static const uint8_t kTr200i[] = {0x02, 0x01, 0x06, 0x0D, 0xFF, 0x5E, 0x04, 0x6D, 0x00, 0x01, 0x02, 0x03, 0x04, 0x00, 0x00, 0x00, 0xE0,
+                                  0x05, 0x03, 0xF0, 0xFF, 0x26, 0x18, 0x06, 0x16, 0x26, 0x18, 0x01, 0x01, 0x00,
+                                  0x07, 0x09, 'T', 'R', '2', '0', '0', 'i'};
+static bool has(const uint8_t* p, size_t n, std::initializer_list<uint8_t> want) {
+  std::string a((const char*)p, n), b((const char*)want.begin(), want.size());
+  return a.find(b) != std::string::npos;
+}
+static void wellFormed(const uint8_t* p, size_t n) {
+  size_t i = 0;
+  while (i < n) {
+    TEST_ASSERT_GREATER_THAN(0, p[i]);
+    i += 1 + p[i];
+  }
+  TEST_ASSERT_EQUAL_UINT(n, i);
+  TEST_ASSERT_LESS_OR_EQUAL(31, n);
+}
+
+void test_advert_without_footpod() {
+  const bridge::Advert a = bridge::buildAdvert(kTr200i, sizeof(kTr200i), false);
+  TEST_ASSERT_EQUAL_UINT(30, a.mainLen);  // as it is, only without the name
+  TEST_ASSERT_EQUAL_MEMORY(kTr200i, a.main, 30);
+  TEST_ASSERT_EQUAL_UINT(0, a.scanLen);
+  TEST_ASSERT_EQUAL_UINT(29, a.nameRoom());
+}
+
+void test_advert_with_footpod() {
+  const bridge::Advert a = bridge::buildAdvert(kTr200i, sizeof(kTr200i), true);
+  wellFormed(a.main, a.mainLen);
+  wellFormed(a.scan, a.scanLen);
+  TEST_ASSERT_TRUE(a.footpodInMain);
+  TEST_ASSERT_TRUE(has(a.main, a.mainLen, {0x07, 0x03, 0xF0, 0xFF, 0x26, 0x18, 0x14, 0x18}));  // one list
+  TEST_ASSERT_TRUE(has(a.main, a.mainLen, {0x03, 0x19, 0x40, 0x04}));
+  TEST_ASSERT_TRUE(has(a.main, a.mainLen, {0x0D, 0xFF, 0x5E, 0x04}));
+  TEST_ASSERT_TRUE(has(a.scan, a.scanLen, {0x06, 0x16, 0x26, 0x18, 0x01, 0x01, 0x00}));
+  TEST_ASSERT_GREATER_OR_EQUAL(20, a.nameRoom());
+}
+
+void test_advert_of_other_treadmills() {
+  const uint8_t flags[] = {0x02, 0x01, 0x06};  // nothing else: FTMS is added
+  bridge::Advert a = bridge::buildAdvert(flags, sizeof(flags), true);
+  TEST_ASSERT_TRUE(has(a.main, a.mainLen, {0x03, 0x03, 0x14, 0x18}));
+  TEST_ASSERT_TRUE(has(a.scan, a.scanLen, {0x03, 0x03, 0x26, 0x18}));
+  uint8_t full[31] = {0x02, 0x01, 0x06, 0x1B, 0xFF};  // full of manufacturer data: only the scan response is left
+  a = bridge::buildAdvert(full, sizeof(full), true);
+  TEST_ASSERT_FALSE(a.footpodInMain);
+  TEST_ASSERT_EQUAL_MEMORY(full, a.main, 31);
+  TEST_ASSERT_TRUE(has(a.scan, a.scanLen, {0x26, 0x18, 0x14, 0x18}));
+  wellFormed(a.scan, a.scanLen);
+  // whatever a treadmill sends: two well-formed parts
+  uint32_t seed = 1;
+  for (int k = 0; k < 20000; k++) {
+    uint8_t raw[62];
+    for (uint8_t& b : raw) seed = seed * 1103515245 + 12345, b = (seed >> 16) % (k % 3 ? 9 : 256);
+    a = bridge::buildAdvert(raw, 1 + k % sizeof(raw), k & 1);
+    wellFormed(a.main, a.mainLen);
+    wellFormed(a.scan, a.scanLen);
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_json_value);
@@ -563,5 +664,9 @@ int main(int, char**) {
   RUN_TEST(test_tcx_numbers);
   RUN_TEST(test_text);
   RUN_TEST(test_adv_reader);
+  RUN_TEST(test_update_check_due);
+  RUN_TEST(test_advert_without_footpod);
+  RUN_TEST(test_advert_with_footpod);
+  RUN_TEST(test_advert_of_other_treadmills);
   return UNITY_END();
 }

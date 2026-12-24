@@ -19,6 +19,7 @@
 #include <atomic>
 #include <map>
 
+#include "adv_build.h"
 #include "config.h"
 #include "fitshow.h"
 #include "json.h"
@@ -59,8 +60,7 @@ QueueHandle_t gAppQueue = nullptr;
 volatile int gAppConnections = 0;
 bool gTreadmillReady = false;
 bool gAdvertising = false;
-bool gHaveAdv = false;
-uint8_t gAdvRaw[31];
+uint8_t gAdvRaw[62];  // the treadmill's advertisement as scanned, with its scan response
 size_t gAdvLen = 0;
 uint32_t gAppTx = 0, gAppRx = 0;
 volatile uint32_t gLastFitshowWrite = 0;  // when an app last wrote to FFF2
@@ -363,6 +363,10 @@ class ServerCallbacks : public NimBLEServerCallbacks {
     gAppConnections++;
     logf("RELAY: app connected (%s)", info.getAddress().toString().c_str());
   }
+  void onAuthenticationComplete(NimBLEConnInfo& info) override {
+    logf("RELAY: pairing with %s %s%s", info.getAddress().toString().c_str(), info.isEncrypted() ? "done" : "FAILED",
+         info.isBonded() ? ", kept for the next time" : "");
+  }
   void onMTUChange(uint16_t mtu, NimBLEConnInfo&) override {
     gAppMtu = gAppConnections > 1 ? min<uint16_t>((uint16_t)gAppMtu, mtu) : mtu;
   }
@@ -498,62 +502,27 @@ NimBLECharacteristic* addReadable(NimBLEService* svc, uint16_t uuid) {
   return c;
 }
 
-// Splits the scanned payload: name AD structures (0x08/0x09) are dropped, the rest is the advertisement.
-void buildAdvertisement(const uint8_t* p, size_t len) {
-  gAdvLen = 0;
-  for (size_t i = 0; i < len;) {
-    uint8_t l = p[i];
-    if (l == 0 || i + 1 + l > len) break;
-    uint8_t type = p[i + 1];
-    if (type != 0x08 && type != 0x09) {
-      if (gAdvLen + 1 + l > sizeof(gAdvRaw)) break;  // keep within 31 bytes
-      memcpy(gAdvRaw + gAdvLen, p + i, 1 + l);
-      gAdvLen += 1 + l;
-    }
-    i += 1 + l;
-  }
-  gHaveAdv = gAdvLen > 0;
-}
-
-// Advertises the captured treadmill advertisement; the scan response carries the bridge name, FTMS (if the
-// treadmill's own advertisement lacks it, FTMS apps filter on it) and the footpod service when that is on.
+// Advertises as the treadmill (lib/BridgeUtil/adv_build.h), with the bridge's own name in the scan response.
 void startAdvertising() {
-  if (!gHaveAdv) {
+  if (!gAdvLen) {
     logf("RELAY: no treadmill advertisement captured yet, not advertising");
     return;
   }
+  const bridge::Advert a = bridge::buildAdvert(gAdvRaw, gAdvLen, cfg.footpod);
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
-  NimBLEAdvertisementData advData;
-  advData.addData(gAdvRaw, gAdvLen);
-  NimBLEAdvertisementData scanData;
-  bool advHasFtms = false;
-  for (size_t i = 0; i + 1 < gAdvLen;) {  // look for 0x1826 in the treadmill's own service list / data
-    uint8_t l = gAdvRaw[i], t = gAdvRaw[i + 1];
-    if (!l) break;
-    if ((t == 0x02 || t == 0x03 || t == 0x16) && l >= 3)
-      for (size_t k = i + 2; k + 1 < i + 1 + l; k += 2)
-        if (gAdvRaw[k] == 0x26 && gAdvRaw[k + 1] == 0x18) advHasFtms = true;
-    i += 1 + l;
-  }
-  if (!advHasFtms) {  // FTMS apps filter on the service: announce it in the scan response
-    const uint8_t ftmsAd[] = {0x03, 0x03, 0x26, 0x18, 0x06, 0x16, 0x26, 0x18, 0x01, 0x01, 0x00};
-    scanData.addData(ftmsAd, sizeof(ftmsAd));
-  }
-  size_t room = advHasFtms ? 29 : 18;  // 31 bytes per scan response
-  if (cfg.footpod) {  // watches look for the footpod service (0x1814)
-    const uint8_t rscAd[] = {0x03, 0x02, 0x14, 0x18};
-    scanData.addData(rscAd, sizeof(rscAd));
-    room -= sizeof(rscAd);
-  }
+  NimBLEAdvertisementData advData, scanData;
+  advData.addData(a.main, a.mainLen);
+  if (a.scanLen) scanData.addData(a.scan, a.scanLen);
   String name = cfg.bridgeName;
-  if (name.length() > room) name = name.substring(0, room);
+  if (name.length() > a.nameRoom()) name = name.substring(0, a.nameRoom());
   scanData.setName(name.c_str(), name.length() == cfg.bridgeName.length());
   adv->setAdvertisementData(advData);
   adv->setScanResponseData(scanData);
   adv->enableScanResponse(true);
   gAdvertising = adv->start();
-  logf("RELAY: advertising as '%s' %s [%s]", cfg.bridgeName.c_str(), gAdvertising ? "started" : "FAILED",
-       hex(gAdvRaw, gAdvLen).c_str());
+  logf("RELAY: advertising as '%s' %s%s [%s]", cfg.bridgeName.c_str(), gAdvertising ? "started" : "FAILED",
+       !cfg.footpod ? "" : a.footpodInMain ? ", footpod for watches" : ", footpod for watches (scan response only)",
+       hex(a.main, a.mainLen).c_str());
 }
 
 void stopAdvertising() {
@@ -635,6 +604,10 @@ void relaySetup() {
     rsc = gServer->createService(NimBLEUUID((uint16_t)0x1814));
     gRscMeasure = rsc->createCharacteristic(NimBLEUUID((uint16_t)0x2a53), NIMBLE_PROPERTY::NOTIFY);
     gRscMeasure->setCallbacks(&gFootpodSubscribe);
+    // Some watches (Garmin) pair with a footpod and drop the connection when that is refused: allow pairing without a
+    // code, and keep it (the keys stay in the flash).
+    NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
+    NimBLEDevice::setSecurityAuth(true, false, true);
     NimBLECharacteristic* feat = rsc->createCharacteristic(NimBLEUUID((uint16_t)0x2a54), NIMBLE_PROPERTY::READ);
     const uint8_t f[2] = {0x02, 0x00};  // total distance supported
     feat->setValue(f, 2);
@@ -647,7 +620,10 @@ void relaySetup() {
 #endif
 }
 
-void relaySetTreadmillAdvertisement(const uint8_t* payload, size_t len) { buildAdvertisement(payload, len); }
+void relaySetTreadmillAdvertisement(const uint8_t* payload, size_t len) {
+  gAdvLen = min(len, sizeof(gAdvRaw));
+  memcpy(gAdvRaw, payload, gAdvLen);
+}
 
 void relaySetValue(uint16_t uuid16, const uint8_t* data, size_t len) {
   if (gEmulate && uuid16 >= 0x2acc && uuid16 <= 0x2ada) return;  // our own FTMS values

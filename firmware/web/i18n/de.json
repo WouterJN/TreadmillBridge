@@ -59,7 +59,7 @@
 "Install":"Installieren",
 "Checking and installing restart the bridge into a short update mode without Bluetooth (about 30 s for a check, 1–2 min for an install). Only while the belt is idle and no app is connected. A file can still be uploaded by hand at":"Prüfen und Installieren starten die Bridge in einen kurzen Update-Modus ohne Bluetooth neu (etwa 30 s für eine Prüfung, 1–2 min für eine Installation). Nur wenn das Band steht und keine App verbunden ist. Eine Datei kannst du auch selbst hochladen unter",
 "Check weekly":"Wöchentlich prüfen",
-"Sunday night, only when idle. Installing always needs a click here or in Home Assistant.":"Sonntagnacht, nur im Ruhezustand. Installieren braucht immer einen Klick hier oder in Home Assistant.",
+"Sunday night, or later if the bridge was off then; only when nobody uses it. Installing always needs a click here or in Home Assistant.":"Sonntagnacht, oder später, wenn die Bridge dann aus war; nur wenn niemand sie benutzt. Installieren braucht immer einen Klick hier oder in Home Assistant.",
 "Channel":"Kanal",
 "stable":"stabil",
 "beta (pre-releases too)":"Beta (auch Vorabversionen)",
