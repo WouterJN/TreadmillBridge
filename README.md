@@ -1,5 +1,7 @@
 # Treadmill Bridge
 
+**English** · [Nederlands](docs/README.nl.md) · [Deutsch](docs/README.de.md) · [Español](docs/README.es.md) · [Italiano](docs/README.it.md) · [Português (Portugal)](docs/README.pt.md) · [Português (Brasil)](docs/README.pt-br.md)
+
 [![Build](https://github.com/WouterJN/TreadmillBridge/actions/workflows/build.yml/badge.svg)](https://github.com/WouterJN/TreadmillBridge/actions/workflows/build.yml)
 [![Latest release](https://img.shields.io/github/v/release/WouterJN/TreadmillBridge)](https://github.com/WouterJN/TreadmillBridge/releases/latest)
 [![License: MIT](https://img.shields.io/github/license/WouterJN/TreadmillBridge)](LICENSE)
@@ -497,8 +499,9 @@ Treadmill Bridge gets better with every treadmill, watch and app it meets. Thing
 - **Translations and docs.** The web pages are in English, Dutch, German, Spanish, Italian and Portuguese (Portugal and
   Brazil). Something that sounds wrong in your language? Corrections are welcome: the texts are in `firmware/web/i18n`.
   Another language is mostly one file: copy `nl.json` there, translate the right-hand side, and
-  `python3 firmware/scripts/check_i18n.py <lang>` lists anything missing; then open a pull request. Guides, photos of
-  your setup and Home Assistant dashboards and automations are welcome too.
+  `python3 firmware/scripts/check_i18n.py <lang>` lists anything missing; then open a pull request. This page
+  is available in the same languages, shortened, as `docs/README.<lang>.md`. Guides, photos of your setup and Home
+  Assistant dashboards and automations are welcome too.
 - **Ideas.** Missing something? Open a [feature request](../../issues/new?template=feature_request.yml) or start a
   [discussion](../../discussions).
 

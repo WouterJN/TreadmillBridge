@@ -3,7 +3,7 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
-## [0.21.2] - 2026-12-24
+## [0.21.2] - 2026-12-25
 
 ### Added
 - **Spanish and Portuguese**: the web pages and the Wi-Fi setup page are now also in Spanish, Portuguese for Portugal and
