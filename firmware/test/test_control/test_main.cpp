@@ -10,8 +10,12 @@
 uint32_t gNow = 100000;
 Settings cfg;
 
-// A FitShow treadmill without a pause of its own (the simulator), or one with only FTMS: its countdown ignores speeds.
+// A FitShow treadmill (the simulator; without a pause of its own unless realPause is set), or one with only FTMS: its
+// countdown ignores speeds.
 static simulator::Treadmill gSim;
+static int gPauses = 0, gStops = 0;  // 53 0A and 53 03 sent
+static int gDeafPauses = 0;          // so many pause commands are lost on the way
+static bool gRollsOn = false;        // the belt says "stopping" but keeps its speed until a real STOP
 static bool gFtms = false;
 static uint32_t gCountdownMs = 3000;
 static bool gNeedsSpeed = false;  // FTMS: the belt only moves once a speed was set
@@ -19,7 +23,7 @@ struct {
   bool on = false, speedSet = false;
   uint32_t since = 0;
   float speed = 0, target = 1;
-  int stops = 0;
+  int stops = 0;  // 08 (stop and pause)
 } gFt;
 static fitshow::Status gStatus;
 static ftms::TreadmillData gData;
@@ -40,7 +44,11 @@ bool treadmillLastFtms(ftms::TreadmillData& t, uint32_t& age) {
   if (!gFtms) return false;
   return t = gData, age = gNow - gReportAt, true;
 }
-bool treadmillFitshowControl(const uint8_t* p, size_t n) { return gSim.control(p, n); }
+bool treadmillFitshowControl(const uint8_t* p, size_t n) {
+  if (p[1] == fitshow::CTRL_STOP) gStops++, gRollsOn = false;
+  if (p[1] == fitshow::CTRL_PAUSE && (gPauses++, gDeafPauses > 0)) return gDeafPauses--, true;
+  return gSim.control(p, n);
+}
 bool treadmillFtmsControl(const uint8_t* d, size_t n) {
   if (d[0] == 0x07 && !gFt.on) gFt.on = true, gFt.since = gNow, gFt.target = 1, gFt.speedSet = false;
   if (d[0] == 0x08) gFt.on = false, gFt.stops++;
@@ -56,7 +64,9 @@ static void run(uint32_t ms) {
   for (uint32_t t = 0; t < ms; t += 20) {
     gNow += 20;
     if (gNow % 100 == 0) {
+      const float before = gSim.kmh;
       gSim.tick(100);
+      if (gRollsOn && gSim.state == 4) gSim.kmh = before;
       const bool moves = gFt.on && gNow - gFt.since > gCountdownMs && (gFt.speedSet || !gNeedsSpeed);
       const float goal = moves ? gFt.target : 0;
       gFt.speed = gFt.speed < goal ? fminf(goal, gFt.speed + 0.1f) : fmaxf(goal, gFt.speed - 0.1f);
@@ -85,6 +95,8 @@ void setUp() {
   cfg.maxRunMin = 0;
   gFtms = gApp = gNeedsSpeed = false;
   gCountdownMs = 3000;
+  gPauses = gStops = gDeafPauses = 0;
+  gRollsOn = false;
   gFt = {};
   gSim = simulator::Treadmill();
   gReportAt = gNow;
@@ -114,6 +126,82 @@ void test_pause_and_resume() {
   run(20000);
   TEST_ASSERT_FLOAT_WITHIN(0.05f, 6, gSim.kmh);
   TEST_ASSERT_FLOAT_WITHIN(0.05f, 3, gSim.incline);
+}
+
+// The treadmill's own pause: its display keeps the distance. From any speed, at any moment between two of its reports.
+void test_real_pause_is_sent_once() {
+  gSim.realPause = true;
+  for (int k = 0; k < 90; k++) {
+    const float v = 1 + k % 18;
+    start(v, 40000 + k * 20);
+    gPauses = gStops = 0;
+    controlStop(true, "tap");
+    run(40000);
+    TEST_ASSERT_EQUAL_STRING("paused", controlPhase());
+    TEST_ASSERT_EQUAL(1, gPauses);
+    TEST_ASSERT_EQUAL(0, gStops);
+    TEST_ASSERT_EQUAL(fitshow::STATE_PAUSED, gSim.state);
+    const float m = gSim.meters;
+    TEST_ASSERT_TRUE(m > 5);
+    TEST_ASSERT_TRUE_MESSAGE(controlResume(err), err.c_str());
+    run(30000);
+    TEST_ASSERT_FLOAT_WITHIN(0.06f, v, gSim.kmh);
+    TEST_ASSERT_TRUE(gSim.meters > m);
+    controlStop(false, "test");
+    run(40000);
+    TEST_ASSERT_EQUAL_STRING("idle", controlPhase());
+    TEST_ASSERT_EQUAL(0, gSim.state);
+  }
+}
+
+void test_lost_pause_is_sent_again() {
+  gSim.realPause = true;
+  start(12, 30000);
+  gDeafPauses = 1;
+  controlStop(true, "tap");
+  run(40000);
+  TEST_ASSERT_EQUAL_STRING("paused", controlPhase());
+  TEST_ASSERT_EQUAL(2, gPauses);
+  TEST_ASSERT_EQUAL(0, gStops);
+  TEST_ASSERT_EQUAL(fitshow::STATE_PAUSED, gSim.state);
+}
+
+void test_pause_that_does_not_stop_the_belt_becomes_a_stop() {
+  for (bool deaf : {true, false}) {  // no reaction at all, or "stopping" while the belt rolls on
+    gSim.realPause = true;
+    start(8, 30000);
+    gPauses = gStops = 0;
+    gDeafPauses = deaf ? 100 : 0;
+    gRollsOn = !deaf;
+    controlStop(true, "tap");
+    run(7000);
+    TEST_ASSERT_EQUAL(0, gStops);
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 8, gSim.kmh);
+    run(3000);
+    TEST_ASSERT_TRUE(gStops > 0);
+    run(30000);
+    TEST_ASSERT_EQUAL_FLOAT(0, gSim.kmh);
+    TEST_ASSERT_EQUAL_STRING("idle", controlPhase());
+    gDeafPauses = 0;
+  }
+}
+
+void test_stop_is_still_repeated() {
+  start(12, 30000);
+  gStops = 0;
+  controlStop(false, "stop");
+  run(30000);
+  TEST_ASSERT_TRUE(gStops > 4);
+}
+
+void test_ftms_pause_is_sent_once() {
+  gFtms = true;
+  start(8, 30000);
+  gFt.stops = 0;
+  controlStop(true, "tap");
+  run(30000);
+  TEST_ASSERT_EQUAL_STRING("paused", controlPhase());
+  TEST_ASSERT_EQUAL(1, gFt.stops);
 }
 
 void test_second_pause_tap_changes_nothing() {
@@ -249,6 +337,11 @@ void test_auto_stop() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_pause_and_resume);
+  RUN_TEST(test_real_pause_is_sent_once);
+  RUN_TEST(test_lost_pause_is_sent_again);
+  RUN_TEST(test_pause_that_does_not_stop_the_belt_becomes_a_stop);
+  RUN_TEST(test_stop_is_still_repeated);
+  RUN_TEST(test_ftms_pause_is_sent_once);
   RUN_TEST(test_second_pause_tap_changes_nothing);
   RUN_TEST(test_resume_right_after_the_pause);
   RUN_TEST(test_stop_during_a_pause_ends_the_workout);

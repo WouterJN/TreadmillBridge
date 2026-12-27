@@ -14,8 +14,9 @@
 // - Running / Starting: every loop safety::stopReason() (lib/Safety) stops the belt when the heartbeat is older than
 //   heartbeat_s (only with auto-stop on), the maximum run time is over (if set), the treadmill reports a speed
 //   above the limit + margin, or the belt has not reached RUNNING 20 s after the start.
-// - Stopping: the stop (or pause) is repeated every 2 s until the belt reports still (max 4 tries). A pause
-//   that the treadmill does not accept becomes a real stop.
+// - Stopping: the stop is repeated every 2 s until the belt reports still (max 4 tries). A pause is sent once and
+//   only repeated when nothing happens: a second one while the belt slows down can end the workout in the treadmill,
+//   with its display back at 0. A pause that the treadmill does not accept becomes a real stop.
 // - Paused: kept by the bridge also for treadmills without a pause of their own (they stop and reset their
 //   counters; the resume sends the full start again and the statistics add up). After PAUSE_MAX_MIN = stop.
 // Belt state comes from the treadmill's own report (beltReport), never from what the bridge sent.
@@ -335,8 +336,8 @@ bool controlResume(String& error) {
   gTargetIncline = clampIncline(gTargetIncline);
   gStep = 0;
   gStopTries = 0;
-  // A treadmill with a real pause (state 10) continues with 53 01 alone; some (like the TR200i) have none: they
-  // took the pause as a stop and reset their counters, so the full start is sent again and the bridge adds up.
+  // A treadmill with a real pause (state 10) continues with 53 01 alone. Others took the pause as a stop and reset
+  // their counters: the full start is sent again and the bridge adds up.
   gResumed = true;
   gResuming = gProto == Proto::FitShow ? st == fitshow::STATE_PAUSED : true;
   gLastHeartbeat = millis();
@@ -524,11 +525,17 @@ void controlLoop() {
     } else if (now - gLastStopTx > 2000) {
       // A fast belt needs longer than 4 tries to come to a stand: while it slows down the stop works, so keep
       // sending it without counting (at most 60 s).
-      if (fresh && speed < gStopSpeed - 0.15f && now - gPhaseSince < 60000) gStopTries = 1;
+      const bool slowing = fresh && speed < gStopSpeed - 0.15f && now - gPhaseSince < 60000;
+      if (slowing) gStopTries = 1;
       gStopSpeed = speed;
-      if (gStopTries < 4) {
+      const int st = gProto == Proto::FitShow ? fsState() : -1;
+      const bool taken = slowing || st == fitshow::STATE_STOPPING || st == fitshow::STATE_PAUSED;
+      if (gStopTries < 4 && gStopPause && taken) {  // the pause works: only watch (a belt that rolls on gets the STOP)
+        if (!slowing) gStopTries++;
+        gLastStopTx = now;
+      } else if (gStopTries < 4) {
         sendStop();
-      } else if (gStopPause) {  // the treadmill does not take the pause command: stop it for real
+      } else if (gStopPause) {  // the treadmill does not take the pause command, or rolls on: stop it for real
         gStopPause = false;
         gStopTries = 0;
         setPhase(Phase::Stopping);

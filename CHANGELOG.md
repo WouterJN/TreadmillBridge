@@ -3,6 +3,14 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [0.21.3] - 2026-12-27
+
+### Fixed
+- **Pause is sent once**, like the FitShow app does, so a treadmill with a pause of its own can keep the distance and time
+  on its display. The bridge repeated the command while the belt slowed down, and a treadmill can take that as a stop
+  and go back to 0. It is only sent again when the treadmill does not react, and a belt that does not slow down after a
+  pause still gets a real STOP.
+
 ## [0.21.2] - 2026-12-25
 
 ### Added

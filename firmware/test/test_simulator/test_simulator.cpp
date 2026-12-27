@@ -71,6 +71,30 @@ void test_stop_slows_down_and_resets() {
     TEST_ASSERT_EQUAL_FLOAT(0, t.meters);
   }
 }
+void test_real_pause_keeps_the_counters() {
+  for (bool twice : {false, true}) {
+    Treadmill t = started();
+    t.realPause = true;
+    send(t, 2, 100, 0);
+    run(t, 60);
+    send(t, 0x0A);
+    run(t, 2);
+    if (twice) send(t, 0x0A);
+    run(t, 30);
+    TEST_ASSERT_EQUAL(twice ? 0 : 10, t.state);
+    TEST_ASSERT_EQUAL_FLOAT(0, t.kmh);
+    if (twice) { TEST_ASSERT_EQUAL_FLOAT(0, t.meters); continue; }
+    const float m = t.meters;
+    TEST_ASSERT_TRUE(m > 100);
+    send(t, 1);
+    run(t, 10);
+    TEST_ASSERT_EQUAL(3, t.state);
+    TEST_ASSERT_TRUE(t.meters > m && t.meters < m + 5);
+    send(t, 3);
+    run(t, 10);
+    TEST_ASSERT_EQUAL_FLOAT(0, t.meters);
+  }
+}
 void test_stop_in_countdown() {
   Treadmill t;
   send(t, 1);
@@ -109,6 +133,7 @@ int main() {
   RUN_TEST(test_ramps_to_target);
   RUN_TEST(test_limits);
   RUN_TEST(test_stop_slows_down_and_resets);
+  RUN_TEST(test_real_pause_keeps_the_counters);
   RUN_TEST(test_stop_in_countdown);
   RUN_TEST(test_console_buttons);
   RUN_TEST(test_bad_payloads);

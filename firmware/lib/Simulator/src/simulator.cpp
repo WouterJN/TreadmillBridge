@@ -14,17 +14,24 @@ float toward(float v, float goal, float step) {
 }  // namespace
 
 void Treadmill::start() {
-  if (state != 0) return;
+  if (state != 0 && state != fitshow::STATE_PAUSED) return;
+  if (state == 0) seconds = meters = kcal = steps = 0;
   state = 2;
   countdown_ = kCountdownMs;
   targetKmh_ = kMinKmh;
-  seconds = meters = kcal = steps = 0;
 }
 
 void Treadmill::stop() {
-  if (state == 2) state = 0;
+  if (state == 2 || state == fitshow::STATE_PAUSED) state = 0;
   if (state == 3) state = 4;
+  pausing_ = false;
   targetIncline_ = 0;
+}
+
+void Treadmill::pause() {
+  if (!realPause || state != 3) return stop();
+  state = 4;
+  pausing_ = true;
 }
 
 void Treadmill::target(float kmhWanted, float inclineWanted) {
@@ -42,8 +49,8 @@ bool Treadmill::control(const uint8_t* p, size_t len) {
       if (len < 4) return false;
       target(p[2] / 10.0f, (int8_t)p[3]);
       return true;
-    case fitshow::CTRL_STOP:
-    case fitshow::CTRL_PAUSE: stop(); return true;
+    case fitshow::CTRL_STOP: stop(); return true;
+    case fitshow::CTRL_PAUSE: pause(); return true;
     default: return false;
   }
 }
@@ -73,8 +80,8 @@ void Treadmill::tick(uint32_t ms) {
   } else if (state == 4) {
     kmh = toward(kmh, 0, 0.7f * s);  // a stop from a high speed takes a while
     if (kmh <= 0) {
-      state = 0;
-      seconds = meters = kcal = steps = 0;
+      state = pausing_ ? fitshow::STATE_PAUSED : 0;
+      if (!pausing_) seconds = meters = kcal = steps = 0;
     }
   }
   incline = toward(incline, targetIncline_, 0.5f * s);
