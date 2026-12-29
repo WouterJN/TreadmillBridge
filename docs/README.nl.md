@@ -1,6 +1,6 @@
 # Treadmill Bridge
 
-[English](../README.md) · **Nederlands** · [Deutsch](README.de.md) · [Español](README.es.md) · [Italiano](README.it.md) · [Português (Portugal)](README.pt.md) · [Português (Brasil)](README.pt-br.md)
+[English](../README.md) · **Nederlands** · [Deutsch](README.de.md) · [Español](README.es.md) · [Italiano](README.it.md) · [Polski](README.pl.md) · [Português (Portugal)](README.pt.md) · [Português (Brasil)](README.pt-br.md)
 
 [![Nieuwste versie](https://img.shields.io/github/v/release/WouterJN/TreadmillBridge)](https://github.com/WouterJN/TreadmillBridge/releases/latest)
 [![Webinstaller](https://img.shields.io/badge/install-from%20your%20browser-38bdf8)](https://wouterjn.github.io/TreadmillBridge/)
@@ -47,7 +47,7 @@ ook Zwift en Kinomap werken. Geen app, geen cloud, geen account.
 - **Een oude tablet als groot scherm gebruiken**, met grote cijfers, het programma en grote knoppen.
 - **Onderhoud niet vergeten:** een herinnering om de band te smeren.
 
-De webpagina's zijn er in het Nederlands, Engels, Duits, Spaans, Italiaans en Portugees (Portugal en Brazilië).
+De webpagina's zijn er in het Nederlands, Engels, Duits, Spaans, Italiaans, Pools en Portugees (Portugal en Brazilië).
 
 ## Ondersteunde loopbanden
 

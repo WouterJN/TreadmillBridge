@@ -1,6 +1,6 @@
 # Treadmill Bridge
 
-[English](../README.md) · [Nederlands](README.nl.md) · [Deutsch](README.de.md) · [Español](README.es.md) · **Italiano** · [Português (Portugal)](README.pt.md) · [Português (Brasil)](README.pt-br.md)
+[English](../README.md) · [Nederlands](README.nl.md) · [Deutsch](README.de.md) · [Español](README.es.md) · **Italiano** · [Polski](README.pl.md) · [Português (Portugal)](README.pt.md) · [Português (Brasil)](README.pt-br.md)
 
 [![Ultima versione](https://img.shields.io/github/v/release/WouterJN/TreadmillBridge)](https://github.com/WouterJN/TreadmillBridge/releases/latest)
 [![Installer web](https://img.shields.io/badge/install-from%20your%20browser-38bdf8)](https://wouterjn.github.io/TreadmillBridge/)
@@ -47,7 +47,7 @@ Zwift e Kinomap. Nessuna app, nessun cloud, nessun account.
 - **Usare un vecchio tablet come grande schermo**, con numeri enormi, il programma e pulsanti grandi.
 - **Non dimenticare la manutenzione:** un promemoria per lubrificare il nastro.
 
-Le pagine web sono in italiano, inglese, olandese, tedesco, spagnolo e portoghese (del Portogallo e del Brasile).
+Le pagine web sono in italiano, inglese, olandese, tedesco, spagnolo, polacco e portoghese (del Portogallo e del Brasile).
 
 ## Tapis roulant supportati
 

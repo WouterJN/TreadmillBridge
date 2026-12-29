@@ -368,6 +368,7 @@ static void handleNl() { sendGz("application/json", kI18nNlGz, kI18nNlGzLen, kI1
 static void handleDe() { sendGz("application/json", kI18nDeGz, kI18nDeGzLen, kI18nDeGzTag); }
 static void handleEs() { sendGz("application/json", kI18nEsGz, kI18nEsGzLen, kI18nEsGzTag); }
 static void handleIt() { sendGz("application/json", kI18nItGz, kI18nItGzLen, kI18nItGzTag); }
+static void handlePl() { sendGz("application/json", kI18nPlGz, kI18nPlGzLen, kI18nPlGzTag); }
 static void handlePt() { sendGz("application/json", kI18nPtGz, kI18nPtGzLen, kI18nPtGzTag); }
 static void handlePtBr() { sendGz("application/json", kI18nPtBrGz, kI18nPtBrGzLen, kI18nPtBrGzTag); }
 
@@ -995,6 +996,7 @@ static const Route kRoutes[] = {
     {"/i18n/de.json", HTTP_GET, handleDe},
     {"/i18n/es.json", HTTP_GET, handleEs},
     {"/i18n/it.json", HTTP_GET, handleIt},
+    {"/i18n/pl.json", HTTP_GET, handlePl},
     {"/i18n/pt.json", HTTP_GET, handlePt},
     {"/i18n/pt-br.json", HTTP_GET, handlePtBr},
     {"/log", HTTP_ANY, handleLog},

@@ -1,6 +1,6 @@
 # Treadmill Bridge
 
-[English](../README.md) · [Nederlands](README.nl.md) · **Deutsch** · [Español](README.es.md) · [Italiano](README.it.md) · [Português (Portugal)](README.pt.md) · [Português (Brasil)](README.pt-br.md)
+[English](../README.md) · [Nederlands](README.nl.md) · **Deutsch** · [Español](README.es.md) · [Italiano](README.it.md) · [Polski](README.pl.md) · [Português (Portugal)](README.pt.md) · [Português (Brasil)](README.pt-br.md)
 
 [![Neueste Version](https://img.shields.io/github/v/release/WouterJN/TreadmillBridge)](https://github.com/WouterJN/TreadmillBridge/releases/latest)
 [![Web-Installer](https://img.shields.io/badge/install-from%20your%20browser-38bdf8)](https://wouterjn.github.io/TreadmillBridge/)
@@ -48,7 +48,7 @@ damit auch Zwift und Kinomap funktionieren. Keine App, keine Cloud, kein Konto.
 - **Ein altes Tablet als großes Display nutzen**, mit großen Zahlen, dem Programm und großen Tasten.
 - **Die Wartung nicht vergessen:** eine Erinnerung, das Band zu schmieren.
 
-Die Webseiten gibt es auf Deutsch, Englisch, Niederländisch, Spanisch, Italienisch und Portugiesisch (Portugal und
+Die Webseiten gibt es auf Deutsch, Englisch, Niederländisch, Spanisch, Italienisch, Polnisch und Portugiesisch (Portugal und
 Brasilien).
 
 ## Unterstützte Laufbänder
