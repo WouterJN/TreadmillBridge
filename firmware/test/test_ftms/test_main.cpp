@@ -114,6 +114,43 @@ void test_with_heart_rate() {
   TEST_ASSERT_EQUAL(0, withHeartRate(b, sizeof(b), 99, out, 18));  // would not fit
 }
 
+void test_with_incline() {
+  // speed 8.00 km/h + distance 1000 m, NO incline (flags 0x0004)
+  const uint8_t a[] = {0x04, 0x00, 0x20, 0x03, 0xE8, 0x03, 0x00};
+  uint8_t out[24];
+  size_t n = withIncline(a, sizeof(a), 6.0f, out, 20);
+  TEST_ASSERT_EQUAL(sizeof(a) + 4, n);
+  TreadmillData t;
+  TEST_ASSERT_TRUE(parseTreadmillData(out, n, t));
+  TEST_ASSERT_TRUE(t.hasIncline);
+  TEST_ASSERT_FLOAT_WITHIN(0.05f, 6.0f, t.inclinePct);
+  TEST_ASSERT_FLOAT_WITHIN(0.15f, 3.4f, t.rampDeg);
+  TEST_ASSERT_EQUAL_FLOAT(8.0f, t.speedKmh);
+  TEST_ASSERT_EQUAL_UINT32(1000, t.distanceM);
+  TEST_ASSERT_EQUAL(0, withIncline(a, sizeof(a), 6.0f, out, sizeof(a) + 3));  // would not fit
+
+  // overwrite existing incline (in-place)
+  TEST_ASSERT_EQUAL(n, withIncline(out, n, 12.5f, out, sizeof(out)));
+  TEST_ASSERT_TRUE(parseTreadmillData(out, n, t));
+  TEST_ASSERT_FLOAT_WITHIN(0.05f, 12.5f, t.inclinePct);
+  TEST_ASSERT_FLOAT_WITHIN(0.15f, 7.1f, t.rampDeg);
+  TEST_ASSERT_EQUAL_UINT32(1000, t.distanceM);
+
+  // insert in-place + chain withHeartRate and withPower
+  memcpy(out, a, sizeof(a));
+  n = withIncline(out, sizeof(a), 6.0f, out, sizeof(out));
+  TEST_ASSERT_EQUAL(sizeof(a) + 4, n);
+  n = withHeartRate(out, n, 132, out, sizeof(out));
+  TEST_ASSERT_TRUE(n > 0);
+  n = withPower(out, n, 80, 180, out, sizeof(out));
+  TEST_ASSERT_TRUE(n > 0);
+  TEST_ASSERT_TRUE(parseTreadmillData(out, n, t));
+  TEST_ASSERT_FLOAT_WITHIN(0.05f, 6.0f, t.inclinePct);
+  TEST_ASSERT_EQUAL_UINT8(132, t.heartRate);
+  TEST_ASSERT_EQUAL(180, t.powerW);
+  TEST_ASSERT_EQUAL_UINT32(1000, t.distanceM);
+}
+
 void test_with_power() {
   // speed 10.00 km/h + distance 1234 m + incline 2.0 % / ramp: flags 0x000C
   const uint8_t a[] = {0x0C, 0x00, 0xE8, 0x03, 0xD2, 0x04, 0x00, 0x14, 0x00, 0x00, 0x00};
@@ -171,6 +208,7 @@ int main(int, char**) {
   RUN_TEST(test_ranges_and_features);
   RUN_TEST(test_status_names);
   RUN_TEST(test_with_heart_rate);
+  RUN_TEST(test_with_incline);
   RUN_TEST(test_with_power);
   RUN_TEST(test_data_split_over_two_packets);
   RUN_TEST(test_energy_not_available);

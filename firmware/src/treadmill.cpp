@@ -1082,6 +1082,7 @@ String treadmillServices() { return gServices; }
 bool treadmillLastStatus(Status& out, uint32_t& ageMs) {
   if (!gLastStatusMs) return false;
   out = gLastStatus;
+  if (cfg.manualIncline) out.incline = (int8_t)lroundf(cfg.manualInclinePct);
   ageMs = millis() - gLastStatusMs;
   return true;
 }
@@ -1089,6 +1090,11 @@ bool treadmillLastStatus(Status& out, uint32_t& ageMs) {
 bool treadmillLastFtms(ftms::TreadmillData& out, uint32_t& ageMs) {
   if (!gLastFtmsMs) return false;
   out = gLastFtms;
+  if (cfg.manualIncline) {
+    out.hasIncline = true;
+    out.inclinePct = cfg.manualInclinePct;
+    out.rampDeg = atanf(cfg.manualInclinePct / 100.0f) * (180.0f / 3.14159265f);
+  }
   ageMs = millis() - gLastFtmsMs;
   return true;
 }

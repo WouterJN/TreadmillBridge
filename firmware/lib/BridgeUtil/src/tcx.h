@@ -15,19 +15,22 @@ struct TcxLap {
   uint16_t maxSpeed100 = 0;  // km/h * 100
   uint32_t kcal = 0;
   uint32_t steps = 0;
+  uint16_t ascentM = 0;   // total elevation gain in m (0 = none / flat)
   uint8_t avgHr = 0, maxHr = 0;  // 0 = no heart rate
 };
 
 struct TcxPoint {
   uint32_t t = 0;         // seconds since the start
   double distM = 0;       // written with 0.1 m
+  double altM = 0;        // cumulative elevation gain in m
   uint16_t speed100 = 0;  // km/h * 100
   uint8_t hr = 0;         // 0 = none
+  bool hasAlt = false;    // write AltitudeMeters when the workout climbed
 };
 
 std::string isoUtc(uint32_t epoch);  // 2026-12-08T10:19:04Z
 std::string tcxHead(const TcxLap& lap);
-constexpr size_t kTcxPointMax = 256;  // longest sample
+constexpr size_t kTcxPointMax = 320;  // longest sample
 size_t tcxPoint(const TcxLap& lap, const TcxPoint& p, char* out);  // returns the length; out: kTcxPointMax bytes
 std::string tcxTail(const TcxLap& lap);
 

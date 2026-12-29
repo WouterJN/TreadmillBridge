@@ -28,8 +28,8 @@ int main(int argc,char** argv){long N=argc>1?atol(argv[1]):200000;long ok=0;
  for(long it=0;it<N*3/2;it++){uint8_t b[64];size_t n=R()%64;for(size_t i=0;i<n;i++)b[i]=(uint8_t)R();
   ftms::TreadmillData td;ftms::parseTreadmillData(b,n,td);float a,c,d;ftms::parseSpeedRange(b,n,a,c,d);ftms::parseInclineRange(b,n,a,c,d);
   ftms::Features fe;ftms::parseFeatures(b,n,fe);char txt[512];ftms::formatTreadmillData(td,txt,sizeof txt);uint8_t o[64];
-  ftms::withHeartRate(b,n,120,o,(size_t)(R()%64));ftms::withPower(b,n,10,200,o,(size_t)(R()%64));
-  fitshow::Status st;fitshow::parseStatus(b,n,st);fitshow::isValidFrame(b,n);fitshow::setStatusHeartRate(b,n,99);
+  ftms::withHeartRate(b,n,120,o,(size_t)(R()%64));ftms::withIncline(b,n,(float)(R()%401)/10.0f,o,(size_t)(R()%64));ftms::withPower(b,n,10,200,o,(size_t)(R()%64));
+  fitshow::Status st;fitshow::parseStatus(b,n,st);fitshow::isValidFrame(b,n);fitshow::setStatusHeartRate(b,n,99);fitshow::setStatusIncline(b,n,(int8_t)(R()%41));
   uint8_t fr[80];fitshow::buildFrame(b,n,fr,(size_t)(R()%80));char hx[200];fitshow::toHex(b,n,hx,(size_t)(R()%200));}
  for(long it=0;it<N;it++){char o[48],h[24];for(auto& c:o)c=(char)(1+R()%255);for(auto& c:h)c=(char)(1+R()%255);o[R()%48]=0;h[R()%24]=0;
   if(it%3==0)memcpy(o,"http://",7);o[47]=0;h[23]=0;safety::sameSite(o,h);int z=safety::zwiftIncline((int16_t)R(),(int)(R()%400)-100,(int)(R()%40)-5);if(z<0)abort();}

@@ -394,6 +394,35 @@ void test_room_for_a_sensor() {
   connected(true);
 }
 
+void test_manual_incline() {
+  cfg.manualIncline = true;
+  cfg.manualInclinePct = 6.0f;
+  cfg.runPower = true;
+  cfg.weightKg = 75;
+  emuSetupValues();
+  // 2ACC: inclination supported (bit 3 = 0x08), inclination target NOT supported (byte 4 bit 1 = 0x02 cleared)
+  TEST_ASSERT_TRUE((gReadable[0x2acc]->value.v[0] & 0x08) != 0);
+  TEST_ASSERT_TRUE((gReadable[0x2acc]->value.v[4] & 0x02) == 0);
+  send({0x00});
+  send({0x07});
+  run(8000);
+  speed(5);
+  run(12000);
+  incline(12);  // ignored when manual incline is enabled
+  run(4000);
+  belt(5, 0);
+  ftms::TreadmillData t;
+  TEST_ASSERT_TRUE(ftms::parseTreadmillData(gFtmsData->value.data(), gFtmsData->value.size(), t));
+  TEST_ASSERT_TRUE(t.hasIncline);
+  TEST_ASSERT_FLOAT_WITHIN(0.05f, 6.0f, t.inclinePct);
+  // Power at 5 km/h, 75 kg, 6% is roughly double flat (~124 W vs ~62 W)
+  TEST_ASSERT_TRUE(estimatedPowerW() > 110);
+  cfg.manualIncline = false;
+  cfg.manualInclinePct = 0.0f;
+  cfg.runPower = false;
+  emuSetupValues();
+}
+
 int main(int, char**) {
   cfg.maxSpeed = 18;
   cfg.maxIncline = 15;
@@ -423,5 +452,6 @@ int main(int, char**) {
   RUN_TEST(test_watch_is_asked_for_more_time);
   RUN_TEST(test_cadence_counts_one_leg);
   RUN_TEST(test_room_for_a_sensor);
+  RUN_TEST(test_manual_incline);
   return UNITY_END();
 }

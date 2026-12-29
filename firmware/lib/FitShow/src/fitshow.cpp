@@ -57,6 +57,13 @@ bool setStatusHeartRate(uint8_t* f, size_t len, uint8_t bpm) {
   return true;
 }
 
+bool setStatusIncline(uint8_t* f, size_t len, int8_t incline) {
+  if (!isValidFrame(f, len) || f[1] != CMD_STATUS || len < 16) return false;
+  f[4] = (uint8_t)incline;
+  f[len - 2] = checksum(f + 1, len - 3);
+  return true;
+}
+
 const char* stateName(uint8_t state) {
   switch (state) {
     case 0: return "normal";

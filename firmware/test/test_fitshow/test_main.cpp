@@ -105,6 +105,21 @@ void test_set_heart_rate() {
   TEST_ASSERT_FALSE(setStatusHeartRate(f, n, 141));  // idle frame: no metrics
 }
 
+void test_set_incline() {
+  uint8_t f[kMaxFrame];
+  size_t n = makeStatus(f);
+  TEST_ASSERT_TRUE(setStatusIncline(f, n, 6));
+  TEST_ASSERT_TRUE(isValidFrame(f, n));
+  Status s;
+  TEST_ASSERT_TRUE(parseStatus(f, n, s));
+  TEST_ASSERT_EQUAL_INT8(6, s.incline);
+  TEST_ASSERT_EQUAL_FLOAT(8.0f, s.speedKmh());
+  TEST_ASSERT_EQUAL_UINT8(120, s.heartRate);
+  const uint8_t p[] = {0x51, 0x00};
+  n = buildFrame(p, sizeof(p), f, sizeof(f));
+  TEST_ASSERT_FALSE(setStatusIncline(f, n, 6));  // idle frame: no metrics
+}
+
 void test_parse_short_status() {
   const uint8_t p[] = {0x51, 0x00};
   uint8_t f[kMaxFrame];
@@ -336,6 +351,7 @@ int main(int, char**) {
   RUN_TEST(test_read_only_commands);
   RUN_TEST(test_parse_status);
   RUN_TEST(test_set_heart_rate);
+  RUN_TEST(test_set_incline);
   RUN_TEST(test_parse_short_status);
   RUN_TEST(test_assembler_split_and_noise);
   RUN_TEST(test_status_is_never_cut_short);

@@ -120,6 +120,7 @@ std::string workoutText(const TcxLap& lap, bool walk) {
     n += snprintf(b + n, sizeof(b) - n, " \xC2\xB7 %.1f km/h \xC2\xB7 %u:%02u /km", kmh, (unsigned)(pace / 60), (unsigned)(pace % 60));
   }
   if (lap.kcal) n += snprintf(b + n, sizeof(b) - n, " \xC2\xB7 %u kcal", (unsigned)lap.kcal);
+  if (lap.ascentM) n += snprintf(b + n, sizeof(b) - n, " \xC2\xB7 \xE2\x86\x91 %u m", (unsigned)lap.ascentM);
   if (lap.avgHr) n += snprintf(b + n, sizeof(b) - n, " \xC2\xB7 \xE2\x99\xA5 %u", (unsigned)lap.avgHr);
   return b;
 }
@@ -145,6 +146,7 @@ std::string workoutJson(const TcxLap& lap, bool walk, const std::string& startIs
            (unsigned)lap.kcal, (unsigned)lap.steps);
   std::string o = "{\"event\":\"workout_finished\",\"bridge\":" + jsonStr(bridgeName) + ",\"start\":" + jsonStr(startIso) + b;
   if (lap.avgHr) o += ",\"avg_hr\":" + std::to_string(lap.avgHr) + ",\"max_hr\":" + std::to_string(lap.maxHr);
+  if (lap.ascentM) o += ",\"elevation_m\":" + std::to_string(lap.ascentM);
   o += ",\"text\":" + jsonStr(workoutText(lap, walk));
   std::string q = "?start=" + std::to_string(lap.start);
   o += ",\"tcx\":" + jsonStr(baseUrl + "/api/workout.tcx" + q) + ",\"fit\":" + jsonStr(baseUrl + "/api/workout.fit" + q) + "}";

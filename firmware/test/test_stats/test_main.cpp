@@ -158,6 +158,20 @@ void test_reset_during_a_short_workout() {
   TEST_ASSERT_EQUAL_UINT32(0, statsTotals().workouts);
 }
 
+void test_manual_incline_elevation() {
+  cfg.manualIncline = true;
+  cfg.manualInclinePct = 6.0f;
+  Walk w;
+  w.speed10 = 60;
+  w.seconds = 1200;  // 2000 m at 6% -> ~120 m climb
+  walk(w);
+  TEST_ASSERT_FLOAT_WITHIN(3.0f, 120.0f, statsCurrentElevationM());
+  still(70);
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, statsCurrentElevationM());
+  cfg.manualIncline = false;
+  cfg.manualInclinePct = 0.0f;
+}
+
 int main(int, char**) {
   cfg.maintKm = cfg.maintDays = 0;
   statsSetup();
@@ -168,5 +182,6 @@ int main(int, char**) {
   RUN_TEST(test_treadmill_switched_off_after_a_stop);
   RUN_TEST(test_ftms_without_time_or_distance);
   RUN_TEST(test_reset_during_a_short_workout);
+  RUN_TEST(test_manual_incline_elevation);
   return UNITY_END();
 }

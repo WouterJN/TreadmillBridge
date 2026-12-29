@@ -15,11 +15,11 @@ const uint8_t L_FILE = 0, L_EVENT = 1, L_RECORD = 2, L_LAP = 3, L_SESSION = 4, L
 // field definitions: number, size, base type
 const uint8_t kFileId[] = {0, 1, ENUM, 1, 2, U16, 2, 2, U16, 3, 4, U32Z, 4, 4, U32};
 const uint8_t kEvent[] = {253, 4, U32, 0, 1, ENUM, 1, 1, ENUM};
-const uint8_t kRecord[] = {253, 4, U32, 5, 4, U32, 6, 2, U16, 3, 1, U8, 9, 2, S16};
+const uint8_t kRecord[] = {253, 4, U32, 5, 4, U32, 6, 2, U16, 3, 1, U8, 9, 2, S16, 2, 2, U16};
 const uint8_t kLap[] = {253, 4, U32, 2, 4, U32, 7, 4, U32, 8, 4, U32, 9, 4, U32, 10, 4, U32, 11, 2, U16, 13, 2, U16,
-                        14, 2, U16, 15, 1, U8, 16, 1, U8, 0, 1, ENUM, 1, 1, ENUM, 25, 1, ENUM, 39, 1, ENUM};
+                        14, 2, U16, 21, 2, U16, 15, 1, U8, 16, 1, U8, 0, 1, ENUM, 1, 1, ENUM, 25, 1, ENUM, 39, 1, ENUM};
 const uint8_t kSession[] = {253, 4, U32, 2, 4, U32, 7, 4, U32, 8, 4, U32, 9, 4, U32, 10, 4, U32, 11, 2, U16,
-                            14, 2, U16, 15, 2, U16, 25, 2, U16, 26, 2, U16, 16, 1, U8, 17, 1, U8, 0, 1, ENUM,
+                            14, 2, U16, 15, 2, U16, 22, 2, U16, 25, 2, U16, 26, 2, U16, 16, 1, U8, 17, 1, U8, 0, 1, ENUM,
                             1, 1, ENUM, 5, 1, ENUM, 6, 1, ENUM};
 const uint8_t kActivity[] = {253, 4, U32, 0, 4, U32, 1, 2, U16, 2, 1, ENUM, 3, 1, ENUM, 4, 1, ENUM, 5, 4, U32};
 
@@ -109,6 +109,7 @@ void FitWriter::point(const TcxPoint& p, int8_t incline) {
   u16(mps1000(p.speed100));
   u8(p.hr ? p.hr : 0xFF);
   u16((uint16_t)(int16_t)(incline * 100));  // grade, %
+  u16(p.hasAlt ? (uint16_t)(((p.altM > 0 ? p.altM : 0) + 500.0) * 5.0 + 0.5) : (uint16_t)0xFFFF);  // altitude: (m + 500) * 5
 }
 
 void FitWriter::finish() {
@@ -118,6 +119,7 @@ void FitWriter::finish() {
   uint32_t ms = lap_.timeS * 1000;
   uint16_t avg = lap_.timeS ? (uint16_t)(lap_.distM * 1000.0 / lap_.timeS + 0.5) : 0;
   uint16_t mx = mps1000(lap_.maxSpeed100);
+  uint16_t ascent = lap_.ascentM > 0xFFFE ? 0xFFFE : lap_.ascentM;
   uint8_t sport = walk_ ? 11 : 1, sub = walk_ ? 27 : 1;  // walking/indoor walking, running/treadmill
   uint8_t ahr = lap_.avgHr ? lap_.avgHr : 0xFF, mhr = lap_.maxHr ? lap_.maxHr : 0xFF;
   uint16_t kcal = lap_.kcal > 0xFFFE ? 0xFFFE : (uint16_t)lap_.kcal;
@@ -136,6 +138,7 @@ void FitWriter::finish() {
   u16(kcal);
   u16(avg);
   u16(mx);
+  u16(ascent);
   u8(ahr);
   u8(mhr);
   u8(9);  // event: lap
@@ -154,6 +157,7 @@ void FitWriter::finish() {
   u16(kcal);
   u16(avg);
   u16(mx);
+  u16(ascent);
   u16(0);  // first lap index
   u16(1);  // number of laps
   u8(ahr);

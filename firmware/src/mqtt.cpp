@@ -93,6 +93,7 @@ enum When : uint8_t {
   ALWAYS,
   SEEN,       // only once the treadmill has sent that value (gExtras)
   ARMING,     // only while arming is required
+  MOTOR_INC,  // only when manual incline is off (motorized incline)
   MAINT, MAINT_KM, MAINT_DAYS,  // only while a maintenance interval is set
 };
 struct Entity {
@@ -167,7 +168,7 @@ const Entity kEntities[] = {
     {SENSOR, ARMING, 0, "arm_left", "Control armed time left", "armed_left", "s", "duration", nullptr, nullptr, nullptr, DIAG},
     {SWITCH, ALWAYS, 0, "require_arm", "Arming required", "require_arm", nullptr, nullptr, nullptr, "shield-lock-outline", "require_arm", "config"},
     {NUMBER, ALWAYS, 0, "target_speed", "Target speed", "target_speed", "km/h", nullptr, nullptr, "speedometer", "speed", nullptr},
-    {NUMBER, ALWAYS, 0, "target_incline", "Target incline", "target_incline", nullptr, nullptr, nullptr, "slope-uphill", "incline", nullptr},
+    {NUMBER, MOTOR_INC, 0, "target_incline", "Target incline", "target_incline", nullptr, nullptr, nullptr, "slope-uphill", "incline", nullptr},
     {BUTTON, ALWAYS, 0, "start", "Start", nullptr, nullptr, nullptr, nullptr, "play", "start", nullptr},
     {BUTTON, ALWAYS, 0, "stop", "Stop", nullptr, nullptr, nullptr, nullptr, "stop", "stop", nullptr},
     {BUTTON, ALWAYS, 0, "pause", "Pause", nullptr, nullptr, nullptr, nullptr, "pause", "pause", nullptr},
@@ -189,6 +190,7 @@ bool wanted(const Entity& e) {
   switch (e.when) {
     case SEEN: return gAnnounced & e.extra;
     case ARMING: return cfg.requireArm;
+    case MOTOR_INC: return !cfg.manualIncline;
     case MAINT: return statsMaintEnabled();
     case MAINT_KM: return cfg.maintKm > 0;
     case MAINT_DAYS: return cfg.maintDays > 0;
@@ -258,9 +260,11 @@ void discoveryStep() {
 
 // Optional values: remembered once seen, the last value is published ever after.
 void noteExtras(bool haveT, const ftms::TreadmillData& t) {
+  if (haveT && t.hasElevation) { gX.elevUp = t.elevGainPosM / 10.0f; gExtras |= X_ELEVATION; }
+  else if (statsWorkoutActive() && statsCurrentElevationM() >= 0.1f) { gX.elevUp = statsCurrentElevationM(); gExtras |= X_ELEVATION; }
+  else if (!statsWorkoutActive() && (gExtras & X_ELEVATION)) { gX.elevUp = 0; }
   if (haveT) {
     if (t.hasAvgSpeed) { gX.avgSpeed = t.avgSpeedKmh; gExtras |= X_AVG_SPEED; }
-    if (t.hasElevation) { gX.elevUp = t.elevGainPosM / 10.0f; gExtras |= X_ELEVATION; }
     if (t.hasEnergy && t.kcalPerHour != 0xFFFF) { gX.kcalH = t.kcalPerHour; gExtras |= X_KCAL_H; }
     if (t.hasEnergy && t.kcalPerMin != 0xFF) { gX.kcalMin = t.kcalPerMin; gExtras |= X_KCAL_MIN; }
     if (t.hasMet) { gX.met = t.met; gExtras |= X_MET; }
@@ -322,7 +326,7 @@ void publishState() {
   put(j, "{\"connected\":\"%\",\"app\":\"%\",\"running\":\"%\",\"speed\":%,\"incline\":%,\"distance\":%,\"elapsed\":%,\"kcal\":%,\"hr\":%,"
          "\"steps\":%,\"fs_state\":\"%\"",
       {onOff(conn), onOff(relayAppInControl()), onOff(speed > 0), {speed, 2},
-       {haveT && t.hasIncline ? t.inclinePct : (haveS ? (float)s.incline : 0), 1},
+       {cfg.manualIncline ? cfg.manualInclinePct : (haveT && t.hasIncline ? t.inclinePct : (haveS ? (float)s.incline : 0)), 1},
        max<uint32_t>(cur.distanceM, haveT && t.hasDistance ? t.distanceM : haveS ? s.distanceRaw : 0),
        max<uint32_t>(cur.timeS, haveT && t.hasElapsed ? t.elapsedS : haveS ? s.seconds : 0),
        max<uint32_t>(cur.kcal, haveT && t.hasEnergy ? t.kcalTotal : haveS ? s.kcal : 0), hrBpm(strap) ? strap : (haveT && t.hasHeartRate ? t.heartRate : (haveS ? s.heartRate : 0)),
@@ -396,6 +400,7 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
     if (v == "ON") controlArm();
     else { gStartedByHa = false; controlDisarm(); }
   } else if (c == "speed" || c == "incline") {
+    if (c == "incline" && cfg.manualIncline) return;
     if (c == "speed") gWantSpeed = fminf(fmaxf(1.0f, v.toFloat()), controlMaxSpeed());  // in this order "nan" becomes 1
     else gWantIncline = constrain(v.toInt(), 0, controlMaxIncline());
     const Phase ph = controlPhaseNow();
