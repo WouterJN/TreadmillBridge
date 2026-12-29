@@ -113,7 +113,7 @@ Status gLastStatus;
 uint32_t gLastStatusMs = 0;
 uint8_t gLastStatusFrame[kMaxFrame];
 size_t gLastStatusLen = 0;
-uint8_t gLastRaw[64];
+uint8_t gLastRaw[sizeof(Packet::data)];  // takes a whole packet
 size_t gLastRawLen = 0;
 
 // Start-up sequence after connecting: ask for info, then poll status.
@@ -235,7 +235,7 @@ void setState(State s) {
 }
 
 String hex(const uint8_t* d, size_t n) {
-  char buf[3 * 64 + 1];
+  char buf[3 * 96 + 1];
   toHex(d, n, buf, sizeof(buf));
   return String(buf);
 }

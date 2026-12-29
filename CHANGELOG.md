@@ -3,6 +3,20 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [0.21.4-beta.1] - 2026-12-29
+
+A test version: it is only offered to bridges on the beta channel. The web installer still installs the stable version.
+
+**Install this beta** on a running bridge: Bridge tab → Firmware → set *Channel* to *beta (pre-releases too)* → *Check now* →
+*Install 0.21.4-beta.1*. Or upload the `-ota.bin` for your chip at `http://<bridge-ip>/update`. Your settings and history stay.
+To go back, set the channel to *stable* and upload the `-ota.bin` of 0.21.3 the same way.
+
+### Fixed
+- **PitPat treadmills with the FBA1/FBA2 characteristics** (e.g. DeerRun BA16-B, shown as "PitPat-T01") are now
+  recognised, instead of connecting and disconnecting over and over. Their 65-byte status is read too. Thanks to
+  @maxromanovsky.
+- **The treadmill report shows whole notifications** (up to 96 bytes instead of 24).
+
 ## [0.21.3] - 2026-12-27
 
 ### Fixed

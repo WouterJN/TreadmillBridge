@@ -88,6 +88,27 @@ void test_pitpat_parse() {
   TEST_ASSERT_FALSE(pitpat::parse(n, 20, r));
 }
 
+// The reply of a DeerRun BA16-B ("PitPat-T01") to the status request, as captured: 65 bytes, starting with 67.
+void test_pitpat_parse_long() {
+  uint8_t d[65] = {0x67, 0x41};
+  d[25] = 0x25;  // firmware 37
+  d[26] = 0x01;  // stopped, Wi-Fi connected
+  d[27] = 0x17;  // at most 6.0 km/h
+  d[28] = 0x70;
+  d[30] = 0x05;
+  d[31] = 0x0A;
+  d[47] = 0x05;
+  d[63] = 0x08;
+  d[64] = 0x43;
+  Reading r;
+  TEST_ASSERT_TRUE(pitpat::parse(d, sizeof(d), r));
+  TEST_ASSERT_EQUAL(0, r.state);
+  TEST_ASSERT_EQUAL(0, r.speed100);
+  TEST_ASSERT_EQUAL(600, r.maxSpeed100);
+  TEST_ASSERT_EQUAL(0, r.maxIncline);
+  TEST_ASSERT_FALSE(pitpat::parse(d, 64, r));  // cut off
+}
+
 // ---------- Sperax ----------
 
 void test_sperax_frame() {
@@ -859,6 +880,7 @@ int main() {
   UNITY_BEGIN();
   RUN_TEST(test_pitpat_request);
   RUN_TEST(test_pitpat_parse);
+  RUN_TEST(test_pitpat_parse_long);
   RUN_TEST(test_sperax_frame);
   RUN_TEST(test_sperax_telemetry);
   RUN_TEST(test_names);

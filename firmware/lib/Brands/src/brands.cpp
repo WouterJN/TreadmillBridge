@@ -54,7 +54,7 @@ size_t statusRequest(bool framed, uint8_t counter, uint8_t* out) {
 
 bool parse(const uint8_t* d, size_t n, Reading& out) {
   for (size_t s = 0; s + 31 <= n; s++) {
-    if (d[s] != kStart) continue;
+    if (d[s] != kStart && d[s] != kStartLong) continue;
     const uint8_t* p = d + s;
     size_t len = p[1];
     if (len < 31 || s + len > n || p[len - 1] != kEnd) continue;
