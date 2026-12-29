@@ -7,7 +7,7 @@
 //
 // PitPat family (PitPat app: DeerRun, Superun and other walking pads):
 //   status request  6A 05 FD F8 43, on some models wrapped as 4D 00 <counter> 05 6A 05 FD F8 43
-//   status          68 <len> … <xor> 43 (in a notification, possibly after a 4-byte 4D 00 <counter> <len> header)
+//   status          68 (or 67) <len> … <xor> 43 (in a notification, possibly after a 4-byte 4D 00 <counter> <len> header)
 //                   big-endian: [3..4] speed 0.001 km/h, [7..10] distance m, [11] incline, [13] heart rate,
 //                   [14..17] steps, [18..19] kcal, [20..23] time (ms from firmware 20 on, else s), [25] firmware,
 //                   [26] flags (bits 3-4: 11 starting, 01 running, 10 paused, 00 stopped);
@@ -15,8 +15,9 @@
 //   command        6A 17 00 00 00 00 <speed BE 0.001 km/h> <ramp s: 1 start, 5 change> <incline> <weight kg> 00
 //                  <cmd: 4 start/set, 2 pause, 0 stop; +08 = mph> <user id, 8 bytes> <xor of bytes 1..20> 43,
 //                  wrapped like the status request on the models that use the 4D header
-//   service/characteristics differ per model: FF00 (write FF01, notify FF02); FFF0 (by name only), FFFF and FBA0
-//   (write FFF1, notify FFF2: the reverse of FitShow). All but FBA0 want the 4D header.
+//   service/characteristics differ per model: FF00 (write FF01, notify FF02); FFF0 (by name only) and FFFF
+//   (write FFF1, notify FFF2: the reverse of FitShow), FBA0 (write FBA1, notify FBA2; or FFF1/FFF2). All but FBA0
+//   want the 4D header.
 // Sperax RM-01 / RM-02 (WiLink module):
 //   service FFF0, notify FFF1, write FFF2 (the same characteristics as FitShow: told apart by the name).
 //   frame  F5 <wire len> 00 <cmd> <data> <crc lo> <crc hi> FA; bytes >= F0 after the length go as F0 0x;
@@ -59,6 +60,7 @@ struct Write {
 
 namespace pitpat {
 constexpr uint8_t kStart = 0x68, kEnd = 0x43;
+constexpr uint8_t kStartLong = 0x67;  // 65-byte status with the same offsets (DeerRun BA16-B)
 // The status request; framed = with the 4D 00 <counter> <len> wrapper. Returns its length (5 or 9).
 size_t statusRequest(bool framed, uint8_t counter, uint8_t* out);
 // Finds and checks a status frame in a notification. False if there is none (or the checksum fails).

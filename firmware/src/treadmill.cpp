@@ -235,7 +235,7 @@ void setState(State s) {
 }
 
 String hex(const uint8_t* d, size_t n) {
-  char buf[3 * 64 + 1];
+  char buf[3 * 96 + 1];
   toHex(d, n, buf, sizeof(buf));
   return String(buf);
 }

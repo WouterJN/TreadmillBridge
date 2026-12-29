@@ -299,6 +299,8 @@ void setupBrand(Brand byName) {
     if (brandTry(BR_PITPAT, NimBLEUUID((uint16_t)0xff00), NimBLEUUID((uint16_t)0xff01), NimBLEUUID((uint16_t)0xff02))) return;
     if (brandTry(BR_PITPAT, NimBLEUUID((uint16_t)0xffff), NimBLEUUID((uint16_t)0xfff1), NimBLEUUID((uint16_t)0xfff2))) return;
     gBrFramed = false;
+    if (brandTry(BR_PITPAT, NimBLEUUID((uint16_t)0xfba0), NimBLEUUID((uint16_t)0xfba1), NimBLEUUID((uint16_t)0xfba2)))
+      return;  // e.g. DeerRun BA16-B ("PitPat-T01")
     if (brandTry(BR_PITPAT, NimBLEUUID((uint16_t)0xfba0), u16[1], u16[2])) return;
     gBrFramed = true;
     if (byName == BR_PITPAT && brandTry(BR_PITPAT, u16[0], u16[1], u16[2])) return;

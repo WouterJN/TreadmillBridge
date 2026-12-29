@@ -60,7 +60,7 @@ struct Nearby {  // the advertisement as it came: what is in it is only worked o
 
 // "Look inside" one device (report): connect, list its services, listen to its notifications for a few seconds.
 enum InspState : uint8_t { INSP_NONE, INSP_WAITING, INSP_LISTENING, INSP_DONE, INSP_FAILED };
-struct InspPkt { std::string chr; uint8_t len; uint8_t data[24]; };
+struct InspPkt { std::string chr; uint8_t len; uint8_t data[96]; };
 
 // Connection state machine, see the overview at the top of this file.
 enum class State { Scanning, Connecting, Connected, Backoff };
@@ -92,7 +92,7 @@ struct UuidSet {
 struct Packet {
   uint8_t src;
   uint8_t len;
-  uint8_t data[64];
+  uint8_t data[96];  // the longest known: PitPat's 65-byte status
 };
 struct WpCmd { uint8_t cmd, value; };
 

@@ -3,6 +3,13 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [Unreleased]
+
+### Fixed
+- **PitPat treadmills with the FBA1/FBA2 characteristics** (e.g. DeerRun BA16-B, shown as "PitPat-T01") are now
+  recognised, instead of connecting and disconnecting over and over. Their 65-byte status is read too.
+- **The treadmill report shows whole notifications** (up to 96 bytes instead of 24).
+
 ## [0.21.3] - 2026-12-27
 
 ### Fixed
