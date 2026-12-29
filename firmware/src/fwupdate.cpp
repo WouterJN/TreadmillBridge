@@ -96,11 +96,11 @@ class StringSink : public Stream {
   std::string& out_;
 };
 
-// GitHub answers with about 20 kB per release, so never ask for a long list: that does not fit in the memory of an
-// ESP32 (a list of 8 releases, 120 kB, crashed the check). Stable channel: only the latest release. Beta channel:
-// the newest 3, which can include pre-releases.
+// GitHub answers with about 20 kB per release, so never ask for a list: that does not fit in the memory of an ESP32
+// (8 releases, 120 kB, crashed the check; 3 releases, 66 kB, were refused as too large). Stable channel: the latest
+// release. Beta channel: the newest one, which can be a pre-release.
 const char* releasesUrl() {
-  return cfg.updateBeta ? "https://api.github.com/repos/" UPDATE_REPO "/releases?per_page=3"
+  return cfg.updateBeta ? "https://api.github.com/repos/" UPDATE_REPO "/releases?per_page=1"
                         : "https://api.github.com/repos/" UPDATE_REPO "/releases/latest";
 }
 

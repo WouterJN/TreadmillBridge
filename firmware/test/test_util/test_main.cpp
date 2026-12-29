@@ -132,6 +132,22 @@ void test_pick_beta() {
   TEST_ASSERT_EQUAL_STRING("https://github.com/o/r/releases/tag/v0.16.0-beta.1", r.page.c_str());
 }
 
+// The beta channel asks for one release: a pre-release, or the stable one that came after it.
+void test_pick_newest_only() {
+  const char* asset = "treadmill-bridge-ota.bin";
+  Release r;
+  const char* pre = R"([{"tag_name":"v0.22.0-beta.1","draft":false,"prerelease":true,
+    "assets":[{"browser_download_url":"https://github.com/o/r/releases/download/v0.22.0-beta.1/treadmill-bridge-ota.bin"}]}])";
+  TEST_ASSERT_TRUE(pickRelease(pre, true, asset, r));
+  TEST_ASSERT_EQUAL_STRING("0.22.0-beta.1", r.version.c_str());
+  TEST_ASSERT_TRUE(r.asset.size() > 0);
+  const char* stable = R"([{"tag_name":"v0.22.0","draft":false,"prerelease":false,
+    "assets":[{"browser_download_url":"https://github.com/o/r/releases/download/v0.22.0/treadmill-bridge-ota.bin"}]}])";
+  TEST_ASSERT_TRUE(pickRelease(stable, true, asset, r));
+  TEST_ASSERT_EQUAL_STRING("0.22.0", r.version.c_str());
+  TEST_ASSERT_TRUE(versionCompare(r.version, "0.22.0-beta.1") > 0);
+}
+
 void test_pick_prefers_release_with_asset() {
   const char* j = R"([{"tag_name":"v0.20.0","assets":[]},
     {"tag_name":"v0.19.0","assets":[{"browser_download_url":"https://github.com/o/r/releases/download/v0.19.0/treadmill-bridge-ota.bin"}]}])";
@@ -649,6 +665,7 @@ int main(int, char**) {
   RUN_TEST(test_version_compare);
   RUN_TEST(test_pick_stable);
   RUN_TEST(test_pick_beta);
+  RUN_TEST(test_pick_newest_only);
   RUN_TEST(test_pick_prefers_release_with_asset);
   RUN_TEST(test_pick_only_github);
   RUN_TEST(test_iso_utc);

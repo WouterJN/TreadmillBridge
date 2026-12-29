@@ -3,13 +3,20 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [Unreleased]
+
+### Fixed
+- **Beta channel on a classic ESP32**: the check stopped with "the answer is too large", because it asked GitHub for three
+  releases at once. It now asks for the newest one only, about as much as on the stable channel.
+
 ## [0.21.4-beta.1] - 2026-12-29
 
-A test version: it is only offered to bridges on the beta channel. The web installer still installs the stable version.
+A test version. The stable channel does not offer it, and the web installer still installs the stable version.
 
-**Install this beta** on a running bridge: Bridge tab → Firmware → set *Channel* to *beta (pre-releases too)* → *Check now* →
-*Install 0.21.4-beta.1*. Or upload the `-ota.bin` for your chip at `http://<bridge-ip>/update`. Your settings and history stay.
-To go back, set the channel to *stable* and upload the `-ota.bin` of 0.21.3 the same way.
+**Install this beta** on a running bridge: download the `-ota.bin` for your chip from the release page and upload it with
+the *Firmware update* button on the Bridge tab (`http://<bridge-ip>/update`). Your settings and history stay. Leave the
+channel on *stable*: the check of the beta channel does not work on a classic ESP32 in this version. To go back, upload
+the `-ota.bin` of 0.21.3 the same way.
 
 ### Fixed
 - **PitPat treadmills with the FBA1/FBA2 characteristics** (e.g. DeerRun BA16-B, shown as "PitPat-T01") are now
