@@ -52,37 +52,56 @@ size_t statusRequest(bool framed, uint8_t counter, uint8_t* out) {
   return n + sizeof(req);
 }
 
-bool parse(const uint8_t* d, size_t n, Reading& out) {
+// The offset of a complete status frame with a good checksum, or n if there is none.
+static size_t findStatus(const uint8_t* d, size_t n) {
   for (size_t s = 0; s + 31 <= n; s++) {
-    if (d[s] != kStart && d[s] != kStartLong) continue;
+    if (d[s] != kStart && d[s] != kStartLong && d[s] != kStartShort) continue;
     const uint8_t* p = d + s;
     size_t len = p[1];
     if (len < 31 || s + len > n || p[len - 1] != kEnd) continue;
     uint8_t x = p[1];
     for (size_t i = 2; i < len - 2; i++) x ^= p[i];
-    if (x != p[len - 2]) continue;
-    Reading r;
-    r.speed100 = (uint16_t)((be16(p + 3) + 5) / 10);  // 0.001 -> 0.01 km/h
-    r.distM = be32(p + 7);
-    r.incline = (int8_t)(p[11] > 100 ? 0 : p[11]);
-    r.hr = p[13];
-    r.steps = be32(p + 14);
-    r.kcal = be16(p + 18);
-    uint32_t t = be32(p + 20);
-    r.seconds = p[25] > 19 ? t / 1000 : t;  // milliseconds from firmware 20 on
-    switch (p[26] & 0x18) {
-      case 0x18: r.state = 2; break;   // starting
-      case 0x08: r.state = 3; break;   // running
-      case 0x10: r.state = 10; break;  // paused
-      default: r.state = 0; break;     // stopped
-    }
-    r.maxSpeed100 = (uint16_t)((be16(p + 27) + 5) / 10);
-    r.maxIncline = p[29];
-    if (r.state == 0 && r.speed100) r.state = 3;
-    out = r;
-    return true;
+    if (x == p[len - 2]) return s;
   }
-  return false;
+  return n;
+}
+
+bool parse(const uint8_t* d, size_t n, Reading& out, uint8_t* start) {
+  const size_t s = findStatus(d, n);
+  if (s >= n) return false;
+  const uint8_t* p = d + s;
+  if (start) *start = p[0];
+  Reading r;
+  r.speed100 = (uint16_t)((be16(p + 3) + 5) / 10);  // 0.001 -> 0.01 km/h
+  r.distM = be32(p + 7);
+  r.incline = (int8_t)(p[11] > 100 ? 0 : p[11]);
+  r.hr = p[13];
+  r.steps = be32(p + 14);
+  r.kcal = be16(p + 18);
+  uint32_t t = be32(p + 20);
+  r.seconds = p[25] > 19 ? t / 1000 : t;  // milliseconds from firmware 20 on
+  switch (p[26] & 0x18) {
+    case 0x18: r.state = 2; break;   // starting
+    case 0x08: r.state = 3; break;   // running
+    case 0x10: r.state = 10; break;  // paused
+    default: r.state = 0; break;     // stopped
+  }
+  r.maxSpeed100 = (uint16_t)((be16(p + 27) + 5) / 10);
+  r.maxIncline = p[29];
+  if (r.state == 0 && r.speed100) r.state = 3;
+  out = r;
+  return true;
+}
+
+void hideSerial(uint8_t* d, size_t n) {
+  const size_t s = findStatus(d, n);
+  if (s >= n) return;
+  uint8_t* p = d + s;
+  const size_t end = p[1] - 2u;  // the checksum
+  size_t e = 32;
+  while (e < end && p[e] > 0x20 && p[e] < 0x7F) e++;
+  if (e < 32 + 8) return;  // no text there
+  for (size_t i = 32; i < e; i++) p[i] = '*';
 }
 
 size_t command(Command cmd, uint16_t speed100, uint8_t incline, bool starting, bool framed, uint8_t counter,

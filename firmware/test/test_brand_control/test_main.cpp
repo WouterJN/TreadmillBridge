@@ -147,6 +147,40 @@ static void workouts() {
 void test_pitpat_with_frames() { workouts(); }
 void test_pitpat_without_frames() { workouts(); }
 
+// A treadmill that answers our requests (67) and also sends a short status by itself (66) that is a little behind.
+static void status(uint8_t start, uint8_t len, uint32_t m, uint32_t ms) {
+  tmi::Packet p = {};
+  p.src = SRC_BRAND;
+  p.len = len;
+  uint8_t* d = p.data;
+  d[0] = start;
+  d[1] = len;
+  d[3] = 0x0B, d[4] = 0xB8;  // 3.0 km/h
+  for (int i = 0; i < 4; i++) d[7 + i] = (uint8_t)(m >> (24 - 8 * i)), d[20 + i] = (uint8_t)(ms >> (24 - 8 * i));
+  d[25] = 37;
+  d[26] = 0x08;
+  for (int i = 1; i < len - 2; i++) d[len - 2] ^= d[i];
+  d[len - 1] = 0x43;
+  tmi::brHandle(p);
+}
+void test_pitpat_short_status_stands_in() {
+  status(0x66, 53, 10, 10000);  // before the first answer it is all there is
+  TEST_ASSERT_EQUAL(10, tmi::gLastStatus.distanceRaw);
+  for (uint32_t s = 11; s < 20; s++) {
+    gNow += 500;
+    status(0x67, 65, s, s * 1000);
+    gNow += 500;
+    status(0x66, 53, s - 1, s * 1000 - 1000);
+    TEST_ASSERT_EQUAL(s, tmi::gLastStatus.distanceRaw);  // never a step back: that would end the workout
+    TEST_ASSERT_EQUAL(s, tmi::gLastStatus.seconds);
+  }
+  gNow += 3000;  // the answers stay away
+  status(0x66, 53, 23, 23000);
+  TEST_ASSERT_EQUAL(23, tmi::gLastStatus.distanceRaw);
+  status(0x67, 65, 24, 24000);
+  TEST_ASSERT_EQUAL(24, tmi::gLastStatus.distanceRaw);
+}
+
 int main(int, char**) {
   cfg.maxSpeed = 18;
   cfg.maxIncline = 15;
@@ -157,5 +191,6 @@ int main(int, char**) {
   RUN_TEST(test_pitpat_with_frames);
   gFramed = false;
   RUN_TEST(test_pitpat_without_frames);
+  RUN_TEST(test_pitpat_short_status_stands_in);
   return UNITY_END();
 }

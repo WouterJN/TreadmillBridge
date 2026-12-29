@@ -286,7 +286,10 @@ void inspectFinish(bool ok, const String& why) {
     std::lock_guard<std::mutex> lk(gCandMx);
     if (!gInspPkts.empty()) {
       gInspText += "Notifications received:\n";
-      for (auto& p : gInspPkts) gInspText += "  " + String(p.chr.c_str()) + ": " + hex(p.data, p.len) + "\n";
+      for (auto& p : gInspPkts) {
+        brands::pitpat::hideSerial(p.data, p.len);  // reports are posted in public
+        gInspText += "  " + String(p.chr.c_str()) + ": " + hex(p.data, p.len) + "\n";
+      }
     } else if (ok) {
       gInspText += "No notifications in 6 s.\n";
     }

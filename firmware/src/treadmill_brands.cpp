@@ -40,6 +40,8 @@ uint32_t gKsHelloAt = 0;  // last handshake; no answer at all = the next alphabe
 uint8_t gKsTries = 0;
 bool gKsHeard = false;
 
+uint32_t gPitpatAnswerAt = 0;  // PitPat: last answer to a status request (0 = none on this connection)
+
 void ksConnect() {
   char b[80];
   gKsHelloAt = millis();
@@ -65,6 +67,7 @@ void setupBrand(Brand byName) {
   gDomJoin = brands::domyos::Joiner();
   gBrLast = brands::Reading();
   gBrLogged = false;
+  gPitpatAnswerAt = 0;
   gBrCounter = 0;
   gBrMs = 0;
   gBrSecsAt = 0;
@@ -298,6 +301,8 @@ void setupBrand(Brand byName) {
     gBrFramed = true;  // the models on FF00/FFF0/FFFF want the 4D wrapper; the newest (FBA0) the bare request
     if (brandTry(BR_PITPAT, NimBLEUUID((uint16_t)0xff00), NimBLEUUID((uint16_t)0xff01), NimBLEUUID((uint16_t)0xff02))) return;
     if (brandTry(BR_PITPAT, NimBLEUUID((uint16_t)0xffff), NimBLEUUID((uint16_t)0xfff1), NimBLEUUID((uint16_t)0xfff2))) return;
+    if (brandTry(BR_PITPAT, NimBLEUUID((uint16_t)0xffff), NimBLEUUID((uint16_t)0xff01), NimBLEUUID((uint16_t)0xff02)))
+      return;  // e.g. BA04 and some BA06-B1
     gBrFramed = false;
     if (brandTry(BR_PITPAT, NimBLEUUID((uint16_t)0xfba0), NimBLEUUID((uint16_t)0xfba1), NimBLEUUID((uint16_t)0xfba2)))
       return;  // e.g. DeerRun BA16-B ("PitPat-T01")
@@ -381,12 +386,24 @@ void brReading(const brands::Reading& r) {
 }
 
 void brHandle(const Packet& p) {
-  if (!gBrLogged || gFramesRx < 3 || cfg.debug) logf("%s raw %s", kBrandNames[gBrand], hex(p.data, p.len).c_str());
+  if (!gBrLogged || gFramesRx < 3 || cfg.debug) {
+    Packet shown = p;
+    if (gBrand == BR_PITPAT) brands::pitpat::hideSerial(shown.data, shown.len);
+    logf("%s raw %s", kBrandNames[gBrand], hex(shown.data, shown.len).c_str());
+  }
   brands::Reading r;
   switch (gBrand) {
-    case BR_PITPAT:
-      if (brands::pitpat::parse(p.data, p.len, r)) brReading(r);
+    case BR_PITPAT: {
+      uint8_t start = 0;
+      if (!brands::pitpat::parse(p.data, p.len, r, &start)) break;
+      // Newer models also send a short status by themselves. It only stands in while the answers to our requests stay
+      // away: with both, a counter could take a step back, and that ends the workout.
+      const uint32_t now = millis();
+      if (start != brands::pitpat::kStartShort) gPitpatAnswerAt = now ? now : 1;
+      else if (gPitpatAnswerAt && now - gPitpatAnswerAt < 2500) break;
+      brReading(r);
       break;
+    }
     case BR_SPERAX:
       gSpxAsm.feed(p.data, p.len, [&](uint8_t cmd, const uint8_t* d, size_t n) {
         brands::Reading t;

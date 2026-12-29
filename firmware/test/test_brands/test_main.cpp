@@ -109,6 +109,57 @@ void test_pitpat_parse_long() {
   TEST_ASSERT_FALSE(pitpat::parse(d, 64, r));  // cut off
 }
 
+// What a PitPat treadmill with firmware 37 sends by itself every second: 53 bytes, starting with 66, with its serial number.
+static void shortStatus(uint8_t* d, uint16_t mmS, uint32_t m, uint32_t ms) {
+  memset(d, 0, 53);
+  d[0] = 0x66;
+  d[1] = 53;
+  d[3] = d[5] = (uint8_t)(mmS >> 8);
+  d[4] = d[6] = (uint8_t)mmS;
+  for (int i = 0; i < 4; i++) d[7 + i] = (uint8_t)(m >> (24 - 8 * i)), d[20 + i] = (uint8_t)(ms >> (24 - 8 * i));
+  d[19] = 12;    // kcal
+  d[25] = 37;    // firmware
+  d[26] = 0x08;  // running
+  d[27] = 0x17;  // at most 6.0 km/h
+  d[28] = 0x70;
+  memcpy(d + 32, "EXAMPLE123456789", 16);
+  for (int i = 1; i < 51; i++) d[51] ^= d[i];
+  d[52] = 0x43;
+}
+
+void test_pitpat_parse_short() {
+  uint8_t d[53], start = 0;
+  shortStatus(d, 1500, 171, 413000);
+  Reading r;
+  TEST_ASSERT_TRUE(pitpat::parse(d, sizeof(d), r, &start));
+  TEST_ASSERT_EQUAL_HEX8(pitpat::kStartShort, start);
+  TEST_ASSERT_EQUAL(3, r.state);
+  TEST_ASSERT_EQUAL(150, r.speed100);
+  TEST_ASSERT_EQUAL(171, r.distM);
+  TEST_ASSERT_EQUAL(413, r.seconds);
+  TEST_ASSERT_EQUAL(12, r.kcal);
+  TEST_ASSERT_EQUAL(600, r.maxSpeed100);
+  d[8] ^= 1;  // broken checksum
+  TEST_ASSERT_FALSE(pitpat::parse(d, sizeof(d), r));
+}
+
+// The serial number does not end up in a log or a report that is posted in public; the rest stays readable.
+void test_pitpat_hide_serial() {
+  uint8_t d[57], was[53];
+  shortStatus(was, 1500, 171, 413000);
+  memcpy(d + 4, was, 53);  // also behind the 4-byte header
+  d[0] = 0x4D, d[1] = 0x04, d[2] = 1, d[3] = 53;
+  pitpat::hideSerial(d, sizeof(d));
+  TEST_ASSERT_EQUAL_MEMORY(was, d + 4, 32);
+  for (int i = 32; i < 48; i++) TEST_ASSERT_EQUAL_HEX8('*', d[4 + i]);
+  TEST_ASSERT_EQUAL_MEMORY(was + 48, d + 4 + 48, 5);
+  uint8_t other[60];  // not a PitPat status: left alone
+  memset(other, 'A', sizeof(other));
+  pitpat::hideSerial(other, sizeof(other));
+  for (uint8_t b : other) TEST_ASSERT_EQUAL_HEX8('A', b);
+  pitpat::hideSerial(other, 0);
+}
+
 // ---------- Sperax ----------
 
 void test_sperax_frame() {
@@ -881,6 +932,8 @@ int main() {
   RUN_TEST(test_pitpat_request);
   RUN_TEST(test_pitpat_parse);
   RUN_TEST(test_pitpat_parse_long);
+  RUN_TEST(test_pitpat_parse_short);
+  RUN_TEST(test_pitpat_hide_serial);
   RUN_TEST(test_sperax_frame);
   RUN_TEST(test_sperax_telemetry);
   RUN_TEST(test_names);

@@ -444,9 +444,15 @@ static void setupSwModule() {
   logf("FitShow SW module: registering, then the belt can start; its own FTMS is empty and not used");
 }
 
+// Time without any contact before Bluetooth gives up the connection, in 10 ms. PitPat treadmills lose it easily (and
+// beep at every new one), so they get longer. The interval (30-50 ms) and the 2.56 s are the library's own values.
+constexpr uint16_t kLinkTimeout = 256, kLinkTimeoutPitpat = 600;
+void linkTimeout(uint16_t t) { gClient->setConnectionParams(24, 40, 0, t, 16, 16); }
+
 // Connects to gTargetAddr (blocking, up to 10 s) and finds the protocol; ends in Connected or Backoff.
 void connect() {
   logf("connecting to '%s' %s ...", gTargetName.c_str(), gTargetAddr.toString().c_str());
+  linkTimeout(brandForName(gTargetName) == BR_PITPAT ? kLinkTimeoutPitpat : kLinkTimeout);
   if (!gClient->connect(gTargetAddr)) {
     logf("connect failed");
     attemptFailed(15000);  // busy with a phone, out of range: try others first, then again
@@ -518,6 +524,13 @@ void connect() {
     attemptFailed(300000);  // it will not change by itself: 5 minutes
     return;
   }
+  if (gBrand == BR_PITPAT && byName != BR_PITPAT) {  // known by its service only: the longer time from now on
+    linkTimeout(kLinkTimeoutPitpat);
+    gClient->updateConnParams(24, 40, 0, kLinkTimeoutPitpat);
+  }
+  const NimBLEConnInfo link = gClient->getConnInfo();
+  logf("Bluetooth connection: interval %.1f ms, given up after %.1f s without contact", link.getConnInterval() * 1.25f,
+       link.getConnTimeout() / 100.0f);
   logf("protocols: FitShow %s, FTMS %s%s%s%s", gWriteChr ? "yes" : "no", gHasFtms ? "yes" : "no",
        gWpWrite ? ", WalkingPad yes" : "", gBrand ? ", " : "", gBrand ? kBrandNames[gBrand] : "");
   gFtmsRx = 0;
