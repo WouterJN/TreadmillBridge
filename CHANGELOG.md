@@ -3,7 +3,16 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
-## [Unreleased]
+## [0.21.4-beta.2] - 2026-12-29
+
+A test version. The stable channel does not offer it, and the web installer still installs 0.21.3.
+
+**From 0.21.3 or 0.21.4-beta.1 you have to upload it by hand once**, through the web interface of your bridge (over Wi-Fi, no
+USB cable needed): download the `-ota.bin` for your chip, open the Bridge tab, press *Firmware update* and choose the file.
+From this version on the beta channel works, so you can install the next beta with *Check now* → *Install*.
+
+### Added
+- **Polish**: the web pages, the Wi-Fi setup page and a README. Thanks to @wsekta.
 
 ### Fixed
 - **Beta channel on a classic ESP32**: the check stopped with "the answer is too large", because it asked GitHub for three
