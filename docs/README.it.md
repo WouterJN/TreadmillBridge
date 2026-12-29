@@ -54,6 +54,8 @@ Le pagine web sono in italiano, inglese, olandese, tedesco, spagnolo, polacco e 
 - **Protocolli standard:** FTMS (Bluetooth Fitness Machine Service) e FitShow, anche i moduli FitShow "SW".
 - **Protocolli di marca:** tra gli altri WalkingPad, KingSmith, PitPat, Sperax, Merach, Domyos (Decathlon), Spirit, Sole, Echelon,
   LifeSpan, Wahoo KICKR RUN, Technogym MyRun e Bowflex.
+- **Tapis roulant e walking pad dell'app PitPat** (nome Bluetooth spesso `PitPat-T01`): DeerRun (Q2 Urban, Z10, Z20), Superun/SupeRun, MJWW;
+  modelli BA04, BA06-B1, BA09-B, BA10-B, BA16-B (dalla versione 0.21.4, ora in beta).
 - **Via Wi-Fi:** ProForm e NordicTrack con una vecchia console iFit Wi-Fi.
 - **Qualsiasi altro tapis roulant** con un sensore da scarpa come Stryd, Zwift RunPod o Polar Stride: solo misura, nessun comando.
 

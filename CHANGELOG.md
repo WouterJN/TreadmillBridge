@@ -3,6 +3,22 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [0.21.4-beta.3] - 2026-12-29
+
+A test version. The stable channel does not offer it, and the web installer still installs 0.21.3.
+
+### Added
+- **More PitPat treadmills**: models with service `FFFF` and characteristics `FF01`/`FF02` (e.g. BA04 and some BA06-B1) are
+  now recognised too.
+- The log shows the settings of the Bluetooth connection with the treadmill.
+
+### Changed
+- **PitPat treadmills get 6 seconds without contact, instead of 2.5, before the connection is given up.** That can prevent
+  short interruptions from ending it. Nothing changes for other treadmills.
+- **PitPat treadmills with firmware 37** also send a short status by themselves. The bridge now uses it when the answers to
+  its own requests stay away.
+- **The serial number of a PitPat treadmill** is shown as `2A 2A 2A …` in the log and in the treadmill report.
+
 ## [0.21.4-beta.2] - 2026-12-29
 
 A test version. The stable channel does not offer it, and the web installer still installs 0.21.3.

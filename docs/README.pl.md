@@ -57,6 +57,8 @@ Brazylia).
 - **Standardowe protokoły:** FTMS (Bluetooth Fitness Machine Service) i FitShow, w tym moduły FitShow „SW”.
 - **Protokoły producentów:** m.in. WalkingPad, KingSmith, PitPat, Sperax, Merach, Domyos (Decathlon), Spirit, Sole,
   Echelon, LifeSpan, Wahoo KICKR RUN, Technogym MyRun i Bowflex.
+- **Bieżnie i walking pady z aplikacją PitPat** (nazwa Bluetooth często `PitPat-T01`): DeerRun (Q2 Urban, Z10, Z20), Superun/SupeRun, MJWW;
+  modele BA04, BA06-B1, BA09-B, BA10-B, BA16-B (od wersji 0.21.4, teraz w becie).
 - **Przez Wi-Fi:** ProForm i NordicTrack ze starszą konsolą iFit Wi-Fi.
 - **Dowolna inna bieżnia** z czujnikiem biegowym takim jak Stryd, Zwift RunPod czy Polar Stride: tylko odczyt, bez
   sterowania.

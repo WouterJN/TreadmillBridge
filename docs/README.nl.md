@@ -54,6 +54,8 @@ De webpagina's zijn er in het Nederlands, Engels, Duits, Spaans, Italiaans, Pool
 - **Standaardprotocollen:** FTMS (Bluetooth Fitness Machine Service) en FitShow, ook de FitShow "SW"-modules.
 - **Merkprotocollen:** onder meer WalkingPad, KingSmith, PitPat, Sperax, Merach, Domyos (Decathlon), Spirit, Sole,
   Echelon, LifeSpan, Wahoo KICKR RUN, Technogym MyRun en Bowflex.
+- **Loopbanden en walking pads van de PitPat-app** (bluetoothnaam vaak `PitPat-T01`): DeerRun (Q2 Urban, Z10, Z20), Superun/SupeRun, MJWW;
+  modellen BA04, BA06-B1, BA09-B, BA10-B, BA16-B (vanaf versie 0.21.4, nu als bèta).
 - **Via wifi:** ProForm en NordicTrack met een oudere iFit-wificonsole.
 - **Elke andere loopband** met een voetsensor, zoals Stryd, Zwift RunPod of Polar Stride: alleen meten, niet bedienen.
 

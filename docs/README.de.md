@@ -56,6 +56,8 @@ Brasilien).
 - **Standardprotokolle:** FTMS (Bluetooth Fitness Machine Service) und FitShow, auch die FitShow-Module "SW".
 - **Markenprotokolle:** unter anderem WalkingPad, KingSmith, PitPat, Sperax, Merach, Domyos (Decathlon), Spirit, Sole,
   Echelon, LifeSpan, Wahoo KICKR RUN, Technogym MyRun und Bowflex.
+- **PitPat-App-Laufbänder und Walking Pads** (Bluetooth-Name oft `PitPat-T01`): DeerRun (Q2 Urban, Z10, Z20), Superun/SupeRun, MJWW;
+  Modelle BA04, BA06-B1, BA09-B, BA10-B, BA16-B (ab Version 0.21.4, jetzt als Beta).
 - **Über WLAN:** ProForm und NordicTrack mit einer älteren iFit-WLAN-Konsole.
 - **Jedes andere Laufband** mit einem Fußsensor wie Stryd, Zwift RunPod oder Polar Stride: nur messen, nicht steuern.
 

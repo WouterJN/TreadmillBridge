@@ -53,6 +53,8 @@ As páginas web estão em português (do Brasil e de Portugal), inglês, holand�
 - **Protocolos padrão:** FTMS (Bluetooth Fitness Machine Service) e FitShow, inclusive os módulos FitShow "SW".
 - **Protocolos de marca:** entre outros, WalkingPad, KingSmith, PitPat, Sperax, Merach, Domyos (Decathlon), Spirit, Sole, Echelon, LifeSpan,
   Wahoo KICKR RUN, Technogym MyRun e Bowflex.
+- **Esteiras e walking pads do app PitPat** (nome Bluetooth geralmente `PitPat-T01`): DeerRun (Q2 Urban, Z10, Z20), Superun/SupeRun, MJWW;
+  modelos BA04, BA06-B1, BA09-B, BA10-B, BA16-B (a partir da versão 0.21.4, agora em beta).
 - **Por Wi-Fi:** ProForm e NordicTrack com um console iFit Wi-Fi mais antigo.
 - **Qualquer outra esteira** com um sensor de passada como o Stryd, o Zwift RunPod ou o Polar Stride: só medir, sem controlar.
 

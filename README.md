@@ -72,7 +72,7 @@ applies to treadmills that have one. Whatever your treadmill speaks, your apps s
 | **Both FTMS and FitShow** | ✅ | ✅ | ✅ | ✅ | You choose which one your apps get |
 
 <details>
-<summary><b>Brand protocols: WalkingPad, KingSmith, PitPat, Sperax, Merach, Domyos, Spirit, Sole, Echelon, Technogym, Wahoo, Bowflex and more</b> (click for the full table)</summary>
+<summary><b>Brand protocols: WalkingPad, KingSmith, PitPat, DeerRun, Superun, Sperax, Merach, Domyos, Spirit, Sole, Echelon, Technogym, Wahoo, Bowflex and more</b> (click for the full table)</summary>
 
 Recognised by the treadmill's Bluetooth name or service.
 
@@ -80,7 +80,7 @@ Recognised by the treadmill's Bluetooth name or service.
 |---|:-:|:-:|:-:|:-:|---|
 | **WalkingPad** — KingSmith A1, R1, R1 Pro, P1, C1 | ✅ | ✅ | ✅ | — | Newer WalkingPads speak FTMS themselves |
 | **KingSmith** — C2, G1, G1 Pro, MX16, X21, X23, R2, K12 Pro, K9 | ✅ | ✅ | ✅ | — | Finds its firmware's variant by itself |
-| **PitPat** — DeerRun, Superun and other PitPat-app pads | ✅ | ✅ | ✅ | ✅ |  |
+| **PitPat** — treadmills and walking pads for the PitPat app, often shown as `PitPat-T01`: **DeerRun** (Q2 Urban, Z10, Z20), **Superun / SupeRun**, **MJWW**; models BA04, BA06-B1, BA09-B, BA10-B, BA16-B | ✅ | ✅ | ✅ | ✅ | `PitPat-T01` and the BA models: from version 0.21.4 (now in beta). Close the PitPat app first. The belt keeps running when Bluetooth drops: keep its remote or safety key at hand |
 | **Sperax** — RM-01, RM-02 | ✅ | ✅ | ✅ | — |  |
 | **Sperax** — P3 Max | ✅ | ✅ | ✅ | ✅ |  |
 | **Merach** — walking pads (e.g. T-25B) | ✅ | ✅ | ✅ | ✅ |  |
