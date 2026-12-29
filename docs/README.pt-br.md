@@ -1,6 +1,6 @@
 # Treadmill Bridge
 
-[English](../README.md) · [Nederlands](README.nl.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Italiano](README.it.md) · [Português (Portugal)](README.pt.md) · **Português (Brasil)**
+[English](../README.md) · [Nederlands](README.nl.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Italiano](README.it.md) · [Polski](README.pl.md) · [Português (Portugal)](README.pt.md) · **Português (Brasil)**
 
 [![Última versão](https://img.shields.io/github/v/release/WouterJN/TreadmillBridge)](https://github.com/WouterJN/TreadmillBridge/releases/latest)
 [![Instalador web](https://img.shields.io/badge/install-from%20your%20browser-38bdf8)](https://wouterjn.github.io/TreadmillBridge/)
@@ -46,7 +46,7 @@ sem nuvem e sem conta.
 - **Usar um tablet antigo como tela grande**, com números enormes, o programa e botões grandes.
 - **Não esquecer a manutenção:** um lembrete para lubrificar a lona.
 
-As páginas web estão em português (do Brasil e de Portugal), inglês, holandês, alemão, espanhol e italiano.
+As páginas web estão em português (do Brasil e de Portugal), inglês, holandês, alemão, espanhol, italiano e polonês.
 
 ## Esteiras compatíveis
 

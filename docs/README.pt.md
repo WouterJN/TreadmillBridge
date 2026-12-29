@@ -1,6 +1,6 @@
 # Treadmill Bridge
 
-[English](../README.md) · [Nederlands](README.nl.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Italiano](README.it.md) · **Português (Portugal)** · [Português (Brasil)](README.pt-br.md)
+[English](../README.md) · [Nederlands](README.nl.md) · [Deutsch](README.de.md) · [Español](README.es.md) · [Italiano](README.it.md) · [Polski](README.pl.md) · **Português (Portugal)** · [Português (Brasil)](README.pt-br.md)
 
 [![Última versão](https://img.shields.io/github/v/release/WouterJN/TreadmillBridge)](https://github.com/WouterJN/TreadmillBridge/releases/latest)
 [![Instalador web](https://img.shields.io/badge/install-from%20your%20browser-38bdf8)](https://wouterjn.github.io/TreadmillBridge/)
@@ -47,7 +47,7 @@ também funcionam. Sem app, sem nuvem e sem conta.
 - **Usar um tablet antigo como ecrã grande**, com números enormes, o programa e botões grandes.
 - **Não esquecer a manutenção:** um lembrete para lubrificar o tapete.
 
-As páginas web estão em português (de Portugal e do Brasil), inglês, neerlandês, alemão, espanhol e italiano.
+As páginas web estão em português (de Portugal e do Brasil), inglês, neerlandês, alemão, espanhol, italiano e polaco.
 
 ## Passadeiras compatíveis
 

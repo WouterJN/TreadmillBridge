@@ -1,6 +1,6 @@
 # Treadmill Bridge
 
-[English](../README.md) · [Nederlands](README.nl.md) · [Deutsch](README.de.md) · **Español** · [Italiano](README.it.md) · [Português (Portugal)](README.pt.md) · [Português (Brasil)](README.pt-br.md)
+[English](../README.md) · [Nederlands](README.nl.md) · [Deutsch](README.de.md) · **Español** · [Italiano](README.it.md) · [Polski](README.pl.md) · [Português (Portugal)](README.pt.md) · [Português (Brasil)](README.pt-br.md)
 
 [![Última versión](https://img.shields.io/github/v/release/WouterJN/TreadmillBridge)](https://github.com/WouterJN/TreadmillBridge/releases/latest)
 [![Instalador web](https://img.shields.io/badge/install-from%20your%20browser-38bdf8)](https://wouterjn.github.io/TreadmillBridge/)
@@ -48,7 +48,7 @@ Zwift y Kinomap. Sin app, sin nube y sin cuenta.
 - **Usar una tableta vieja como pantalla grande**, con números enormes, el programa y botones grandes.
 - **No olvidar el mantenimiento:** un aviso para lubricar la cinta.
 
-Las páginas web están en español, inglés, neerlandés, alemán, italiano y portugués (de Portugal y de Brasil).
+Las páginas web están en español, inglés, neerlandés, alemán, italiano, polaco y portugués (de Portugal y de Brasil).
 
 ## Cintas compatibles
 
