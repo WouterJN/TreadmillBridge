@@ -26,6 +26,19 @@ class Preferences {
     memcpy(p, v.data(), n);
     return n;
   }
+  uint8_t getUChar(const char* k, uint8_t v) { return getBytes(k, &v, sizeof(v)), v; }
+  void putUChar(const char* k, uint8_t v) { putBytes(k, &v, sizeof(v)); }
+  void clear() { data().clear(); }
+  bool getBool(const char* k, bool v) { return getUChar(k, v); }
+  void putBool(const char* k, bool v) { putUChar(k, v); }
+  int32_t getInt(const char* k, int32_t v) { return getBytes(k, &v, sizeof(v)), v; }
+  void putInt(const char* k, int32_t v) { putBytes(k, &v, sizeof(v)); }
+  float getFloat(const char* k, float v) { return getBytes(k, &v, sizeof(v)), v; }
+  void putFloat(const char* k, float v) { putBytes(k, &v, sizeof(v)); }
+  String getString(const char* k, const char* v) {
+    return isKey(k) ? String(std::string(data()[ns_ + k].begin(), data()[ns_ + k].end())) : String(v);
+  }
+  void putString(const char* k, const String& v) { putBytes(k, v.c_str(), v.length()); }
   void putDouble(const char* k, double v) { putBytes(k, &v, sizeof(v)); }
   void putUInt(const char* k, uint32_t v) { putBytes(k, &v, sizeof(v)); }
   double getDouble(const char* k, double v) { return getBytes(k, &v, sizeof(v)), v; }

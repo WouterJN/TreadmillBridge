@@ -1,6 +1,6 @@
 #pragma once
 // The last lines of a log in a fixed block of memory: a byte ring, so short lines take little room. Each line has a
-// sequence number (0 = the first ever). When it is full the oldest lines go.
+// sequence number (from 0, or from startAt()). When it is full the oldest lines go.
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -19,6 +19,11 @@ class LineRing {
     push('\n');
     count_++;
     seq_++;
+  }
+  // The number of the first line, before anything is added. Different at every start of the device: a page that still
+  // asks for "the lines from 57 on" then gets everything, instead of missing the first lines of the new log.
+  void startAt(uint32_t seq) {
+    if (!count_) seq_ = seq;
   }
   uint32_t next() const { return seq_; }             // number of the next line
   uint32_t oldest() const { return seq_ - count_; }  // number of the oldest line still here

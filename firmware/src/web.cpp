@@ -388,6 +388,7 @@ static void statusJson(String& j) {
        treadmillStopBy(), relayAppInControl(), esc(treadmillStateText()), esc(relayStateText()), esc(mqttStateText()),
        WiFi.localIP().toString(), ESP.getFreeHeap()});  // heap: internal RAM (what TLS and Bluetooth need)
   if (psramFound()) put(j, ",\"psram\":{\"size\":%,\"free\":%}", {ESP.getPsramSize(), ESP.getFreePsram()});
+  put(j, ",\"start_reason\":\"%\"", {healthResetReason()});
   put(j, ",\"build\":\"" __DATE__ " " __TIME__ "\",\"program\":");
   programJson(j);
   put(j, ",\"dircon\":\"%\"", {esc(dirconStateText())});
@@ -492,6 +493,7 @@ static void handleReport() {
   r.put("\nSettings: treadmill %, app relay %, FTMS for apps %, footpod %, heart-rate strap %\n",
         {cfg.treadmillAddr.length() ? "chosen" : "first found", onOff(cfg.relayEnabled), cfg.ftmsMode ? "translate" : "auto",
          onOff(cfg.footpod), onOff(cfg.hrEnabled)});
+  r.put("Last start: %\n", {healthResetReason()});
   String crash = healthLastCrash();
   if (crash.length()) r.put("Last crash: %\n", {crash});
   r.write(treadmillReport());

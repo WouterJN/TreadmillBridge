@@ -70,6 +70,7 @@ bool parse(const uint8_t* d, size_t n, Reading& out, uint8_t* start) {
   const size_t s = findStatus(d, n);
   if (s >= n) return false;
   const uint8_t* p = d + s;
+  const size_t len = p[1];
   if (start) *start = p[0];
   Reading r;
   r.speed100 = (uint16_t)((be16(p + 3) + 5) / 10);  // 0.001 -> 0.01 km/h
@@ -77,6 +78,7 @@ bool parse(const uint8_t* d, size_t n, Reading& out, uint8_t* start) {
   r.incline = (int8_t)(p[11] > 100 ? 0 : p[11]);
   r.hr = p[13];
   r.steps = be32(p + 14);
+  if (!r.steps && p[0] == kStartLong && len >= 65) r.steps = be16(p + 43);
   r.kcal = be16(p + 18);
   uint32_t t = be32(p + 20);
   r.seconds = p[25] > 19 ? t / 1000 : t;  // milliseconds from firmware 20 on

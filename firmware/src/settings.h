@@ -1,6 +1,8 @@
 #pragma once
 #include <Arduino.h>
 
+enum ProgEnd : uint8_t { PROG_PAUSE, PROG_STOP, PROG_RUN };  // what the belt does at the end of a program
+
 // Runtime settings, editable on the web page (Settings tab) and stored in flash (NVS namespace "tb").
 // Defaults come from include/config.h / secrets.h. "Reset to defaults" erases the stored values.
 struct Settings {
@@ -36,8 +38,8 @@ struct Settings {
   int weightKg;           // body weight, for the running power estimate (default 75)
   int inclineScale;       // programs: incline strength in % (100 = as written; e.g. 50 for steep GPX routes)
   bool progManual;        // programs: a speed/incline change of your own holds until the next step (default off)
-  bool progStop;          // programs: the belt stops at the end (default on); off: it runs on at progEndKmh, flat
-  float progEndKmh;       // speed after a program when progStop is off (default 5)
+  uint8_t progEnd;        // the end of a program: PROG_PAUSE (default), PROG_STOP, or PROG_RUN = on at progEndKmh, flat
+  float progEndKmh;       // speed after a program: for PROG_RUN, and for the resume after PROG_PAUSE (default 5)
   bool zwiftIncline;      // beta: Zwift sets the incline from the route's gradient (Wahoo run service; restart)
   int zwiftIntensity;     // % of Zwift's gradient that becomes incline (default 100)
   bool runPower;          // send estimated running power to apps (FTMS), Home Assistant and the web page (default on)

@@ -37,28 +37,58 @@ bool programActive() { return false; }
 bool dirconConnected() { return false; }
 void dirconNotify(uint16_t, const uint8_t*, size_t) {}
 bool hrBpm(uint8_t&) { return false; }
-bool hrConnected() { return false; }
+static bool gHrOn = false;
+bool hrConnected() { return gHrOn; }
 bool podConnected() { return false; }
 bool podPower(int16_t&) { return false; }
 void bleWritten(const uint8_t*, size_t) {}
 
 static NimBLEServer gSrv;
-static void connected(bool on, uint16_t handle = 1) {
+static uint32_t gSteps = 0, gStepsPerS = 0, gDist = 0;
+static NimBLEConnInfo conn(uint16_t handle, uint16_t timeout = 200, bool paired = true) {
   NimBLEConnInfo i;
   i.handle = handle;
-  if (on) NimBLEServer::callbacks()->onConnect(&gSrv, i);
-  else NimBLEServer::callbacks()->onDisconnect(&gSrv, i, 0);
+  i.timeout = timeout;
+  i.paired = paired;
+  return i;
+}
+static void connected(bool on, uint16_t handle = 1, uint16_t timeout = 200) {
+  NimBLEConnInfo i = conn(handle, timeout);
+  if (on) {
+    NimBLEServer::peers()[handle] = i;
+    NimBLEDevice::getAdvertising()->stop();  // the library stops on a connection
+    NimBLEServer::callbacks()->onConnect(&gSrv, i);
+  } else {
+    NimBLEServer::peers().erase(handle);
+    NimBLEServer::callbacks()->onDisconnect(&gSrv, i, 0);
+  }
+}
+static NimBLECharacteristic* footpod() {
+  for (auto& c : NimBLEService::all())
+    if (c.cb == &gFootpodSubscribe) return &c;
+  return nullptr;
+}
+static void subscribe(uint16_t handle) {
+  NimBLEConnInfo i = conn(handle);
+  footpod()->cb->onSubscribe(footpod(), i, 1);
+}
+static void pair(uint16_t handle, bool ok = true) {
+  NimBLEConnInfo i = conn(handle, 200, ok);
+  NimBLEServer::callbacks()->onAuthenticationComplete(i);
 }
 static void run(uint32_t ms) {
   for (uint32_t t = 0; t < ms; t += 20) {
     gNow += 20;
     if (gNow % 100 == 0) gSim.tick(100);
-    if (gNow % 1000 == 0) {
+    if (gNow % 1000 == 0 && gReady) {
+      gSteps += gStepsPerS;
       gStatus = fitshow::Status();
       gStatus.state = gSim.state;
       gStatus.hasMetrics = true;
       gStatus.speedRaw = (uint8_t)(gSim.kmh * 10 + 0.5f);
       gStatus.incline = (int8_t)(gSim.incline + 0.5f);
+      gStatus.steps = gSteps;
+      gStatus.distanceRaw = gDist;
       gReportAt = gNow;
     }
     relayLoop();
@@ -199,6 +229,171 @@ void test_watch_is_no_app() {
   TEST_ASSERT_TRUE(relayAppInControl());
 }
 
+// ---- sports watches ----
+
+static void treadmill(bool on) {
+  gReady = on;
+  relayTreadmillReady(on);
+}
+
+void test_watch_stays_when_the_treadmill_drops_out() {
+  connected(true, 2);
+  subscribe(2);
+  gDist = 123;
+  run(3000);
+  TEST_ASSERT_EQUAL(2, gAppConnections);
+  treadmill(false);
+  TEST_ASSERT_EQUAL(1, gAppConnections);  // the app is let go, the watch stays
+  TEST_ASSERT_EQUAL(1, NimBLEServer::peers().count(2));
+  TEST_ASSERT_FALSE(NimBLEDevice::getAdvertising()->isAdvertising());
+  const int before = footpod()->sent;
+  run(10000);
+  TEST_ASSERT_INT_WITHIN(1, 10, footpod()->sent - before);  // something every second
+  const std::vector<uint8_t> v = footpod()->getValue().v;
+  TEST_ASSERT_EQUAL(8, v.size());
+  TEST_ASSERT_EQUAL(0, v[1] | v[2]);                  // no speed
+  TEST_ASSERT_EQUAL(1230, v[4] | (v[5] << 8));         // the last distance, in 0.1 m
+  treadmill(true);
+  run(3000);
+  TEST_ASSERT_EQUAL(1, NimBLEServer::peers().count(2));
+  treadmill(false);
+  run(119000);
+  TEST_ASSERT_EQUAL(1, NimBLEServer::peers().count(2));
+  run(2000);  // it stays away
+  TEST_ASSERT_EQUAL(0, NimBLEServer::peers().count(2));
+  TEST_ASSERT_EQUAL(0, gAppConnections);
+  treadmill(true);
+  connected(true);
+  gDist = 0;
+}
+
+// The library may report the subscription and the pairing before the connection.
+void test_watch_that_subscribes_before_it_is_reported() {
+  connected(false);
+  subscribe(1);
+  connected(true);
+  TEST_ASSERT_TRUE(relayAppConnected());
+  TEST_ASSERT_FALSE(relayAppInControl());
+  connected(false);
+  connected(true);
+  TEST_ASSERT_TRUE(relayAppInControl());  // nothing left of it
+}
+
+void test_paired_watch_that_does_not_subscribe_again() {
+  connected(true, 2);
+  NimBLECharacteristic* f = footpod();
+  f->sentTo.clear();
+  run(5000);
+  TEST_ASSERT_EQUAL(0, f->sentTo[2]);  // a stranger: nothing without a subscription
+  TEST_ASSERT_TRUE(relayAppInControl());
+  pair(2, false);
+  run(5000);
+  TEST_ASSERT_EQUAL(0, f->sentTo[2]);  // pairing failed
+  pair(2);
+  run(1000);
+  TEST_ASSERT_EQUAL(0, f->sentTo[2]);  // it still gets the time to subscribe
+  run(7000);
+  TEST_ASSERT_INT_WITHIN(1, 6, f->sentTo[2]);
+  TEST_ASSERT_EQUAL(0, f->sentTo[1]);
+  subscribe(2);
+  const int n = f->sentTo[2];
+  run(5000);
+  TEST_ASSERT_EQUAL(n, f->sentTo[2]);  // from now on the normal way
+  connected(false, 2);
+}
+
+void test_paired_app_is_an_app_once_it_uses_the_treadmill() {
+  pair(1);
+  TEST_ASSERT_FALSE(relayAppInControl());
+  NimBLEConnInfo i = conn(1);
+  gFtmsCp->setValue((const uint8_t*)"\0", 1);
+  gFtmsCp->cb->onWrite(gFtmsCp, i);
+  TEST_ASSERT_TRUE(relayAppInControl());
+  treadmill(false);
+  TEST_ASSERT_EQUAL(0, gAppConnections);
+  treadmill(true);
+  connected(true);
+}
+
+void test_slow_advertising_while_connected() {
+  NimBLEAdvertising* a = NimBLEDevice::getAdvertising();
+  run(6000);
+  TEST_ASSERT_TRUE(a->isAdvertising());  // an app can still join
+  TEST_ASSERT_EQUAL(1600, a->lo);
+  TEST_ASSERT_EQUAL(1600, a->hi);
+  connected(false);
+  run(100);
+  TEST_ASSERT_TRUE(a->isAdvertising());
+  TEST_ASSERT_EQUAL(0, a->lo);  // normal again, at once
+  TEST_ASSERT_EQUAL(0, a->hi);
+  connected(true);
+}
+
+void test_watch_is_asked_for_more_time() {
+  auto& asked = NimBLEServer::asked();
+  asked.clear();
+  gNoAnswer = 0;
+  run(20000);
+  TEST_ASSERT_EQUAL(0, asked.size());  // apps are left alone
+  connected(true, 2, 600);
+  subscribe(2);
+  run(20000);
+  TEST_ASSERT_EQUAL(0, asked.size());  // has enough already
+  connected(false, 2);
+  connected(true, 2);
+  subscribe(2);
+  run(4000);
+  TEST_ASSERT_EQUAL(0, asked.size());
+  run(30000);
+  TEST_ASSERT_EQUAL(1, asked.size());  // once
+  TEST_ASSERT_EQUAL(2, asked[0].handle);
+  TEST_ASSERT_EQUAL(600, asked[0].timeout);
+  TEST_ASSERT_EQUAL(24, asked[0].lo);
+  TEST_ASSERT_EQUAL(80, asked[0].hi);
+  NimBLEConnInfo i = conn(2, 600);
+  NimBLEServer::callbacks()->onConnParamsUpdate(i);
+  connected(false, 2);
+  connected(true, 2);  // answered: asked again on the next connection
+  subscribe(2);
+  run(7000);
+  TEST_ASSERT_EQUAL(2, asked.size());
+  for (size_t n : {3, 3}) {  // leaves without an answer: one more try, then never again
+    connected(false, 2);
+    connected(true, 2);
+    subscribe(2);
+    run(20000);
+    TEST_ASSERT_EQUAL(n, asked.size());
+  }
+  connected(false, 2);
+}
+
+void test_cadence_counts_one_leg() {
+  String err;
+  subscribe(1);
+  TEST_ASSERT_TRUE(controlStart("", 5, err));
+  gStepsPerS = 2;  // 120 steps/min
+  run(30000);
+  TEST_ASSERT_INT_WITHIN(1, 60, footpod()->getValue().v[3]);
+  gStepsPerS = 0;
+  controlStop(false, "test");
+}
+
+void test_room_for_a_sensor() {
+  TEST_ASSERT_TRUE(relayRoomForSensor());  // treadmill + app
+  connected(true, 2);
+  subscribe(2);
+  TEST_ASSERT_FALSE(relayRoomForSensor());
+  connected(false, 1);
+  treadmill(false);
+  TEST_ASSERT_TRUE(relayRoomForSensor());  // the watch waits, one stays free for the treadmill
+  gHrOn = true;
+  TEST_ASSERT_FALSE(relayRoomForSensor());
+  gHrOn = false;
+  treadmill(true);
+  connected(false, 2);
+  connected(true);
+}
+
 int main(int, char**) {
   cfg.maxSpeed = 18;
   cfg.maxIncline = 15;
@@ -220,5 +415,13 @@ int main(int, char**) {
   RUN_TEST(test_old_target_does_not_count_for_a_start_on_the_console);
   RUN_TEST(test_start_that_the_treadmill_ignored);
   RUN_TEST(test_watch_is_no_app);
+  RUN_TEST(test_watch_stays_when_the_treadmill_drops_out);
+  RUN_TEST(test_watch_that_subscribes_before_it_is_reported);
+  RUN_TEST(test_paired_watch_that_does_not_subscribe_again);
+  RUN_TEST(test_paired_app_is_an_app_once_it_uses_the_treadmill);
+  RUN_TEST(test_slow_advertising_while_connected);
+  RUN_TEST(test_watch_is_asked_for_more_time);
+  RUN_TEST(test_cadence_counts_one_leg);
+  RUN_TEST(test_room_for_a_sensor);
   return UNITY_END();
 }

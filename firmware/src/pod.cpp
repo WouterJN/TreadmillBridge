@@ -10,6 +10,7 @@
 #include "hr.h"
 #include "json.h"
 #include "log.h"
+#include "relay.h"
 #include "settings.h"
 #include "treadmill.h"
 
@@ -137,6 +138,7 @@ void podLoop() {
       if (cfg.podAddr.equalsIgnoreCase(x.addr.c_str())) s = x, found = true;
   }
   if (found && now - s.at < 30000) {
+    if (!relayRoomForSensor()) return;
     gRetryAt = now + 15000;
     gPodName = s.name.c_str();
     gPodAddrNow = cfg.podAddr;

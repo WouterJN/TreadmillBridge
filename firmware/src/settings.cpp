@@ -75,7 +75,7 @@ const Item kItems[] = {
     {"zwift_intensity", "zwint", INT, AT(zwiftIntensity), {100}, nullptr},
     {"incline_scale", "inclsc", INT, AT(inclineScale), {100}, nullptr},
     {"prog_manual", "progman", BOOL, AT(progManual), {0}, nullptr},
-    {"prog_stop", "progstop", BOOL, AT(progStop), {1}, nullptr},
+    {"prog_end", "progact", U8, AT(progEnd), {PROG_PAUSE}, nullptr},  // see settingsLoad
     {"prog_end_kmh", "progend", FLOAT, AT(progEndKmh), {50}, nullptr},
     {"threshold_kmh", "thresh", FLOAT, AT(thresholdKmh), {100}, nullptr},
     {"dircon", "dircon", BOOL, AT(dircon), {0}, nullptr},
@@ -111,6 +111,8 @@ const Item kItems[] = {
 #pragma GCC diagnostic pop
 #undef AT
 #undef TEXT_DEFAULT
+
+const char* const kProgEnd[] = {"pause", "stop", "run"};  // prog_end in the API, as enum ProgEnd
 
 // Writes one setting, unless the flash already has this value (was).
 void store(const Item& it, Settings& now, Settings& was, bool all) {
@@ -160,6 +162,8 @@ void settingsLoad() {
   // Auto-stop: off on new bridges (the user's choice). Bridges whose settings were saved before it could be switched
   // off (they have "hb") keep it on, so an update never silently removes a safety stop.
   if (!prefs.isKey("autostop")) cfg.autoStop = prefs.isKey("hb");
+  // Before 0.21.4 there was only "Stop after a program" on or off: off = runs on, and that stays. On becomes a pause.
+  if (!prefs.isKey("progact") && !prefs.getBool("progstop", true)) cfg.progEnd = PROG_RUN;
   prefs.end();
   // Never left on by accident: power off and on (usually together with the treadmill) ends the simulation, also
   // for every later restart (only changed values are saved, so the flash must hear it now).
@@ -220,7 +224,15 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   flag("run_power", n.runPower, false);
   flag("zwift_incline", n.zwiftIncline, true);
   flag("prog_manual", n.progManual, false);
-  flag("prog_stop", n.progStop, false);
+  if (get("prog_end", v)) {
+    int k = 0;
+    while (k < 3 && v != kProgEnd[k]) k++;
+    if (k == 3) { error = "prog_end: pause, stop or run"; return false; }
+    n.progEnd = (uint8_t)k;
+  } else if (get("prog_stop", v)) {  // a backup or script from before 0.21.4
+    if (v != "1" && v != "true" && v != "on") n.progEnd = PROG_RUN;
+    else if (n.progEnd == PROG_RUN) n.progEnd = PROG_PAUSE;
+  }
   flag("dircon", n.dircon, true);
   flag("hr_to_apps", n.hrToApps, true);
   flag("update_check", n.updateCheck, false);
@@ -398,7 +410,7 @@ static void toJson(String& j, bool secrets) {
     sep = ",";
     switch (it.type) {
       case BOOL: put(j, "%", {*it.b(cfg)}); break;
-      case U8: put(j, "\"%\"", {*it.u(cfg) ? "translate" : "auto"}); break;  // ftms_mode
+      case U8: put(j, "\"%\"", {it.u(cfg) == &cfg.progEnd ? kProgEnd[cfg.progEnd % 3] : cfg.ftmsMode ? "translate" : "auto"}); break;
       case INT: put(j, "%", {*it.i(cfg)}); break;
       case FLOAT: put(j, "%", {{*it.f(cfg), 1}}); break;
       case TEXT: put(j, "\"%\"", {esc(*it.t(cfg))}); break;

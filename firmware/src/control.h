@@ -32,6 +32,10 @@ int controlTargetIncline();   // the incline the bridge last asked for
 void controlCurrent(float& speedKmh, int& incline);
 // pause = FitShow 53 0A / FTMS 08 02: the belt stops, the workout can be resumed. Always allowed.
 void controlStop(bool pause, const char* reason);
+// The pause at the end of a program: resumes at this speed without incline, and becomes a stop after PROGRAM_PAUSE_MIN.
+void controlPauseAfterProgram(float resumeKmh);
+// True once after a STOP during a pause (yours, or because it took too long): the workout is over (stats.cpp).
+bool controlPauseEnded();
 
 void controlJson(String& j);  // state for /api/status, added to j
 

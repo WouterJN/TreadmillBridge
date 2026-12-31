@@ -327,6 +327,8 @@ void statsLoop() {
     saveMaint();
   }
 
+  if (controlPauseEnded()) finishWorkout("stopped during a pause");  // the next start is a new one, however soon
+
   // A short loss of the connection while the belt runs does not end the workout: the treadmill counts on, and what it
   // did meanwhile is added when it is back. A belt that stood still already is finished at once.
   static uint32_t lostSince = 0, lastGood = 0;
@@ -475,8 +477,8 @@ void statsJson(String& j) {
   put(j, "{\"total_km\":%,\"total_kcal\":%,\"total_time_s\":%,\"total_steps\":%,\"workouts\":%,\"active\":%",
       {{gTot.distanceM / 1000.0, 3}, {gTot.kcal, 0}, gTot.timeS, gTot.steps, gTot.workouts, gActive});
   if (gActive)
-    put(j, ",\"current\":{\"km\":%,\"time_s\":%,\"kcal\":%,\"max_kmh\":%}",
-        {{gCur.distanceM / 1000.0, 3}, gCur.timeS, gCur.kcal, {gCur.maxKmh, 1}});
+    put(j, ",\"current\":{\"km\":%,\"time_s\":%,\"kcal\":%,\"steps\":%,\"max_kmh\":%}",
+        {{gCur.distanceM / 1000.0, 3}, gCur.timeS, gCur.kcal, gCur.steps, {gCur.maxKmh, 1}});
   if (gLast.valid) {
     put(j, ",\"last\":{\"km\":%,\"time_s\":%,\"kcal\":%,\"steps\":%,\"avg_kmh\":%,\"max_kmh\":%",
         {{gLast.distanceM / 1000.0, 3}, gLast.timeS, gLast.kcal, gLast.steps, {gLast.avgKmh, 1}, {gLast.maxKmh, 1}});

@@ -323,7 +323,7 @@ if(LG!=='en'){document.documentElement.lang=LG;
  <span class="sbt" title="The buttons on the treadmill itself. Workouts are not kept."><button data-sim="start">Start</button><button data-sim="stop">Stop</button><button data-sim="slower">Speed −</button><button data-sim="faster">Speed +</button><button data-sim="down">Incline −</button><button data-sim="up">Incline +</button><button data-sim="lost" title="No Bluetooth connection for 10 seconds">Lose connection</button></span></div>
 <section class="page act" id="p-workout">
  <div class="card live">
-  <h2>Live <span class="sp" id="tmname" translate="no"></span></h2>
+  <h2><span id="livet">Live</span> <span class="sp" id="tmname" translate="no"></span></h2>
   <div class="hero">
    <div class="big" id="speed">0.0<small>km/h</small></div>
    <div class="side"><div class="state" id="state">–</div><div class="note" id="phase">idle</div></div>
@@ -368,7 +368,7 @@ if(LG!=='en'){document.documentElement.lang=LG;
 
 <section class="page" id="p-programs">
  <div class="card"><h2>Programs <span class="sp"><button type="button" class="sm" id="b-pnew">New</button></span></h2>
-  <p class="note" style="margin-top:0">The bridge runs the program itself: no phone needed. Start, STOP and the safety settings work as for manual control; at the end the belt stops, or runs on (Settings → Workout).</p>
+  <p class="note" style="margin-top:0">The bridge runs the program itself: no phone needed. Start, STOP and the safety settings work as for manual control; at the end the belt pauses, stops or runs on (Settings → Workout).</p>
   <div class="plist" id="plist"></div>
   <div class="banner" id="pmsg" style="margin-top:8px"></div>
  </div>
@@ -449,6 +449,7 @@ repeat 4          ... lines ... end</pre>
 
 <section class="page" id="p-bridge">
  <div class="card"><h2>Status</h2><div class="kv" id="sys"></div>
+  <div class="banner" id="pwrmsg" style="margin-top:10px"></div>
   <div class="row" style="margin-top:12px"><button id="b-restart">Restart bridge</button><button onclick="location.href='/update'">Firmware update</button></div></div>
  <div class="card"><h2>Firmware</h2><div class="kv" id="upd"></div>
   <div class="row" style="margin-top:12px"><button id="b-updchk">Check now</button><button class="prim" id="b-updinst" style="display:none">Install</button></div>
@@ -506,9 +507,9 @@ repeat 4          ... lines ... end</pre>
    <div class="set"><div class="t"><label for="s-threshold_kmh">Threshold speed</label><div class="d">Your speed at “100 %” in Zwift workout files (.zwo).</div></div><div class="c"><div class="in"><input id="s-threshold_kmh" type="number" step="0.1" min="3" max="25"><span>km/h</span></div></div></div>
    <div class="set"><div class="t"><label for="s-incline_scale">Incline strength</label><div class="d">Scales the incline of every program, like a route's steepness: 50 % makes a 10 % hill 5 %. 100 % = as written.</div></div><div class="c"><div class="in"><input id="s-incline_scale" type="number" step="5" min="0" max="200" placeholder="100"><span>%</span></div></div></div>
    <div class="set"><div class="t"><label for="s-prog_manual">Your changes hold</label><div class="d">When you change the speed or incline during a program (on the treadmill, here, in Home Assistant or an app), the program leaves it until the next step. Off: ramps and heart-rate steps carry on setting the speed.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-prog_manual"><span></span></label></div></div>
-   <div class="set"><div class="t"><label for="s-prog_stop">Stop after a program</label><div class="d">On: the belt stops when a program is finished. Off: it keeps running, flat, at the speed below, until you press STOP.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-prog_stop"><span></span></label></div></div>
-   <div class="sub" data-dep="!prog_stop">
-   <div class="set"><div class="t"><label for="s-prog_end_kmh">Speed after a program</label><div class="d">For example a walking pace to cool down.</div></div><div class="c"><div class="in"><input id="s-prog_end_kmh" type="number" step="0.1" min="1" max="18"><span>km/h</span></div></div></div>
+   <div class="set"><div class="t"><label for="s-prog_end">After a program</label><div class="d">What the belt does when a program is finished. Pause: Resume goes on with the same workout, STOP ends and saves it (by itself after 10 minutes). Keep running: flat, at the speed below, until you press STOP.</div></div><div class="c"><select id="s-prog_end"><option value="pause">Pause</option><option value="stop">Stop</option><option value="run">Keep running</option></select></div></div>
+   <div class="sub" data-dep="!prog_end=stop">
+   <div class="set"><div class="t"><label for="s-prog_end_kmh">Speed after a program</label><div class="d">Used by Keep running, and when you resume after the pause. For example a walking pace to cool down.</div></div><div class="c"><div class="in"><input id="s-prog_end_kmh" type="number" step="0.1" min="1" max="18"><span>km/h</span></div></div></div>
    </div>
    <div class="set"><div class="t"><label for="s-run_power">Running power</label><div class="d">Estimated from speed, incline and weight. Sent to apps (FTMS) and Home Assistant.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-run_power"><span></span></label></div></div>
    <div class="sub" data-dep="run_power">
@@ -739,7 +740,10 @@ document.addEventListener('keydown',e=>{if(/INPUT|SELECT|TEXTAREA/.test(e.target
 // live data
 // After a pause on a treadmill without a pause of its own, its counters start at 0 again: the bridge's workout adds up.
 function metrics(j){const m=metrics0(j),c=j.stats&&j.stats.active&&j.stats.current;
- if(c){m.secs=Math.max(m.secs,c.time_s||0);m.dist=Math.max(m.dist,Math.round((c.km||0)*1000));m.kcal=Math.max(m.kcal,c.kcal||0)}return m}
+ if(c){m.secs=Math.max(m.secs,c.time_s||0);m.dist=Math.max(m.dist,Math.round((c.km||0)*1000));m.kcal=Math.max(m.kcal,c.kcal||0);m.steps=Math.max(m.steps,c.steps||0)}
+ // Belt still and no workout: the last one stays to be seen, until the next start.
+ const L=j.stats&&!j.stats.active&&j.stats.last;
+ if(L&&!m.speed&&j.control.phase==='idle'){m.last=true;m.secs=L.time_s;m.dist=Math.round(L.km*1000);m.kcal=L.kcal;m.steps=L.steps}return m}
 function metrics0(j){const f=j.ftms_data||{},s=j.fitshow_status||{},fr=o=>o.age_ms!==undefined&&o.age_ms<5000,F=fr(f)?f:{},X=fr(s)?s:{};
  return{speed:F.kmh??X.kmh??0,inc:F.incline_pct??X.incline??0,dist:F.distance_m??X.distance_raw??0,secs:F.seconds??X.seconds??0,
  kcal:F.kcal??X.kcal??0,hr:(j.hr_strap&&j.hr_strap.bpm)||F.hr||X.hr||0,steps:X.steps??0,state:X.state||(F.kmh>0?'running':'–'),src:[fr(f)?'FTMS':null,fr(s)?(j.brand||'FitShow'):null].filter(Boolean).join(' + ')}}
@@ -767,19 +771,22 @@ function render(j){S=j;const c=j.control,m=metrics(j);bigNumbers();lim=c.limits|
  const fs=j.fitshow_status||{},pb=$('prob');
  if(j.connected&&(fs.state_code===5||fs.state_code===6))banner(pb,fs.state_code===5?T('Treadmill FAULT{c}: check the console.',{c:fs.code!==undefined?' ('+T('code')+' '+fs.code+')':''}):'Safety key removed or treadmill in sleep mode.');
  else banner(pb,'');
- $('src').textContent=m.src?(T('Data')+': '+m.src+(j.app_connected?' · '+T('app connected through the bridge'):'')):'No live data';
+ $('livet').textContent=T(m.last?'Last workout':'Live');
+ $('src').textContent=m.src?T('Data')+': '+m.src+(j.app_connected?' · '+T('app connected through the bridge'):''):T('No live data');
  const arm=$('b-arm'),needArm=lim.require_arm!==false;arm.style.display=needArm?'':'none';$('armhint').style.display=needArm?'':'none';arm.classList.toggle('armed',c.armed);arm.textContent=c.armed?(T('Armed')+' '+fmtT(c.armed_left_s)):'Arm';
  $('b-start').disabled=!((c.armed||!needArm)&&c.phase==='idle'&&j.connected&&!j.app_connected);
  // now_*: the bridge's target, or your own value from the treadmill's buttons (control.cpp decides): the next tap counts from it
  if((running()||paused())&&Date.now()-dirty>4000){tSpeed=clampSp(c.now_kmh??c.target_kmh);tInc=clampIn(c.now_incline??c.target_incline);showTargets()}
  else if(extRun()&&Date.now()-dirty>4000){tSpeed=clampSp(c.now_kmh??m.speed);tInc=clampIn(c.now_incline??m.inc);showTargets()}
- const msg=$('msg');if(j.app_connected&&!running())banner(msg,T(appRun()?'App workout: speed and incline changes here are sent to the treadmill too.':'An app is connected: start the workout in the app.')+' '+T(!j.connected?'':j.stop_by==='console'?'This treadmill can only be stopped on its own console.':j.stop_by==='paddle'?'STOP here waits for a push on the treadmill\'s paddle.':'STOP works here too.'),'info');
+ const msg=$('msg');if(paused()&&(j.program||{}).paused_at_end)banner(msg,T('Program finished: {km} km in {t}. Resume goes on at {v} km/h, STOP ends the workout and saves it.',{km:(m.dist/1000).toFixed(2),t:fmtT(m.secs),v:(c.now_kmh??c.target_kmh).toFixed(1)}),'info');
+ else if(j.app_connected&&!running())banner(msg,T(appRun()?'App workout: speed and incline changes here are sent to the treadmill too.':'An app is connected: start the workout in the app.')+' '+T(!j.connected?'':j.stop_by==='console'?'This treadmill can only be stopped on its own console.':j.stop_by==='paddle'?'STOP here waits for a push on the treadmill\'s paddle.':'STOP works here too.'),'info');
  else if(msg.classList.contains('info'))banner(msg,'');
  if(!j._cached)hbWant=running();
  const kv=[['Treadmill',j.treadmill],['FitShow relay',j.relay],['Home Assistant',j.mqtt],['Zwift over Wi-Fi',j.dircon],['IP address',j.ip],['Wi-Fi signal',j.rssi+' dBm'],
-  ['Uptime',fmtT(j.uptime_s)],['Free memory',Math.round(j.heap/1024)+' kB'+(j.psram?' + PSRAM '+(j.psram.size/1048576).toFixed(1)+' MB ('+Math.round(j.psram.free/1024)+' kB '+T('free')+')':'')],['Firmware',j.version+' ('+j.build+')'],['Last control event',c.last_event],
+  ['Uptime',fmtT(j.uptime_s)],['Last start',j.start_reason],['Free memory',Math.round(j.heap/1024)+' kB'+(j.psram?' + PSRAM '+(j.psram.size/1048576).toFixed(1)+' MB ('+Math.round(j.psram.free/1024)+' kB '+T('free')+')':'')],['Firmware',j.version+' ('+j.build+')'],['Last control event',c.last_event],
   ['Limits',lim.max_kmh+' km/h · '+T('incline')+' '+lim.max_incline+' · '+(lim.max_run_s?lim.max_run_s/60+' min':T('no time limit'))+' · '+T('auto-stop')+' '+(lim.auto_stop===false?T('off'):lim.heartbeat_s+' s')]];
  $('sys').innerHTML=kv.map(([k,v])=>'<div>'+k+'</div><div>'+String(v??'–').replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</div>').join('');
+ banner($('pwrmsg'),/^brownout/.test(j.start_reason||'')?T('The bridge restarted because its power dropped for a moment. Try another USB charger (5 V, 1 A or more) with a short, good cable, directly in a wall socket.'):'');
  const ST=j.stats;if(ST){const hm=s=>(s/3600|0)+' h '+pad((s%3600)/60|0)+' min';
   $('st-km').innerHTML=ST.total_km.toFixed(1)+'<small>km</small>';$('sx-km').placeholder=ST.total_km.toFixed(1);$('sx-kcal').placeholder=Math.round(ST.total_kcal);$('sx-h').placeholder=Math.round(ST.total_time_s/3600);$('st-time').textContent=hm(ST.total_time_s);
   $('st-kcal').innerHTML=Math.round(ST.total_kcal)+'<small>kcal</small>';$('st-steps').textContent=ST.total_steps;$('st-wo').textContent=ST.workouts;
@@ -792,8 +799,12 @@ function render(j){S=j;const c=j.control,m=metrics(j);bigNumbers();lim=c.limits|
  if(tab==='workout')spark();if(tab==='graph')draw()}
 let hbWant=false;
 function sendHb(){if(!hbWant||Date.now()-okAt>4000)return;if(LV.ws&&LV.ws.readyState===1)LV.ws.send('hb');else fetch('/api/control/heartbeat',{method:'POST'}).catch(()=>{})}
-async function refresh(){if(LV.on&&Date.now()-okAt<4000)return;try{const r=await fetch('/api/status',{cache:'no-store'}),j=await r.json();render(j);okAt=Date.now();
- refresh.n=(refresh.n||0)+1;if(refresh.n%5===1)try{localStorage.setItem('tb-status',JSON.stringify(j))}catch(e){}}catch(e){}}
+// One request of a kind at a time, given up after 8 s: without this they pile up while the bridge restarts.
+const polling={};
+async function poll1(k,u,f){if(polling[k])return;polling[k]=1;const a=new AbortController(),t=setTimeout(()=>a.abort(),8000);
+ try{await f(await fetch(u,{cache:'no-store',signal:a.signal}))}catch(e){}finally{clearTimeout(t);polling[k]=0}}
+async function refresh(){if(LV.on&&Date.now()-okAt<4000)return;await poll1('status','/api/status',async r=>{const j=await r.json();render(j);okAt=Date.now();
+ refresh.n=(refresh.n||0)+1;if(refresh.n%5===1)try{localStorage.setItem('tb-status',JSON.stringify(j))}catch(e){}})}
 // live push (WebSocket on port 81): status every second and new log lines; polling takes over when it drops
 const LV={ws:null,on:false,fails:0};
 async function liveConnect(){if(!('WebSocket' in window)||location.protocol!=='http:')return;
@@ -801,8 +812,7 @@ async function liveConnect(){if(!('WebSocket' in window)||location.protocol!=='h
   const ws=new WebSocket('ws://'+location.hostname+':'+k.port+'/?t='+k.token+'&s='+logNext);LV.ws=ws;
   ws.onmessage=e=>{const d=e.data;if(d[0]==='S'){LV.on=true;LV.fails=0;try{const j=JSON.parse(d.slice(1));render(j);okAt=Date.now();
      refresh.n=(refresh.n||0)+1;if(refresh.n%5===1)localStorage.setItem('tb-status',d.slice(1))}catch(x){}}
-   else if(d[0]==='L'){const nl=d.indexOf('\n'),n=+d.slice(1,nl);if(n)logNext=n;const add=d.slice(nl+1).split('\n').filter(Boolean);
-     if(add.length){logLines=logLines.concat(add).slice(-800);renderLog()}}};
+   else if(d[0]==='L'){const nl=d.indexOf('\n');addLog(+d.slice(1,nl),d.slice(nl+1))}};
   ws.onclose=()=>{LV.on=false;LV.ws=null;LV.fails++;setTimeout(liveConnect,Math.min(60000,3000*LV.fails))}}
  catch(e){LV.fails++;setTimeout(liveConnect,Math.min(60000,5000*LV.fails))}}
 // charts
@@ -828,8 +838,12 @@ const logCls=l=>/fail|error|lost|refused|NOT /i.test(l)?'e':/CONTROL|STOP|START/
 function renderLog(){if(tab!=='log')return;const f=$('flt').value.toLowerCase(),el=$('log');
  el.innerHTML=logLines.filter(l=>!f||l.toLowerCase().includes(f)).map(l=>{const c=logCls(l),t=l.replace(/&/g,'&amp;').replace(/</g,'&lt;');
   return c?'<span class="'+c+'">'+t+'</span>':t}).join('\n');if($('follow').checked)el.scrollTop=el.scrollHeight}
-async function pollLog(){if(LV.on)return;try{const r=await fetch('/api/log?since='+logNext,{cache:'no-store'});const t=await r.text();const n=+r.headers.get('X-Log-Next');
- if(n)logNext=n;const add=t.split('\n').filter(Boolean);if(add.length){logLines=logLines.concat(add).slice(-800);renderLog()}}catch(e){}}
+// Lines up to number n (not included). Lines already shown are left out; after a restart of the bridge the numbers are very different.
+function addLog(n,t){const add=t.split('\n').filter(Boolean),old=logNext-(n-add.length);
+ if(!n||(n<=logNext&&logNext-n<5000))return;
+ if(old>0&&old<add.length)add.splice(0,old);
+ logNext=n;if(add.length){logLines=logLines.concat(add).slice(-800);renderLog()}}
+async function pollLog(){if(!LV.on)await poll1('log','/api/log?since='+logNext,async r=>addLog(+r.headers.get('X-Log-Next'),await r.text()))}
 $('flt').oninput=renderLog;
 // bridge
 // Treadmill report: text for a GitHub issue; "look inside" connects to one nearby device and lists its services
@@ -868,7 +882,7 @@ async function restart(){if(!confirm(T('Restart the bridge? The page reconnects 
 $('b-restart').onclick=restart;$('b-restart2').onclick=restart;
 // settings
 document.querySelectorAll('[data-sim]').forEach(b=>b.onclick=()=>post('/api/simulator?button='+b.dataset.sim));
-const SK=['simulator','weight_kg','run_power','threshold_kmh','incline_scale','prog_manual','prog_stop','prog_end_kmh','zwift_incline','zwift_intensity','dircon','require_arm','auto_stop','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','pod_enabled','pod_address','footpod','maint_km','maint_days','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid','web_login','debug','wifi_treadmill','strava_client_id','strava_auto','icu_auto','runalyze_auto','sporttracks_client_id','sporttracks_auto','smashrun_client_id','smashrun_auto','webhook_url','notify_type','notify_url','notify_user'];
+const SK=['simulator','weight_kg','run_power','threshold_kmh','incline_scale','prog_manual','prog_end','prog_end_kmh','zwift_incline','zwift_intensity','dircon','require_arm','auto_stop','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','pod_enabled','pod_address','footpod','maint_km','maint_days','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid','web_login','debug','wifi_treadmill','strava_client_id','strava_auto','icu_auto','runalyze_auto','sporttracks_client_id','sporttracks_auto','smashrun_client_id','smashrun_auto','webhook_url','notify_type','notify_url','notify_user'];
 const PW=['mqtt_password','wifi_password','admin_password','admin_password2','strava_client_secret','icu_api_key','runalyze_token','sporttracks_client_secret','smashrun_client_secret','notify_token'];
 // secrets are never sent to the page: only whether one is set (shown as the placeholder)
 const PWSET={mqtt_password:'mqtt_password_set',wifi_password:'wifi_password_set',strava_client_secret:'strava_secret_set',icu_api_key:'icu_key_set',
@@ -881,7 +895,8 @@ function unsaved(){const ch=SK.filter(k=>gv(k)!==snap[k]).concat(PW.filter(k=>k!
  const rows=new Set(ch.map(k=>$('s-'+k).closest('.set')));document.querySelectorAll('#p-settings .set').forEach(r=>r.classList.toggle('chg',rows.has(r)));
  document.querySelectorAll('#snav a').forEach(a=>{const c=$(a.dataset.s);a.classList.toggle('chg',!!(c&&c.querySelector('.set.chg')))});
  $('dirty').textContent=n?T(n>1?'{n} unsaved changes':'{n} unsaved change',{n}):T('No changes');$('sbar').classList.toggle('dirty',n>0);$('b-save').disabled=!n;$('b-reload').disabled=!n;return n}
-function deps(){document.querySelectorAll('[data-dep]').forEach(r=>{const k=r.dataset.dep,no=k[0]==='!';r.classList.toggle('off',$('s-'+(no?k.slice(1):k)).checked===no)})}
+// data-dep: only used when this switch is on; "!name" = off, "name=value" for a choice
+function deps(){document.querySelectorAll('[data-dep]').forEach(r=>{const k=r.dataset.dep,no=k[0]==='!',[n,v]=(no?k.slice(1):k).split('='),e=$('s-'+n);r.classList.toggle('off',(v===undefined?e.checked:e.value===v)===no)})}
 document.querySelectorAll('#snav a').forEach(a=>{a.appendChild(document.createElement('i'));a.onclick=e=>{e.preventDefault();const c=$(a.dataset.s);c.classList.add('open');c.scrollIntoView({behavior:'smooth',block:'start'})}});
 document.querySelectorAll('.scard.svc>h2').forEach(h=>{const sp=document.createElement('span');sp.className='sp';h.appendChild(sp);h.onclick=e=>{if(e.target.closest('a,button,input'))return;h.parentNode.classList.toggle('open');snavMark()}});
 // status of an upload service: dot in the menu + text in its folded header; open the ones that are set up (once)
@@ -1183,7 +1198,7 @@ function drawRun(){if(!PLAN||PPOS==null)return;const v=planView();if(tab==='work
 for(const id of ['pchart','tm-pchart'])$(id).onclick=()=>{ZOOM=!ZOOM;localStorage.setItem('tb-zoom',ZOOM?'1':'0');drawRun();toast(ZOOM?'Zoomed in: the next 8 minutes':'The whole program')};
 // The last 10 s of a step, over the chart: what comes next.
 function countdown(P){let t='';const run=S&&S.control&&S.control.phase==='running',v=S?metrics(S).speed:0,left=P.left_s||(P.left_m&&v>=1?Math.ceil(P.left_m/v*3.6):0);
- if(run&&PLAN&&left>0&&left<=10){const g=PLAN.seg[P.step];const what=g?stepTxt(g)[1]:P.end_kmh===undefined?'':P.end_kmh>0?P.end_kmh.toFixed(1)+' km/h · 0 %':T('The belt stops');
+ if(run&&PLAN&&left>0&&left<=10){const g=PLAN.seg[P.step];const what=g?stepTxt(g)[1]:P.end_kmh===undefined?'':P.end_kmh>0?P.end_kmh.toFixed(1)+' km/h · 0 %':T(P.end_pause?'The belt pauses':'The belt stops');
   if(what){const n=g?(g.s0??v):P.end_kmh,up=n>v+.25?'▲ ':n<v-.25?'▼ ':'';t='<span>'+up+escH(what)+'</span><b>'+T('in {s} s',{s:left})+'</b>'}}
  const e=$('pcd'),c=$('pchart');for(const x of [e,$('tm-cd')]){x.classList.toggle('on',!!t);if(x._t!==t)x.innerHTML=x._t=t}
  if(t){e.style.top=c.offsetTop+'px';e.style.height=c.offsetHeight+'px'}}
@@ -1240,7 +1255,9 @@ async function loadProgs(){try{const j=await (await fetch('/api/programs',{cache
  $('plist').querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>progStart('id='+b.dataset.go));
  $('plist').querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>progEdit(b.dataset.ed));
  $('plist').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>progDel(b.dataset.del));progMinis()}catch(e){banner($('pmsg'),'Could not load the programs')}}
-async function progStart(q){const r=await api('/api/program/start?'+q);if(!r.ok)return banner($('pmsg'),r.error);banner($('pmsg'),'');show('workout');refresh()}
+// After a program the belt is paused: that workout is ended first.
+async function progStart(q){if(paused()&&(S.program||{}).paused_at_end){await post('/api/control/stop');for(let i=0;i<20&&S.control.phase!=='idle';i++){await new Promise(r=>setTimeout(r,500));refresh()}}
+ const r=await api('/api/program/start?'+q);if(!r.ok)return banner($('pmsg'),r.error);banner($('pmsg'),'');show('workout');refresh()}
 async function progEdit(id){try{const r=await fetch('/api/program?id='+encodeURIComponent(id),{cache:'no-store'});if(!r.ok)throw 0;
  $('pg-text').value=await r.text();pgCheck();$('pg-id').textContent=id;pgFitBtn();progEdit.id=id;banner($('pgmsg'),'');$('pg-sum').textContent='';
  $('pg-text').scrollIntoView({behavior:'smooth',block:'center'})}catch(e){banner($('pgmsg'),'Could not load the program')}}
@@ -1329,7 +1346,7 @@ function renderTablet(j){if(!$('tm').classList.contains('open'))return;const m=m
  $('tm-name').textContent=!j.connected?'treadmill not connected':j.simulator?'SIMULATOR':'';
  $('tm-spd').innerHTML=(run?shownSp(m):tSpeed).toFixed(1)+'<small>'+(run||paused()?'km/h':'km/h start')+'</small>';
  $('tm-time').textContent=fmtT(m.secs);
- const st=$('tm-st');st.textContent=paused()&&!run?T('paused'):run?T('running')+' · '+T('control')+' '+T(c.phase):(j.connected?T('ready'):'–');st.className='st'+(run?' run':'');
+ const st=$('tm-st');st.textContent=paused()&&!run?T((j.program||{}).paused_at_end?'Program finished':'paused'):m.last?T('Last workout'):run?T('running')+' · '+T('control')+' '+T(c.phase):(j.connected?T('ready'):'–');st.className='st'+(run?' run':'');
  $('tm-dist').innerHTML=(m.dist/1000).toFixed(2)+'<small>km</small>';$('tm-pace').innerHTML=fmtPace(m.speed)+'<small>/km</small>';
  $('tm-hr').innerHTML=(m.hr||'–')+'<small>bpm</small>';$('tm-kcal').innerHTML=m.kcal+'<small>kcal</small>';
  $('tm-inc').innerHTML=(run?shownIn(m):tInc).toFixed(0)+'<small>%</small>';$('tm-inct').classList.toggle('noinc',!lim.max_incline);document.querySelectorAll('#tm .incb').forEach(b=>b.classList.toggle('noinc',!lim.max_incline));$('tm-steps').textContent=m.steps;

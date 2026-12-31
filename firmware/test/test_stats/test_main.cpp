@@ -22,6 +22,7 @@ bool treadmillSimulated() { return false; }
 bool treadmillLastStatus(fitshow::Status& s, uint32_t& age) { return s = gStatus, age = gNow - gStatusAt, gHaveStatus; }
 bool treadmillLastFtms(ftms::TreadmillData& t, uint32_t& age) { return t = gData, age = gNow - gDataAt, gHaveData; }
 bool controlInPause() { return false; }
+bool controlPauseEnded() { return false; }
 bool hrBpm(uint8_t&) { return false; }
 void stravaWorkoutFinished(uint32_t, uint32_t) { gUploads++; }
 void stravaForget(uint32_t) {}

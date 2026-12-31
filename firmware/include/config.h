@@ -34,6 +34,9 @@
 #ifndef PAUSE_MAX_MIN
 #define PAUSE_MAX_MIN 30         // a pause longer than this becomes a stop (the workout ends)
 #endif
+#ifndef PROGRAM_PAUSE_MIN
+#define PROGRAM_PAUSE_MIN 10     // the pause after a program: shorter, as you may just have walked away
+#endif
 
 #ifndef TEST_ARM_S
 #define TEST_ARM_S 600            // a START must come within 10 min of arming; a running belt is NOT stopped when it expires

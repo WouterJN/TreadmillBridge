@@ -18,7 +18,8 @@
 //   only repeated when nothing happens: a second one while the belt slows down can end the workout in the treadmill,
 //   with its display back at 0. A pause that the treadmill does not accept becomes a real stop.
 // - Paused: kept by the bridge also for treadmills without a pause of their own (they stop and reset their
-//   counters; the resume sends the full start again and the statistics add up). After PAUSE_MAX_MIN = stop.
+//   counters; the resume sends the full start again and the statistics add up). After PAUSE_MAX_MIN = stop
+//   (after a program: PROGRAM_PAUSE_MIN).
 // Belt state comes from the treadmill's own report (beltReport), never from what the bridge sent.
 
 #include "control.h"
@@ -60,6 +61,8 @@ bool gStopPause = false;     // the Stopping phase is a pause, not a stop
 bool gResuming = false;      // Starting after a real (state 10) pause: no user data, the treadmill keeps its counters
 bool gResumed = false;       // Starting after any pause (keeps the run time)
 uint32_t gPausedSince = 0;
+uint32_t gPauseMaxMs = PAUSE_MAX_MIN * 60000UL;  // this pause becomes a stop after so long
+bool gPauseEnded = false;    // see controlPauseEnded()
 bool gWasMoving = false;     // a pause only counts if the belt was running
 float gLastSpeed = 0;        // last speed seen while the belt moved outside the bridge's control (console, app)
 int gLastIncline = 0;
@@ -72,6 +75,7 @@ const char* protoName(Proto p) { return p == Proto::FitShow ? "fitshow" : p == P
 void setPhase(Phase p) {
   gPhase = p;
   gPhaseSince = millis();
+  if (p == Phase::Idle || p == Phase::Running) gPauseMaxMs = PAUSE_MAX_MIN * 60000UL;
 }
 
 void event(const String& e) {
@@ -432,6 +436,7 @@ void controlStop(bool pause, const char* reason) {
     gTargetSpeed = clampSpeed(spd);
     gTargetIncline = clampIncline(inc);
   }
+  if (!pause && gPhase == Phase::Paused) gPauseEnded = true;
   gStopPause = pause;
   gResuming = false;
   gStopTries = 0;
@@ -439,6 +444,20 @@ void controlStop(bool pause, const char* reason) {
   setPhase(Phase::Stopping);
   sendStop();
   event(String(pause ? "PAUSE" : "STOP") + " (" + reason + ")");
+}
+
+void controlPauseAfterProgram(float resumeKmh) {
+  controlStop(true, "program finished");
+  if (gPhase != Phase::Stopping) return;
+  gTargetSpeed = clampSpeed(resumeKmh);
+  gTargetIncline = 0;
+  gPauseMaxMs = PROGRAM_PAUSE_MIN * 60000UL;
+}
+
+bool controlPauseEnded() {
+  const bool ended = gPauseEnded;
+  gPauseEnded = false;
+  return ended;
 }
 
 // Runs every loop: follows the belt, repeats stops, runs the safety checks. See the phases at the top.
@@ -557,7 +576,7 @@ void controlLoop() {
       gLastHeartbeat = now;
       gStopTries = 0;
       event("resumed at the treadmill");
-    } else if (now - gPausedSince > PAUSE_MAX_MIN * 60000UL) {
+    } else if (now - gPausedSince > gPauseMaxMs) {
       controlStop(false, "paused too long");
     }
     return;  // the belt is still: no heartbeat needed

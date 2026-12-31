@@ -1,5 +1,6 @@
 #include "log.h"
 
+#include <esp_random.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <stdarg.h>
@@ -11,7 +12,10 @@ static constexpr size_t kLineLen = 160;
 static bridge::LineRing<6144> gRing;
 static SemaphoreHandle_t gMutex = nullptr;
 
-void logInit() { gMutex = xSemaphoreCreateMutex(); }
+void logInit() {
+  gRing.startAt(0x10000 + (esp_random() & 0x3FFFFFFF));
+  gMutex = xSemaphoreCreateMutex();
+}
 
 // printf-style; prefixed with the uptime ("  123.456 ..."). Safe from any task (the BLE task logs too).
 void logf(const char* fmt, ...) {

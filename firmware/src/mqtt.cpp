@@ -311,7 +311,9 @@ void publishState() {
   bool haveT = treadmillLastFtms(t, ageT) && ageT < 5000;
   bool haveS = treadmillLastStatus(s, ageS) && ageS < 5000;
   bool conn = treadmillConnected();
-  const Workout* cur = statsCurrentWorkout();  // for what the treadmill does not send
+  // For what the treadmill does not send; and many treadmills begin at 0 again after a pause: the workout goes on.
+  const Workout none, *now = statsCurrentWorkout();
+  const Workout& cur = now ? *now : none;
 
   float speed = haveT && t.hasSpeed ? t.speedKmh : (haveS ? s.speedKmh() : 0);
   uint8_t strap = 0;
@@ -321,10 +323,10 @@ void publishState() {
          "\"steps\":%,\"fs_state\":\"%\"",
       {onOff(conn), onOff(relayAppInControl()), onOff(speed > 0), {speed, 2},
        {haveT && t.hasIncline ? t.inclinePct : (haveS ? (float)s.incline : 0), 1},
-       haveT && t.hasDistance ? t.distanceM : haveS ? s.distanceRaw : cur ? cur->distanceM : 0,
-       haveT && t.hasElapsed ? t.elapsedS : haveS ? s.seconds : cur ? cur->timeS : 0,
-       haveT && t.hasEnergy ? t.kcalTotal : (haveS ? s.kcal : 0), hrBpm(strap) ? strap : (haveT && t.hasHeartRate ? t.heartRate : (haveS ? s.heartRate : 0)),
-       haveS ? s.steps : 0, !conn ? "disconnected" : haveS ? fitshow::stateName(s.state) : "unknown"});
+       max<uint32_t>(cur.distanceM, haveT && t.hasDistance ? t.distanceM : haveS ? s.distanceRaw : 0),
+       max<uint32_t>(cur.timeS, haveT && t.hasElapsed ? t.elapsedS : haveS ? s.seconds : 0),
+       max<uint32_t>(cur.kcal, haveT && t.hasEnergy ? t.kcalTotal : haveS ? s.kcal : 0), hrBpm(strap) ? strap : (haveT && t.hasHeartRate ? t.heartRate : (haveS ? s.heartRate : 0)),
+       max<uint32_t>(cur.steps, haveS ? s.steps : 0), !conn ? "disconnected" : haveS ? fitshow::stateName(s.state) : "unknown"});
   const Totals& tot = statsTotals();
   const Workout& lw = statsLastWorkout();
   // (always published, 0 until the first workout, so HA templates never see a missing key)

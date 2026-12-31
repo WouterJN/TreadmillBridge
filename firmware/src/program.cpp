@@ -33,6 +33,7 @@ float gSentSpeed = -1;
 int gSentIncline = -1000;
 size_t gSentIdx = SIZE_MAX;
 String gLast = "";        // how the last program ended
+bool gPausedAtEnd = false;  // it is over and the belt waits in the pause after it
 bool gInclProg = false;   // a step has set the incline (before that the incline is the treadmill's own: not scaled)
 // "Your changes hold" (setting prog_manual): speed / incline of your own, kept until the next step.
 bool gHoldS = false, gHoldI = false;
@@ -323,6 +324,7 @@ void programSetup() {
 bool programActive() { return gActive; }
 
 void programLoop() {
+  if (gPausedAtEnd && !controlInPause()) gPausedAtEnd = false;  // resumed, or stopped
   if (!gActive) return;
   uint32_t now = millis();
   static uint32_t last = 0;
@@ -339,11 +341,13 @@ void programLoop() {
     gStarted = true;
     if (gRun.done()) {
       String err;
-      // Setting "Stop after a program" off: run on at the chosen speed, flat. The belt stays under the bridge's
-      // control (page, limits, auto-stop), and STOP ends it.
-      if (!cfg.progStop && controlSetTarget(cfg.progEndKmh, 0, err, true))
+      // Setting "After a program". Run on: at the chosen speed, flat. The belt stays under the bridge's control (page,
+      // limits, auto-stop), and STOP ends it. Pause: the workout can go on for a while, or STOP ends it.
+      if (cfg.progEnd == PROG_RUN && controlSetTarget(cfg.progEndKmh, 0, err, true))
         return finish("finished: " + String(gProg.name.c_str()) + ", the belt runs on at " + String(controlTargetSpeed(), 1) + " km/h");
-      controlStop(false, "program finished");
+      if (cfg.progEnd == PROG_PAUSE) controlPauseAfterProgram(cfg.progEndKmh);
+      else controlStop(false, "program finished");
+      gPausedAtEnd = cfg.progEnd == PROG_PAUSE;
       return finish("finished: " + String(gProg.name.c_str()));
     }
     bool stepChanged = gRun.index() != gSentIdx;
@@ -404,14 +408,14 @@ String programStateText() {
 }
 
 void programJson(String& j) {
-  put(j, "{\"active\":%,\"last\":\"%\"", {gActive, esc(gLast)});
+  put(j, "{\"active\":%,\"last\":\"%\",\"paused_at_end\":%", {gActive, esc(gLast), gPausedAtEnd});
   size_t i = gRun.index();
   if (gActive) {
     put(j, ",\"id\":\"%\",\"name\":\"%\",\"step\":%,\"steps\":%,\"left_s\":%,\"left_m\":%,\"elapsed_s\":%,\"total_s\":%,\"total_m\":%,"
-           "\"distance_m\":%,\"target_kmh\":%,\"target_incline\":%,\"incline_scale\":%,\"end_kmh\":%,\"hold\":\"%\"",
+           "\"distance_m\":%,\"target_kmh\":%,\"target_incline\":%,\"incline_scale\":%,\"end_kmh\":%,\"end_pause\":%,\"hold\":\"%\"",
         {gId, esc(gProg.name), i + 1, gProg.steps.size(), gRun.stepLeftS(), gRun.stepLeftM(), gRun.elapsedS(), gProg.totalS,
          gProg.totalM, (uint32_t)gRun.distanceM(), {effSpeed(), 1}, effIncline(), cfg.inclineScale,
-         {cfg.progStop ? 0.0f : min(cfg.progEndKmh, controlMaxSpeed()), 1},
+         {cfg.progEnd == PROG_RUN ? min(cfg.progEndKmh, controlMaxSpeed()) : 0.0f, 1}, cfg.progEnd == PROG_PAUSE,
          gHoldS && gHoldI ? "both" : gHoldS ? "speed" : gHoldI ? "incline" : ""});
     if (i < gProg.steps.size() && gProg.steps[i].hr) put(j, ",\"hr_target\":%", {gProg.steps[i].hr});
     if (i + 1 < gProg.steps.size()) {

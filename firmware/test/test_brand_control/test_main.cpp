@@ -148,7 +148,7 @@ void test_pitpat_with_frames() { workouts(); }
 void test_pitpat_without_frames() { workouts(); }
 
 // A treadmill that answers our requests (67) and also sends a short status by itself (66) that is a little behind.
-static void status(uint8_t start, uint8_t len, uint32_t m, uint32_t ms) {
+static void status(uint8_t start, uint8_t len, uint32_t m, uint32_t ms, uint16_t steps = 0) {
   tmi::Packet p = {};
   p.src = SRC_BRAND;
   p.len = len;
@@ -159,6 +159,7 @@ static void status(uint8_t start, uint8_t len, uint32_t m, uint32_t ms) {
   for (int i = 0; i < 4; i++) d[7 + i] = (uint8_t)(m >> (24 - 8 * i)), d[20 + i] = (uint8_t)(ms >> (24 - 8 * i));
   d[25] = 37;
   d[26] = 0x08;
+  if (start == 0x67) d[43] = (uint8_t)(steps >> 8), d[44] = (uint8_t)steps;
   for (int i = 1; i < len - 2; i++) d[len - 2] ^= d[i];
   d[len - 1] = 0x43;
   tmi::brHandle(p);
@@ -180,6 +181,20 @@ void test_pitpat_short_status_stands_in() {
   status(0x67, 65, 24, 24000);
   TEST_ASSERT_EQUAL(24, tmi::gLastStatus.distanceRaw);
 }
+// The short status has no steps: the last number stays, so the next answer does not count them again.
+void test_pitpat_steps_without_answers() {
+  status(0x67, 65, 30, 30000, 41);
+  TEST_ASSERT_EQUAL(41, tmi::gLastStatus.steps);
+  gNow += 3000;
+  status(0x66, 53, 33, 33000);
+  TEST_ASSERT_EQUAL(33, tmi::gLastStatus.distanceRaw);
+  TEST_ASSERT_EQUAL(41, tmi::gLastStatus.steps);
+  gNow += 1000;
+  status(0x66, 53, 0, 1000);  // a new workout: not those of the one before
+  TEST_ASSERT_EQUAL(0, tmi::gLastStatus.steps);
+  status(0x67, 65, 1, 2000, 2);
+  TEST_ASSERT_EQUAL(2, tmi::gLastStatus.steps);
+}
 
 int main(int, char**) {
   cfg.maxSpeed = 18;
@@ -192,5 +207,6 @@ int main(int, char**) {
   gFramed = false;
   RUN_TEST(test_pitpat_without_frames);
   RUN_TEST(test_pitpat_short_status_stands_in);
+  RUN_TEST(test_pitpat_steps_without_answers);
   return UNITY_END();
 }

@@ -9,7 +9,7 @@
 //   status request  6A 05 FD F8 43, on some models wrapped as 4D 00 <counter> 05 6A 05 FD F8 43
 //   status          68 (or 67, 66) <len> … <xor> 43 (in a notification, possibly after a 4-byte 4D 00 <counter> <len> header)
 //                   big-endian: [3..4] speed 0.001 km/h, [7..10] distance m, [11] incline, [13] heart rate,
-//                   [14..17] steps, [18..19] kcal, [20..23] time (ms from firmware 20 on, else s), [25] firmware,
+//                   [14..17] steps (the 65-byte 67 status: [43..44]), [18..19] kcal, [20..23] time (ms from firmware 20 on, else s), [25] firmware,
 //                   [26] flags (bits 3-4: 11 starting, 01 running, 10 paused, 00 stopped);
 //                   xor = byte 1 ^ … ^ byte len-3
 //   command        6A 17 00 00 00 00 <speed BE 0.001 km/h> <ramp s: 1 start, 5 change> <incline> <weight kg> 00

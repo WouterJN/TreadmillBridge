@@ -9,6 +9,7 @@
 
 #include "json.h"
 #include "log.h"
+#include "relay.h"
 #include "pod.h"
 #include "settings.h"
 
@@ -124,6 +125,7 @@ void hrLoop() {
   if (gConnecting || podConnecting() || (int32_t)(now - gNextTry) < 0 || bleScansPaused()) return;
   Cand c;
   if (findCandidate(cfg.hrAddr, c) && now - c.seenAt < 30000) {
+    if (!relayRoomForSensor()) return;
     gNextTry = now + 15000;
     gName = c.name.c_str();
     gAddr = cfg.hrAddr;

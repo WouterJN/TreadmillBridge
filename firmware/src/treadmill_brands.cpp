@@ -401,6 +401,8 @@ void brHandle(const Packet& p) {
       const uint32_t now = millis();
       if (start != brands::pitpat::kStartShort) gPitpatAnswerAt = now ? now : 1;
       else if (gPitpatAnswerAt && now - gPitpatAnswerAt < 2500) break;
+      // The short status has no steps: the last known number stays, or the steps after it would count twice.
+      else if (r.seconds >= gBrLast.seconds && r.distM >= gBrLast.distM) r.steps = gBrLast.steps;
       brReading(r);
       break;
     }

@@ -241,6 +241,10 @@ void test_cadence() {
   for (int i = 0; i < 12; i++) v = c.update(1040, 27000 + i * 1000);
   TEST_ASSERT_EQUAL(0, v);  // stopped
   TEST_ASSERT_EQUAL(0, c.update(5, 40000));  // counter went back: starts over
+  TEST_ASSERT_EQUAL(0, rscCadence(0));       // one leg
+  TEST_ASSERT_EQUAL(60, rscCadence(120));
+  TEST_ASSERT_EQUAL(38, rscCadence(75));
+  TEST_ASSERT_EQUAL(128, rscCadence(255));
 }
 
 // ---------- Strava ----------
@@ -442,6 +446,21 @@ static void test_line_ring() {
   r.add(std::string(300, 'y').c_str());  // too long: cut
   TEST_ASSERT_EQUAL(32 + 1, ringRead(r, r.next() - 1, 100, n).size());
   TEST_ASSERT_EQUAL_STRING(ringRead(r, 0, 1000, n).c_str(), ringRead(r, 99999, 1000, n).c_str());  // page from before a restart
+}
+
+// The numbers begin elsewhere at every start: a page from before the restart gets the first lines too.
+static void test_line_ring_restart() {
+  bridge::LineRing<64> r;
+  uint32_t n = 0;
+  r.startAt(70000);
+  TEST_ASSERT_EQUAL_STRING("", ringRead(r, 0, 100, n).c_str());
+  for (const char* s : {"start reason", "two", "three"}) r.add(s);
+  TEST_ASSERT_EQUAL_STRING("start reason\ntwo\nthree\n", ringRead(r, 2, 100, n).c_str());  // it had 2 lines of the old log
+  TEST_ASSERT_EQUAL(70003, n);
+  TEST_ASSERT_EQUAL_STRING("", ringRead(r, n, 100, n).c_str());
+  TEST_ASSERT_EQUAL_STRING("three\n", ringRead(r, 70002, 100, n).c_str());
+  r.startAt(5);  // only before the first line
+  TEST_ASSERT_EQUAL(70003, r.next());
 }
 
 static size_t trackRoundTrip(const std::vector<bridge::TrackSample>& v, uint16_t every) {
@@ -677,6 +696,7 @@ int main(int, char**) {
   RUN_TEST(test_strava_code);
   RUN_TEST(test_strava_misc);
   RUN_TEST(test_line_ring);
+  RUN_TEST(test_line_ring_restart);
   RUN_TEST(test_track_codec);
   RUN_TEST(test_tcx_numbers);
   RUN_TEST(test_text);

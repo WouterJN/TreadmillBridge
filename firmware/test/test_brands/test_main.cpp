@@ -109,6 +109,28 @@ void test_pitpat_parse_long() {
   TEST_ASSERT_FALSE(pitpat::parse(d, 64, r));  // cut off
 }
 
+// The same treadmill with a moving belt, as captured: 1.5 km/h, 132 m, 10 kcal, 312 s. Its steps are in bytes 43-44.
+void test_pitpat_long_steps() {
+  const uint8_t seen[45] = {0x67, 0x41, 0x00, 0x05, 0xDC, 0x05, 0xDC, 0x00, 0x00, 0x00, 0x84, 0x00, 0x00, 0x00, 0x00,
+                            0x00, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x04, 0xC2, 0xC0, 0x29, 0x25, 0x09, 0x17, 0x70, 0x00,
+                            0x05, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0x03, 0x1D, 0x01, 0x86};
+  uint8_t d[65] = {};
+  memcpy(d, seen, sizeof(seen));
+  withXor(d);
+  Reading r;
+  TEST_ASSERT_TRUE(pitpat::parse(d, sizeof(d), r));
+  TEST_ASSERT_EQUAL(3, r.state);
+  TEST_ASSERT_EQUAL(150, r.speed100);
+  TEST_ASSERT_EQUAL(132, r.distM);
+  TEST_ASSERT_EQUAL(10, r.kcal);
+  TEST_ASSERT_EQUAL(312, r.seconds);
+  TEST_ASSERT_EQUAL(390, r.steps);
+  d[17] = 7;  // a model that has them in the usual place
+  withXor(d);
+  TEST_ASSERT_TRUE(pitpat::parse(d, sizeof(d), r));
+  TEST_ASSERT_EQUAL(7, r.steps);
+}
+
 // What a PitPat treadmill with firmware 37 sends by itself every second: 53 bytes, starting with 66, with its serial number.
 static void shortStatus(uint8_t* d, uint16_t mmS, uint32_t m, uint32_t ms) {
   memset(d, 0, 53);
@@ -138,6 +160,7 @@ void test_pitpat_parse_short() {
   TEST_ASSERT_EQUAL(171, r.distM);
   TEST_ASSERT_EQUAL(413, r.seconds);
   TEST_ASSERT_EQUAL(12, r.kcal);
+  TEST_ASSERT_EQUAL(0, r.steps);  // bytes 43-44 are part of the serial number here
   TEST_ASSERT_EQUAL(600, r.maxSpeed100);
   d[8] ^= 1;  // broken checksum
   TEST_ASSERT_FALSE(pitpat::parse(d, sizeof(d), r));
@@ -932,6 +955,7 @@ int main() {
   RUN_TEST(test_pitpat_request);
   RUN_TEST(test_pitpat_parse);
   RUN_TEST(test_pitpat_parse_long);
+  RUN_TEST(test_pitpat_long_steps);
   RUN_TEST(test_pitpat_parse_short);
   RUN_TEST(test_pitpat_hide_serial);
   RUN_TEST(test_sperax_frame);

@@ -5,11 +5,13 @@
 struct File {
   operator bool() const { return false; }
   size_t write(const uint8_t*, size_t) { return 0; }
+  size_t print(const char*) { return 0; }
   void close() {}
 };
 struct NoFileSystem {
   bool begin(bool) { return false; }
   bool exists(const char*) { return false; }
+  bool exists(const String&) { return false; }
   bool mkdir(const char*) { return false; }
   bool remove(const String&) { return false; }
   File open(const String&, const char*) { return File(); }

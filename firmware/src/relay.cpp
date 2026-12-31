@@ -2,7 +2,8 @@
 //
 // - Advertising: the treadmill's own advertisement (captured while scanning, name replaced by the bridge name),
 //   plus FTMS / footpod in the scan response when needed. Only while the treadmill is connected; again after an
-//   app leaves.
+//   app leaves. Slower while something is connected: the radio is shared with those connections and Wi-Fi.
+// - Watches that only read the footpod stay connected for a while when the treadmill drops out; apps are let go.
 // - GATT: 180A (values copied from the treadmill), FitShow FFF0 (FFF1 notify / FFF2 write), FTMS 0x1826, and
 //   optionally Heart Rate 0x180D (strap), RSC 0x1814 (the bridge as a footpod) and the Wahoo run service (Zwift).
 // - Two FTMS modes: passthrough (the treadmill's FTMS 1:1, relayFromTreadmill) or translated (gEmulate: FTMS made
@@ -76,8 +77,42 @@ int bleSlotsUsed() {
   return gAppConnections + (treadmillConnected() ? 1 : 0) + (hrConnected() ? 1 : 0) + (podConnected() ? 1 : 0);
 }
 
+// Which connections only read the footpod: sports watches. They do not run the belt, so START and programs stay allowed.
+// A watch subscribes to the footpod, or is paired and comes back without subscribing again. Whoever subscribes to the
+// treadmill's own data or writes a command is an app. One bit per connection handle; written by the BLE task, read by
+// the loop. Only cleared when the connection ends: the library may report a subscription or the pairing before it
+// reports the connection itself.
+std::atomic<uint32_t> gReadsFootpod{0}, gUsesTreadmill{0}, gPaired{0};
+uint32_t bitOf(uint16_t handle) { return handle < 32 ? 1u << handle : 0; }
+uint32_t connBit(const NimBLEConnInfo& i) { return bitOf(i.getConnHandle()); }
+uint32_t watches() { return (gReadsFootpod.load() | gPaired.load()) & ~gUsesTreadmill.load(); }
+
+// The Bluetooth connection as the other side set it up: for the log.
+String linkText(const NimBLEConnInfo& i) {
+  return "interval " + String(i.getConnInterval() * 1.25f, 1) + " ms, given up after " + String(i.getConnTimeout() / 100.0f, 1) +
+         " s without contact";
+}
+
+// Sports watches: asked once per connection for more time without contact before it is given up, and a calm interval.
+// Only a request: the watch decides. When it twice leaves instead of answering, it is not asked again until a restart.
+constexpr uint16_t kLinkTimeoutWatch = 600;               // 10 ms
+constexpr uint32_t kAskAfterMs = 5000, kAskFailMs = 60000;  // after pairing and discovery; the answer takes 40 s at most
+std::atomic<uint32_t> gFresh{0}, gAsked{0}, gAnswered{0}, gAskedAt{0};
+std::atomic<int> gNoAnswer{0};  // in a row
+
+void askWatch(uint16_t handle) {
+  const NimBLEConnInfo i = gServer->getPeerInfoByHandle(handle);
+  gAsked |= bitOf(handle);
+  if (gNoAnswer >= 2 || i.getConnTimeout() == 0 || i.getConnTimeout() >= 500) return;
+  const uint16_t lo = max<uint16_t>(i.getConnInterval(), 24), hi = max<uint16_t>(lo, 80);  // 30-100 ms, or what it has
+  gAnswered &= ~bitOf(handle);
+  gAskedAt = millis();
+  logf("RELAY: asking the watch for %.1f s without contact (now %.1f s)", kLinkTimeoutWatch / 100.0f, i.getConnTimeout() / 100.0f);
+  gServer->updateConnParams(handle, lo, hi, i.getConnLatency() <= 4 ? i.getConnLatency() : 0, kLinkTimeoutWatch);
+}
+
 // The bridge as a footpod for sports watches (setting footpod): once a second speed and distance from the treadmill,
-// cadence from its step counter.
+// cadence from its step counter. While the treadmill is away: speed 0 and the last distance.
 void footpodLoop() {
   static uint32_t last = 0;
   if (!gRscMeasure || gAppConnections == 0 || millis() - last < 1000) return;
@@ -90,12 +125,28 @@ void footpodLoop() {
   float kmh = haveT && t.hasSpeed ? t.speedKmh : (haveS ? s.speedKmh() : 0);
   bool haveDist = (haveT && t.hasDistance) || haveS;
   uint32_t dist = haveT && t.hasDistance ? t.distanceM : (haveS ? s.distanceRaw : 0);
+  static bool hadDist = false;
+  static uint32_t lastDist = 0;
+  if (haveDist) hadDist = true, lastDist = dist;
   uint8_t cadence = haveS ? gCadence.update(s.steps, millis()) : 0;
   if (kmh <= 0) cadence = 0;
   uint8_t m[8];
-  size_t n = bridge::rscMeasurement(kmh, cadence, haveDist, dist, m);
+  size_t n = bridge::rscMeasurement(kmh, bridge::rscCadence(cadence), hadDist, lastDist, m);
   gRscMeasure->setValue(m, n);
-  gRscMeasure->notify();
+  gRscMeasure->notify();  // to those that subscribed
+
+  static uint32_t since[32] = {0};  // when a connection turned out to be a watch
+  for (uint16_t h : gServer->getPeerDevices()) {
+    const uint32_t bit = bitOf(h);
+    if (!bit) continue;
+    if (gFresh.fetch_and(~bit) & bit) since[h] = 0;
+    if (!(watches() & bit)) continue;
+    if (!since[h]) since[h] = last ? last : 1;
+    const uint32_t known = last - since[h];
+    // A paired watch that came back does not always subscribe again, and leaves when nothing comes.
+    if (!(gReadsFootpod & bit) && known >= 2000) gRscMeasure->notify(m, n, h);
+    if (!(gAsked & bit) && known >= kAskAfterMs) askWatch(h);
+  }
 }
 
 bool anyClient() { return gAppConnections > 0 || dirconConnected(); }
@@ -337,18 +388,18 @@ String hex(const uint8_t* d, size_t n) {
   return String(buf);
 }
 
-// Which connections only read the footpod: sports watches. They do not run the belt, so START and programs stay allowed.
-// Whoever subscribes to the treadmill's own data or writes a command is an app. One bit per connection handle; written
-// by the BLE task, read by the loop.
-std::atomic<uint32_t> gReadsFootpod{0}, gUsesTreadmill{0};
-uint32_t connBit(const NimBLEConnInfo& i) { return i.getConnHandle() < 32 ? 1u << i.getConnHandle() : 0; }
+// Bluetooth addresses in the log: logs are posted in public, half of it is enough to tell devices apart.
+String peer(const NimBLEConnInfo& i) {
+  const std::string a = i.getAddress().toString();
+  return a.size() == 17 ? String("xx:xx:xx") + a.substr(8).c_str() : String(a.c_str());
+}
 
 class SubscribeCallbacks : public NimBLECharacteristicCallbacks {
  public:
   explicit SubscribeCallbacks(std::atomic<uint32_t>& mask) : mask_(mask) {}
   void onSubscribe(NimBLECharacteristic*, NimBLEConnInfo& info, uint16_t value) override {
     if (value) mask_ |= connBit(info);
-    if (value && &mask_ == &gReadsFootpod) logf("RELAY: footpod in use by %s", info.getAddress().toString().c_str());
+    if (value && &mask_ == &gReadsFootpod) logf("RELAY: footpod in use by %s", peer(info).c_str());
   }
 
  private:
@@ -358,24 +409,34 @@ SubscribeCallbacks gFootpodSubscribe(gReadsFootpod), gTreadmillSubscribe(gUsesTr
 
 class ServerCallbacks : public NimBLEServerCallbacks {
   void onConnect(NimBLEServer*, NimBLEConnInfo& info) override {
-    gReadsFootpod &= ~connBit(info);
-    gUsesTreadmill &= ~connBit(info);
+    gFresh |= connBit(info);
     gAppConnections++;
-    logf("RELAY: app connected (%s)", info.getAddress().toString().c_str());
+    logf("RELAY: app connected (%s): %s", peer(info).c_str(), linkText(info).c_str());
   }
   void onAuthenticationComplete(NimBLEConnInfo& info) override {
-    logf("RELAY: pairing with %s %s%s", info.getAddress().toString().c_str(), info.isEncrypted() ? "done" : "FAILED",
+    if (info.isEncrypted() && info.isBonded()) gPaired |= connBit(info);
+    logf("RELAY: pairing with %s %s%s", peer(info).c_str(), info.isEncrypted() ? "done" : "FAILED",
          info.isBonded() ? ", kept for the next time" : "");
+  }
+  void onConnParamsUpdate(NimBLEConnInfo& info) override {
+    gAnswered |= connBit(info);
+    gNoAnswer = 0;
+    logf("RELAY: connection of %s is now: %s", peer(info).c_str(), linkText(info).c_str());
   }
   void onMTUChange(uint16_t mtu, NimBLEConnInfo&) override {
     gAppMtu = gAppConnections > 1 ? min<uint16_t>((uint16_t)gAppMtu, mtu) : mtu;
   }
   void onDisconnect(NimBLEServer*, NimBLEConnInfo& info, int reason) override {
     if (gAppConnections > 0) gAppConnections--;
-    gReadsFootpod &= ~connBit(info);
-    gUsesTreadmill &= ~connBit(info);
+    const uint32_t bit = connBit(info);
+    const bool watch = watches() & bit;
+    if ((gAsked & bit) && !(gAnswered & bit) && gAskedAt && millis() - gAskedAt < kAskFailMs) {
+      gAskedAt = 0;
+      logf("RELAY: the watch left without an answer%s", ++gNoAnswer >= 2 ? ": not asked again until a restart" : "");
+    }
+    for (auto* m : {&gReadsFootpod, &gUsesTreadmill, &gPaired, &gAsked, &gAnswered}) *m &= ~bit;
     if (gAppConnections == 0) gAppMtu = 23;
-    logf("RELAY: app disconnected (%s, reason %d)", info.getAddress().toString().c_str(), reason);
+    logf("RELAY: %s disconnected (%s, reason %d)", watch ? "watch" : "app", peer(info).c_str(), reason);
   }
 } gServerCallbacks;
 
@@ -502,7 +563,11 @@ NimBLECharacteristic* addReadable(NimBLEService* svc, uint16_t uuid) {
   return c;
 }
 
-// Advertises as the treadmill (lib/BridgeUtil/adv_build.h), with the bridge's own name in the scan response.
+// Advertises as the treadmill (lib/BridgeUtil/adv_build.h), with the bridge's own name in the scan response. Once a
+// second while something is connected (an app still finds it, the connections keep the radio), else at the library's
+// normal speed: a watch that looks for its footpod misses a slow one.
+constexpr uint16_t kSlowAdv = 1600;  // 0.625 ms
+bool gAdvSlow = false;
 void startAdvertising() {
   if (!gAdvLen) {
     logf("RELAY: no treadmill advertisement captured yet, not advertising");
@@ -519,10 +584,22 @@ void startAdvertising() {
   adv->setAdvertisementData(advData);
   adv->setScanResponseData(scanData);
   adv->enableScanResponse(true);
+  gAdvSlow = gAppConnections > 0;
+  adv->setMinInterval(gAdvSlow ? kSlowAdv : 0);  // 0 = normal
+  adv->setMaxInterval(gAdvSlow ? kSlowAdv : 0);
   gAdvertising = adv->start();
-  logf("RELAY: advertising as '%s' %s%s [%s]", cfg.bridgeName.c_str(), gAdvertising ? "started" : "FAILED",
+  logf("RELAY: advertising as '%s' %s%s%s [%s]", cfg.bridgeName.c_str(), gAdvertising ? "started" : "FAILED", gAdvSlow ? ", slowly" : "",
        !cfg.footpod ? "" : a.footpodInMain ? ", footpod for watches" : ", footpod for watches (scan response only)",
        hex(a.main, a.mainLen).c_str());
+}
+
+// How long a watch may wait for a treadmill that dropped out.
+constexpr uint32_t kWatchWaitMs = 120000;
+uint32_t gTreadmillLostAt = 0;
+
+void dropPeers(uint32_t which) {
+  for (uint16_t h : gServer->getPeerDevices())
+    if (!bitOf(h) || (which & bitOf(h))) gServer->disconnect(h);
 }
 
 void stopAdvertising() {
@@ -642,12 +719,14 @@ void relaySetValue(uint16_t uuid16, const uint8_t* data, size_t len) {
 }
 
 // Treadmill connected / lost. Connected: choose passthrough or translated FTMS and advertise. Lost: stop
-// advertising and drop the apps, so they do not keep talking to a dead end.
+// advertising and drop the apps, so they do not keep talking to a dead end. A watch on the footpod stays: it would
+// have to look for the bridge again after every short dropout. relayLoop() lets it go when the treadmill stays away.
 void relayTreadmillReady(bool ready) {
 #if RELAY_ENABLED
   if (!gServer) return;
   if (ready == gTreadmillReady) return;
   gTreadmillReady = ready;
+  gTreadmillLostAt = millis();
   if (ready) {
     gEmulate = treadmillHasFitshow() && (!treadmillHasFtms() || cfg.ftmsMode == 1);
     gEmu = Emu{};
@@ -661,9 +740,8 @@ void relayTreadmillReady(bool ready) {
     stopAdvertising();
     gEmulate = false;  // the next treadmill may have FTMS of its own: its values are read before it is ready
     // Without the treadmill the app must not keep talking to a dead end: drop it.
-    if (gServer) {
-      for (uint16_t h : gServer->getPeerDevices()) gServer->disconnect(h);
-    }
+    dropPeers(~watches());
+    if (watches()) logf("RELAY: treadmill gone, the watch stays connected for now");
   }
 #endif
 }
@@ -785,10 +863,18 @@ void relayLoop() {
   footpodLoop();
   // Re-start advertising after an app disconnects (NimBLE stops it on connect). Retry at most every 5 s.
   // With the footpod on, also while a Bluetooth slot is free: a watch and an app can be connected together.
+  if (!gTreadmillReady && gAppConnections > 0 && gTreadmillLostAt && millis() - gTreadmillLostAt > kWatchWaitMs) {
+    gTreadmillLostAt = 0;
+    logf("RELAY: the treadmill stays away: the watch is let go");
+    dropPeers(~0u);
+  }
   static uint32_t lastTry = 0;
   bool wantAdv = gAppConnections == 0 || (cfg.footpod && bleSlotsUsed() < kMaxBleConnections);
-  if (gTreadmillReady && wantAdv && !NimBLEDevice::getAdvertising()->isAdvertising() &&
-      millis() - lastTry > 5000) {
+  const bool on = NimBLEDevice::getAdvertising()->isAdvertising();
+  if (gTreadmillReady && on && gAdvSlow && gAppConnections == 0) {  // the last one left: fast again, it may look for us
+    NimBLEDevice::getAdvertising()->stop();
+    startAdvertising();
+  } else if (gTreadmillReady && wantAdv && !on && millis() - lastTry > 5000) {
     lastTry = millis();
     startAdvertising();
   }
@@ -797,8 +883,10 @@ void relayLoop() {
 
 bool relayAppConnected() { return gAppConnections > 0; }
 bool relayAppInControl() {
-  return gAppConnections > __builtin_popcount(gReadsFootpod.load() & ~gUsesTreadmill.load());
+  return gAppConnections > __builtin_popcount(watches());
 }
+// Room for a strap or foot sensor: one connection stays free for the treadmill, also while a watch waits for it.
+bool relayRoomForSensor() { return bleSlotsUsed() + (treadmillConnected() ? 0 : 1) < kMaxBleConnections; }
 
 int estimatedPowerW() {
   int16_t measured;

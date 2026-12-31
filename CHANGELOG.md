@@ -3,6 +3,44 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [0.21.4-beta.4] - 2026-12-31
+
+An early test version, mainly for sports watches and PitPat treadmills. The stable channel does not offer it, and the web
+installer still installs 0.21.3.
+
+### Added
+- **After a program**: choose what the belt does when a program is finished (Settings → Workout): **pause**, stop or keep
+  running. After the pause, *Resume* goes on with the same workout at your "Speed after a program" (default 5 km/h, no
+  incline), and *STOP* ends and saves it. After 10 minutes that happens by itself.
+- **Reason of the last start** on the Bridge tab and in the treadmill report. After a power dip the page says so, with
+  advice about the charger and the cable.
+- **Steps of the DeerRun BA16-B** (PitPat treadmills with a 65-byte status). A sports watch on the bridge then gets a
+  cadence too. Please tell us whether the number is right.
+- **The log shows the connection of a watch or app**: its interval, its time limit and later changes. Their Bluetooth
+  addresses are shortened, so these lines can be posted as they are.
+
+### Changed
+- **A sports watch stays connected when the treadmill drops out for a moment** (up to 2 minutes). It gets speed 0 until the
+  treadmill is back. The bridge used to disconnect it too, so the watch had to look for its sensor again. Apps are still
+  disconnected.
+- **More radio time for a connected watch**: the bridge announces itself only once a second while something is connected,
+  and asks the watch for 6 seconds without contact before the connection is given up. The watch decides whether it agrees.
+- **A paired watch gets its speed after every reconnect**, also when it does not ask for it again.
+- **Cadence is sent for one leg**, because watches show the double. Treadmills with a step counter could show twice the real
+  cadence on a watch.
+- **The belt now pauses after a program** instead of stopping, also on bridges that had "Stop after a program" on. Choose
+  *Stop* to get the old behaviour back. "Keep running" (the switch was off) stays as it was.
+- **The distance stays visible**: after a stop, distance, time, calories and steps stay on the Workout tab and in tablet
+  mode as "Last workout", until the next start. Home Assistant keeps them during a pause, also on treadmills that reset
+  their own counters.
+- STOP during a pause saves the workout at once, instead of after a minute.
+
+### Fixed
+- **Start greyed out while a sports watch is connected**: the bridge could take a watch for an app.
+- **Log page**: after a restart of the bridge, lines were shown up to 10 times, and sometimes the first lines (with the start
+  reason) were missing.
+- The web page no longer piles up requests while the bridge restarts.
+
 ## [0.21.4-beta.3] - 2026-12-29
 
 A test version. The stable channel does not offer it, and the web installer still installs 0.21.3.
