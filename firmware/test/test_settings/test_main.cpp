@@ -77,11 +77,47 @@ void test_old_backup() {
   TEST_ASSERT_EQUAL(PROG_STOP, cfg.progEnd);
 }
 
+void test_hostname() {
+  settingsLoad();
+  TEST_ASSERT_EQUAL_STRING("treadmill-bridge", cfg.hostname.c_str());
+
+  TEST_ASSERT_TRUE(save("{\"hostname\":\"  Gym-1.LOCAL \"}"));
+  TEST_ASSERT_TRUE(restartNeeded);
+  TEST_ASSERT_EQUAL_STRING("gym-1", cfg.hostname.c_str());
+
+  TEST_ASSERT_TRUE(save("{\"hostname\":\"gym-1\"}"));
+  TEST_ASSERT_FALSE(restartNeeded);
+
+  for (const char* bad : {".local", "-bad", "bad-", "a.b", "has space", "under_score",
+                          "abcdefghijklmnopqrstuvwxyz0123456"}) {
+    TEST_ASSERT_FALSE(save((std::string("{\"hostname\":\"") + bad + "\"}").c_str()));
+    TEST_ASSERT_EQUAL_STRING("gym-1", cfg.hostname.c_str());
+  }
+
+  TEST_ASSERT_TRUE(save("{\"hostname\":\"abcdefghijklmnopqrstuvwxyz012345\"}"));
+  TEST_ASSERT_EQUAL_STRING("abcdefghijklmnopqrstuvwxyz012345", cfg.hostname.c_str());
+
+  String j, b;
+  settingsJson(j);
+  settingsBackupJson(b);
+  TEST_ASSERT_TRUE(j.indexOf("\"hostname\":\"abcdefghijklmnopqrstuvwxyz012345\"") >= 0);
+  TEST_ASSERT_TRUE(b.indexOf("\"hostname\":\"abcdefghijklmnopqrstuvwxyz012345\"") >= 0);
+
+  TEST_ASSERT_TRUE(save("{\"hostname\":\"\"}"));
+  TEST_ASSERT_TRUE(restartNeeded);
+  TEST_ASSERT_EQUAL_STRING("treadmill-bridge", cfg.hostname.c_str());
+
+  TEST_ASSERT_TRUE(settingsFromJson(b, restartNeeded, err));
+  TEST_ASSERT_TRUE(restartNeeded);
+  TEST_ASSERT_EQUAL_STRING("abcdefghijklmnopqrstuvwxyz012345", cfg.hostname.c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_new_bridge_pauses);
   RUN_TEST(test_update_from_the_old_switch);
   RUN_TEST(test_every_choice_is_kept);
   RUN_TEST(test_old_backup);
+  RUN_TEST(test_hostname);
   return UNITY_END();
 }

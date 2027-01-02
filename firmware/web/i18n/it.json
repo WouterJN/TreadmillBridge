@@ -601,4 +601,15 @@
 "For a treadmill without incline data (e.g. blocks or manual legs): send this incline to apps, Home Assistant and workout exports.":"Per un tapis roulant senza dati di pendenza (ad es. spessori o piedini manuali): invia questa pendenza alle app, Home Assistant e alle esportazioni.",
 "Set incline":"Pendenza impostata",
 "Manual incline presets":"Preimpostazioni pendenza manuale",
-"Quick buttons above, comma-separated.":"Pulsanti rapidi sopra, separati da virgole."}
+"Quick buttons above, comma-separated.":"Pulsanti rapidi sopra, separati da virgole.",
+"Device address":"Indirizzo del dispositivo",
+"Open":"Apri",
+"once connected to your Wi-Fi.":"una volta connesso al tuo Wi-Fi.",
+"Device address: letters, digits and '-' only (1–32 characters)":"Indirizzo del dispositivo: solo lettere, cifre e '-' (1–32 caratteri)",
+"Saved. Connecting to {n}… Connect to that Wi-Fi and open {u} (the IP address will also appear above if this connection stays up).":"Salvato. Connessione a {n}… Connettiti a quella rete Wi-Fi e apri {u} (l’indirizzo IP apparirà anche sopra se questa connessione resta attiva).",
+"Saved. Open {u}.":"Salvato. Apri {u}.",
+"Connected to {n}. Open {u} or {ip}.":"Connesso a {n}. Apri {u} o {ip}.",
+"Hostname":"Nome host",
+"Address on your network:":"Indirizzo sulla tua rete:",
+". Empty =":". Vuoto =",
+"{l}: letters, digits and '-' only (1–32 characters)":"{l}: solo lettere, cifre e '-' (1–32 caratteri)"}

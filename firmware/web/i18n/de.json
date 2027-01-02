@@ -601,4 +601,15 @@
 "For a treadmill without incline data (e.g. blocks or manual legs): send this incline to apps, Home Assistant and workout exports.":"Für ein Laufband ohne Steigungsdaten (z. B. Klötze oder manuelle Füße): Diese Steigung an Apps, Home Assistant und Trainingsexporte senden.",
 "Set incline":"Eingestellte Steigung",
 "Manual incline presets":"Schnellwahl manuelle Steigung",
-"Quick buttons above, comma-separated.":"Schnelltasten oben, kommagetrennt."}
+"Quick buttons above, comma-separated.":"Schnelltasten oben, kommagetrennt.",
+"Device address":"Geräteadresse",
+"Open":"Öffne",
+"once connected to your Wi-Fi.":"sobald eine Verbindung zu deinem WLAN besteht.",
+"Device address: letters, digits and '-' only (1–32 characters)":"Geräteadresse: nur Buchstaben, Ziffern und '-' (1–32 Zeichen)",
+"Saved. Connecting to {n}… Connect to that Wi-Fi and open {u} (the IP address will also appear above if this connection stays up).":"Gespeichert. Verbinde mit {n}… Verbinde dich mit diesem WLAN und öffne {u} (die IP-Adresse erscheint auch oben, falls diese Verbindung bestehen bleibt).",
+"Saved. Open {u}.":"Gespeichert. Öffne {u}.",
+"Connected to {n}. Open {u} or {ip}.":"Verbunden mit {n}. Öffne {u} oder {ip}.",
+"Hostname":"Hostname",
+"Address on your network:":"Adresse in deinem Netzwerk:",
+". Empty =":". Leer =",
+"{l}: letters, digits and '-' only (1–32 characters)":"{l}: nur Buchstaben, Ziffern und '-' (1–32 Zeichen)"}

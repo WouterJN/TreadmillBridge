@@ -601,4 +601,15 @@
 "For a treadmill without incline data (e.g. blocks or manual legs): send this incline to apps, Home Assistant and workout exports.":"Voor een loopband zonder hellinggegevens (bijv. blokken of handmatige pootjes): stuur deze helling naar apps, Home Assistant en trainingsexports.",
 "Set incline":"Ingestelde helling",
 "Manual incline presets":"Voorkeuzen voor handmatige helling",
-"Quick buttons above, comma-separated.":"Snelle knoppen hierboven, gescheiden door komma's."}
+"Quick buttons above, comma-separated.":"Snelle knoppen hierboven, gescheiden door komma's.",
+"Device address":"Apparaatadres",
+"Open":"Open",
+"once connected to your Wi-Fi.":"zodra je met je wifi bent verbonden.",
+"Device address: letters, digits and '-' only (1–32 characters)":"Apparaatadres: alleen letters, cijfers en '-' (1–32 tekens)",
+"Saved. Connecting to {n}… Connect to that Wi-Fi and open {u} (the IP address will also appear above if this connection stays up).":"Opgeslagen. Verbinden met {n}… Verbind met dat wifinetwerk en open {u} (het IP-adres verschijnt ook hierboven als deze verbinding blijft bestaan).",
+"Saved. Open {u}.":"Opgeslagen. Open {u}.",
+"Connected to {n}. Open {u} or {ip}.":"Verbonden met {n}. Open {u} of {ip}.",
+"Hostname":"Hostnaam",
+"Address on your network:":"Adres in je netwerk:",
+". Empty =":". Leeg =",
+"{l}: letters, digits and '-' only (1–32 characters)":"{l}: alleen letters, cijfers en '-' (1–32 tekens)"}

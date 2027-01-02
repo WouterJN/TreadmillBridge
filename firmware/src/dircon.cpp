@@ -70,16 +70,21 @@ void dirconSetup() {
   gServer = new WiFiServer(dircon::kPort);
 }
 
-void dirconStartServices() {
-  if (!gServer || gStarted) return;
-  gServer->begin();
-  gServer->setNoDelay(true);
+void dirconAdvertiseMdns() {
+  if (!gStarted) return;
   // The instance name is the host name, so apps that match the two (MyWhoosh) find it.
   MDNS.addService("_wahoo-fitness-tnp", "_tcp", dircon::kPort);
   MDNS.addServiceTxt("_wahoo-fitness-tnp", "_tcp", "ble-service-uuids", "0x1826");
   MDNS.addServiceTxt("_wahoo-fitness-tnp", "_tcp", "mac-address", WiFi.macAddress());
   MDNS.addServiceTxt("_wahoo-fitness-tnp", "_tcp", "serial-number", String((uint32_t)ESP.getEfuseMac(), HEX));
+}
+
+void dirconStartServices() {
+  if (!gServer || gStarted) return;
+  gServer->begin();
+  gServer->setNoDelay(true);
   gStarted = true;
+  dirconAdvertiseMdns();
   logf("DIRCON: Zwift & co. can connect over Wi-Fi (port %u)", (unsigned)dircon::kPort);
 }
 

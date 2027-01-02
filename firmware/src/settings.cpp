@@ -64,6 +64,7 @@ const Item kItems[] = {
     {"mqtt_port", "mport", INT, AT(mqttPort), {MQTT_PORT}, nullptr},
     {"mqtt_user", "muser", TEXT, AT(mqttUser), TEXT_DEFAULT(MQTT_USER), nullptr},
     {"wifi_ssid", "wssid", TEXT, AT(wifiSsid), TEXT_DEFAULT(WIFI_SSID), nullptr},
+    {"hostname", "host", TEXT, AT(hostname), TEXT_DEFAULT(BRIDGE_HOSTNAME), nullptr},
     {"timezone", "tz", TEXT, AT(timezone), TEXT_DEFAULT("CET-1CEST,M3.5.0,M10.5.0/3"), nullptr},
     {"hr_enabled", "hren", BOOL, AT(hrEnabled), {0}, nullptr},
     {"hr_address", "hraddr", TEXT, AT(hrAddr), TEXT_DEFAULT(""), nullptr},
@@ -168,6 +169,7 @@ void settingsLoad() {
   // Before 0.21.4 there was only "Stop after a program" on or off: off = runs on, and that stays. On becomes a pause.
   if (!prefs.isKey("progact") && !prefs.getBool("progstop", true)) cfg.progEnd = PROG_RUN;
   prefs.end();
+  if (!cfg.hostname.length()) cfg.hostname = BRIDGE_HOSTNAME;
   // Never left on by accident: power off and on (usually together with the treadmill) ends the simulation, also
   // for every later restart (only changed values are saved, so the flash must hear it now).
   if (cfg.simulator && esp_reset_reason() == ESP_RST_POWERON) {
@@ -263,6 +265,11 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   if (!str("mqtt_user", n.mqttUser, 64, true, true)) return false;
   if (get("mqtt_password", v) && v.length()) { if (v != n.mqttPass) { n.mqttPass = v; restart = true; } }  // empty = keep
   if (!str("wifi_ssid", n.wifiSsid, 32, true, true)) return false;
+  if (get("hostname", v)) {
+    String h;
+    if (!settingsNormalizeHostname(v, h, error)) return false;
+    if (h != n.hostname) { n.hostname = h; restart = true; }
+  }
   if (!str("timezone", n.timezone, 48, false, false)) return false;
   if (!str("hr_address", n.hrAddr, 17, false, true)) return false;
   n.hrAddr.toLowerCase();
@@ -397,6 +404,41 @@ void settingsSetWifi(const String& ssid, const String& pass) {
   prefs.putString("wpass", pass);
   prefs.end();
   logf("settings: Wi-Fi network set to '%s'", ssid.c_str());
+}
+
+void settingsSetHostname(const String& host) {
+  cfg.hostname = host;
+  prefs.begin("tb", false);
+  prefs.putString("host", host);
+  prefs.end();
+  logf("settings: hostname set to '%s'", host.c_str());
+}
+
+bool settingsNormalizeHostname(const String& in, String& out, String& error) {
+  String v = in;
+  v.trim();
+  v.toLowerCase();
+  if (!v.length()) {
+    out = BRIDGE_HOSTNAME;
+    return true;
+  }
+  if (v.endsWith(".local")) v.remove(v.length() - 6);
+  if (!v.length() || v.length() > 32) {
+    error = "hostname: 1–32 characters";
+    return false;
+  }
+  if (v[0] == '-' || v[v.length() - 1] == '-') {
+    error = "hostname: may not start or end with '-'";
+    return false;
+  }
+  for (char c : v) {
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) {
+      error = "hostname: letters, digits and '-' only";
+      return false;
+    }
+  }
+  out = v;
+  return true;
 }
 
 void settingsSetAdminPassword(const String& pass) {

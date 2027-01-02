@@ -601,4 +601,15 @@
 "For a treadmill without incline data (e.g. blocks or manual legs): send this incline to apps, Home Assistant and workout exports.":"Dla bieżni bez odczytu nachylenia (np. podkładki lub ręczne nóżki): wysyłaj to nachylenie do aplikacji, Home Assistant i eksportów treningów.",
 "Set incline":"Ustawione nachylenie",
 "Manual incline presets":"Szybkie ręczne nachylenia",
-"Quick buttons above, comma-separated.":"Szybkie przyciski powyżej, oddzielone przecinkami."}
+"Quick buttons above, comma-separated.":"Szybkie przyciski powyżej, oddzielone przecinkami.",
+"Device address":"Adres urządzenia",
+"Open":"Otwórz",
+"once connected to your Wi-Fi.":"po połączeniu z siecią Wi-Fi.",
+"Device address: letters, digits and '-' only (1–32 characters)":"Adres urządzenia: tylko litery, cyfry i '-' (1–32 znaki)",
+"Saved. Connecting to {n}… Connect to that Wi-Fi and open {u} (the IP address will also appear above if this connection stays up).":"Zapisano. Łączenie z {n}… Połącz się z tą siecią Wi-Fi i otwórz {u} (adres IP pojawi się również powyżej, jeśli połączenie zostanie utrzymane).",
+"Saved. Open {u}.":"Zapisano. Otwórz {u}.",
+"Connected to {n}. Open {u} or {ip}.":"Połączono z {n}. Otwórz {u} lub {ip}.",
+"Hostname":"Nazwa hosta",
+"Address on your network:":"Adres w Twojej sieci:",
+". Empty =":". Puste =",
+"{l}: letters, digits and '-' only (1–32 characters)":"{l}: tylko litery, cyfry i '-' (1–32 znaki)"}

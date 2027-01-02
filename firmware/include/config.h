@@ -52,6 +52,9 @@
 #ifndef BRIDGE_NAME
 #define BRIDGE_NAME "TR200i Bridge"  // shown in the FitShow app; max 29 characters
 #endif
+#ifndef BRIDGE_HOSTNAME
+#define BRIDGE_HOSTNAME "treadmill-bridge"
+#endif
 
 // ---- Home Assistant via MQTT (set these in secrets.h). Empty host = MQTT off. ----
 #ifndef MQTT_HOST

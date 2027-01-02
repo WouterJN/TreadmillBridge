@@ -601,4 +601,15 @@
 "For a treadmill without incline data (e.g. blocks or manual legs): send this incline to apps, Home Assistant and workout exports.":"Para una cinta sin datos de inclinación (p. ej., calzos o patas manuales): envía esta inclinación a las apps, Home Assistant y las exportaciones.",
 "Set incline":"Inclinación ajustada",
 "Manual incline presets":"Valores predefinidos de inclinación manual",
-"Quick buttons above, comma-separated.":"Botones rápidos de arriba, separados por comas."}
+"Quick buttons above, comma-separated.":"Botones rápidos de arriba, separados por comas.",
+"Device address":"Dirección del dispositivo",
+"Open":"Abre",
+"once connected to your Wi-Fi.":"una vez conectado a tu Wi-Fi.",
+"Device address: letters, digits and '-' only (1–32 characters)":"Dirección del dispositivo: solo letras, dígitos y '-' (1–32 caracteres)",
+"Saved. Connecting to {n}… Connect to that Wi-Fi and open {u} (the IP address will also appear above if this connection stays up).":"Guardado. Conectando a {n}… Conéctate a esa red Wi-Fi y abre {u} (la dirección IP también aparecerá arriba si esta conexión se mantiene).",
+"Saved. Open {u}.":"Guardado. Abre {u}.",
+"Connected to {n}. Open {u} or {ip}.":"Conectado a {n}. Abre {u} o {ip}.",
+"Hostname":"Nombre de host",
+"Address on your network:":"Dirección en tu red:",
+". Empty =":". Vacío =",
+"{l}: letters, digits and '-' only (1–32 characters)":"{l}: solo letras, dígitos y '-' (1–32 caracteres)"}

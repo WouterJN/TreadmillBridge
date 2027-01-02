@@ -32,6 +32,7 @@ struct Settings {
   // Wi-Fi ("" = use the network stored in the ESP32 by an earlier firmware)       [restart]
   String wifiSsid;
   String wifiPass;
+  String hostname;        // mDNS / DHCP name (<hostname>.local, max 32 chars)   [restart]
   bool hrEnabled;         // heart-rate strap on/off (default off)
   String hrAddr;          // heart-rate strap address ("" = off)
   bool podEnabled;        // foot sensor (Stryd, RunPod, …) on/off (default off)
@@ -95,6 +96,8 @@ bool settingsUpdate(const std::function<bool(const char* key, String& value)>& g
 void settingsReset();
 void settingsSetRequireArm(bool on);  // from Home Assistant (switch "Arming required")
 void settingsSetWifi(const String& ssid, const String& pass);  // from the setup page
+void settingsSetHostname(const String& host);                  // from the setup page
+bool settingsNormalizeHostname(const String& in, String& out, String& error);
 void settingsSetAdminPassword(const String& pass);           // first start
 void settingsJson(String& j);  // passwords are never returned, only whether they are set
 void settingsBackupJson(String& j);  // like settingsJson, plus the Wi-Fi and MQTT passwords (not the admin password)

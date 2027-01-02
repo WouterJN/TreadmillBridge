@@ -7,6 +7,7 @@
 void dirconSetup();
 void dirconLoop();
 void dirconStartServices();  // network.cpp, once Wi-Fi and mDNS run
+void dirconAdvertiseMdns();  // network.cpp, after restarting mDNS for a new hostname
 bool dirconConnected();      // an app is connected over Wi-Fi
 String dirconStateText();
 // relay.cpp: a new value of an FTMS characteristic (sent to apps that subscribed to it)
