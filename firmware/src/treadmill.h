@@ -29,6 +29,7 @@ bool treadmillSendPayload(const uint8_t* payload, size_t len, String& error);
 String treadmillStateText();   // "scanning", "connected to FS-xxxx (aa:bb..)"
 String treadmillServices();    // GATT dump made at connect time
 bool treadmillLastStatus(fitshow::Status& out, uint32_t& ageMs);
+int treadmillOwnIncline();  // the incline the treadmill itself reported last, also when it is set by hand
 bool treadmillLastFtms(ftms::TreadmillData& out, uint32_t& ageMs);  // standard FTMS data
 
 // ---- Low-level control: the bridge's own control ONLY through control.cpp (safety limits); relay.cpp also uses

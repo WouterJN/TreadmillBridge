@@ -159,7 +159,7 @@ void test_reset_during_a_short_workout() {
 }
 
 void test_manual_incline_elevation() {
-  cfg.manualIncline = true;
+  cfg.inclineMode = INC_HAND;
   cfg.manualInclinePct = 6.0f;
   Walk w;
   w.speed10 = 60;
@@ -168,7 +168,7 @@ void test_manual_incline_elevation() {
   TEST_ASSERT_FLOAT_WITHIN(3.0f, 120.0f, statsCurrentElevationM());
   still(70);
   TEST_ASSERT_EQUAL_FLOAT(0.0f, statsCurrentElevationM());
-  cfg.manualIncline = false;
+  cfg.inclineMode = INC_AUTO;
   cfg.manualInclinePct = 0.0f;
 }
 

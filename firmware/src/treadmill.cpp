@@ -1082,18 +1082,20 @@ String treadmillServices() { return gServices; }
 bool treadmillLastStatus(Status& out, uint32_t& ageMs) {
   if (!gLastStatusMs) return false;
   out = gLastStatus;
-  if (cfg.manualIncline) out.incline = (int8_t)lroundf(cfg.manualInclinePct);
+  if (cfg.fixedIncline()) out.incline = (int8_t)lroundf(cfg.fixedInclinePct());
   ageMs = millis() - gLastStatusMs;
   return true;
 }
 
+int treadmillOwnIncline() { return gLastStatusMs ? gLastStatus.incline : 0; }
+
 bool treadmillLastFtms(ftms::TreadmillData& out, uint32_t& ageMs) {
   if (!gLastFtmsMs) return false;
   out = gLastFtms;
-  if (cfg.manualIncline) {
+  if (cfg.fixedIncline()) {
     out.hasIncline = true;
-    out.inclinePct = cfg.manualInclinePct;
-    out.rampDeg = atanf(cfg.manualInclinePct / 100.0f) * (180.0f / 3.14159265f);
+    out.inclinePct = cfg.fixedInclinePct();
+    out.rampDeg = atanf(cfg.fixedInclinePct() / 100.0f) * (180.0f / 3.14159265f);
   }
   ageMs = millis() - gLastFtmsMs;
   return true;

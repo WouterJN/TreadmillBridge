@@ -3,6 +3,29 @@
 All notable changes to Treadmill Bridge. Versions follow `major.minor.patch`; the bridge offers a new release as an
 update when its version is higher than the installed one.
 
+## [0.21.4-beta.5] - 2027-01-02
+
+An early test version. The stable channel does not offer it, and the web installer still installs 0.21.3. Everything from
+beta 1 to 4 is in it too.
+
+### Added
+- **Incline: your choice** (Settings → Treadmill & safety), for when the bridge gets it wrong. *Automatic*: as the treadmill
+  reports it. *Motor*: the treadmill has an incline motor, also when it says it has none. *Set by hand*: for blocks or
+  folding legs, with quick buttons; apps, Home Assistant, running power and workout files use your value. *None*: no
+  incline buttons, always 0 %. With the last two the bridge never moves an incline motor. Setting it by hand was made by
+  @wsekta.
+- **Climbed metres** of a workout with incline, on the dashboard, in Home Assistant, in the TCX and FIT files and in the
+  messages. Thanks to @wsekta.
+- **Your own name for the bridge** on your network, e.g. `http://attic.local` (on the setup page, or Settings → Wi-Fi). Useful
+  with more than one bridge. Thanks to @wsekta.
+
+### Changed
+- The dashboard no longer shows incline buttons when the treadmill reports that it has no incline.
+
+### Fixed
+- **Setup page**: after the first password was set, the new address never appeared. The page now shows the `.local` address
+  at once, and the IP address as soon as the bridge is connected. Thanks to @wsekta.
+
 ## [0.21.4-beta.4] - 2026-12-31
 
 An early test version, mainly for sports watches and PitPat treadmills. The stable channel does not offer it, and the web

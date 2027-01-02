@@ -1,6 +1,9 @@
 #pragma once
 #include <Arduino.h>
 
+// Who sets the incline: as the treadmill reports it; its motor, also when it reports none; the user by hand
+// (manualInclinePct); nobody (always 0). With the last two the bridge never moves an incline motor.
+enum InclineMode : uint8_t { INC_AUTO, INC_MOTOR, INC_HAND, INC_NONE };
 enum ProgEnd : uint8_t { PROG_PAUSE, PROG_STOP, PROG_RUN };  // what the belt does at the end of a program
 
 // Runtime settings, editable on the web page (Settings tab) and stored in flash (NVS namespace "tb").
@@ -15,8 +18,10 @@ struct Settings {
   bool requireArm;        // START needs "Arm" first (off by default)
   float maxSpeed;         // km/h, 1..25 (FitShow sends the speed x10 in one byte)
   int maxIncline;         // 0..40
-  bool manualIncline;          // report manualInclinePct instead of the treadmill's incline (off by default)
-  float manualInclinePct;      // %, 0..40 (0.1 % steps)
+  uint8_t inclineMode;         // InclineMode, INC_AUTO by default
+  float manualInclinePct;      // for INC_HAND: %, 0..40 (0.1 % steps)
+  bool fixedIncline() const { return inclineMode == INC_HAND || inclineMode == INC_NONE; }  // instead of the treadmill's
+  float fixedInclinePct() const { return inclineMode == INC_HAND ? manualInclinePct : 0; }
   String manualInclinePresets; // quick buttons in Settings, e.g. "0,2,4,6,8,10"
   int maxRunMin;          // 0 = no limit
   bool autoStop;          // stop the belt when the controller goes silent (off by default; on for bridges set up before 0.16)

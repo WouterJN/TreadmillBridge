@@ -66,6 +66,24 @@ void test_every_choice_is_kept() {
   TEST_ASSERT_TRUE(j.indexOf("\"prog_end\":\"stop\"") >= 0);
 }
 
+void test_incline_choices() {
+  settingsLoad();
+  TEST_ASSERT_EQUAL(INC_AUTO, cfg.inclineMode);
+  const char* names[] = {"motor", "hand", "none", "auto"};
+  const uint8_t modes[] = {INC_MOTOR, INC_HAND, INC_NONE, INC_AUTO};
+  for (int k = 0; k < 4; k++) {
+    TEST_ASSERT_TRUE(save((std::string("{\"incline_mode\":\"") + names[k] + "\"}").c_str()));
+    TEST_ASSERT_FALSE(restartNeeded);
+    settingsLoad();
+    TEST_ASSERT_EQUAL(modes[k], cfg.inclineMode);
+    String j;
+    settingsJson(j);
+    TEST_ASSERT_TRUE(j.indexOf((std::string("\"incline_mode\":\"") + names[k] + "\"").c_str()) >= 0);
+  }
+  TEST_ASSERT_FALSE(save("{\"incline_mode\":\"up\"}"));
+  TEST_ASSERT_EQUAL(INC_AUTO, cfg.inclineMode);
+}
+
 void test_old_backup() {
   settingsLoad();
   TEST_ASSERT_TRUE(save("{\"prog_stop\":false}"));
@@ -118,6 +136,7 @@ int main(int, char**) {
   RUN_TEST(test_update_from_the_old_switch);
   RUN_TEST(test_every_choice_is_kept);
   RUN_TEST(test_old_backup);
+  RUN_TEST(test_incline_choices);
   RUN_TEST(test_hostname);
   return UNITY_END();
 }

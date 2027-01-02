@@ -363,7 +363,7 @@ void programLoop() {
     if (cfg.progManual && reported && !stepChanged && gSentIdx != SIZE_MAX) {
       uint8_t mine = gWatch.tick(now, spd, inc, sentSpeedClamped(), sentInclineClamped(), gLastSend, gHoldS, gHoldI);
       if (mine & safety::ConsoleWatch::SPEED) holdSpeed(spd, "changed on the treadmill");
-      if (!cfg.manualIncline && (mine & safety::ConsoleWatch::INCLINE)) holdIncline(inc, "changed on the treadmill");
+      if (!cfg.fixedIncline() && (mine & safety::ConsoleWatch::INCLINE)) holdIncline(inc, "changed on the treadmill");
     }
     if (gHoldS) ts = gHoldSpeed;
     if (gHoldI) ti = gHoldIncline;

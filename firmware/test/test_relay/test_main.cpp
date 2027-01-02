@@ -26,11 +26,19 @@ bool treadmillHasFtms() { return false; }
 bool treadmillIsWalkingPad() { return false; }
 const char* treadmillBrand() { return ""; }
 bool treadmillRange(float& s, int& i) { return s = 18, i = 15, true; }
-bool treadmillLastStatus(fitshow::Status& s, uint32_t& age) { return s = gStatus, age = gNow - gReportAt, true; }
+bool treadmillLastStatus(fitshow::Status& s, uint32_t& age) {  // like treadmill.cpp
+  s = gStatus;
+  if (cfg.fixedIncline()) s.incline = (int8_t)lroundf(cfg.fixedInclinePct());
+  return age = gNow - gReportAt, true;
+}
+int treadmillOwnIncline() { return gStatus.incline; }
 bool treadmillLastFtms(ftms::TreadmillData&, uint32_t&) { return false; }
 bool treadmillFitshowControl(const uint8_t* p, size_t n) { return gSim.control(p, n); }
 bool treadmillFtmsControl(const uint8_t*, size_t) { return false; }
-bool treadmillRelayWriteFitshow(const uint8_t*, size_t) { return true; }
+bool treadmillRelayWriteFitshow(const uint8_t* f, size_t n) {  // a whole frame of the FitShow app
+  TEST_ASSERT_TRUE(fitshow::isValidFrame(f, n));
+  return gSim.control(f + 1, n - 3);
+}
 bool treadmillRelayWriteFtmsCp(const uint8_t*, size_t) { return true; }
 void programUserTarget(float, int, bool, bool) {}
 bool programActive() { return false; }
@@ -395,7 +403,7 @@ void test_room_for_a_sensor() {
 }
 
 void test_manual_incline() {
-  cfg.manualIncline = true;
+  cfg.inclineMode = INC_HAND;
   cfg.manualInclinePct = 6.0f;
   cfg.runPower = true;
   cfg.weightKg = 75;
@@ -417,10 +425,62 @@ void test_manual_incline() {
   TEST_ASSERT_FLOAT_WITHIN(0.05f, 6.0f, t.inclinePct);
   // Power at 5 km/h, 75 kg, 6% is roughly double flat (~124 W vs ~62 W)
   TEST_ASSERT_TRUE(estimatedPowerW() > 110);
-  cfg.manualIncline = false;
+  cfg.inclineMode = INC_AUTO;
   cfg.manualInclinePct = 0.0f;
   cfg.runPower = false;
   emuSetupValues();
+}
+
+// A treadmill with an incline motor and manual incline on: the bridge leaves its incline alone. FitShow's speed command
+// always carries an incline.
+void test_manual_incline_leaves_the_motor_alone() {
+  send({0x00});
+  send({0x07});
+  run(8000);
+  for (int i = 0; i < 4; i++) gSim.button("up");
+  run(15000);
+  belt(1, 4);
+  cfg.inclineMode = INC_HAND;
+  cfg.manualInclinePct = 9;
+  relaySettingsChanged();
+  speed(5);  // an FTMS app
+  run(15000);
+  belt(5, 4);
+  String err;
+  connected(false);
+  TEST_ASSERT_TRUE(controlSetTarget(6, 0, err));  // the web page
+  run(15000);
+  belt(6, 4);
+  connected(true);
+  // The FitShow app reads 9 % and sends it back with a new speed.
+  const uint8_t p[] = {fitshow::CMD_CONTROL, 0x02, 70, 9};
+  uint8_t f[fitshow::kMaxFrame];
+  NimBLEConnInfo i = conn(1);
+  gFff2->setValue(f, fitshow::buildFrame(p, sizeof(p), f, sizeof(f)));
+  gFff2->cb->onWrite(gFff2, i);
+  run(15000);
+  belt(7, 4);
+  cfg.inclineMode = INC_NONE;  // no incline at all: apps read 0, the motor stays too
+  relaySettingsChanged();
+  speed(5);
+  run(15000);
+  belt(5, 4);
+  ftms::TreadmillData t;
+  TEST_ASSERT_TRUE(ftms::parseTreadmillData(gFtmsData->value.data(), gFtmsData->value.size(), t));
+  TEST_ASSERT_EQUAL_FLOAT(0, t.inclinePct);
+  cfg.inclineMode = INC_AUTO;
+  cfg.manualInclinePct = 0;
+  relaySettingsChanged();
+}
+
+// Saving a setting during a workout: apps keep the training status.
+void test_settings_during_a_workout() {
+  send({0x00});
+  send({0x07});
+  run(8000);
+  TEST_ASSERT_EQUAL(0x0D, gFtmsTraining->getValue().v[1]);
+  relaySettingsChanged();
+  TEST_ASSERT_EQUAL(0x0D, gFtmsTraining->getValue().v[1]);
 }
 
 int main(int, char**) {
@@ -453,5 +513,7 @@ int main(int, char**) {
   RUN_TEST(test_cadence_counts_one_leg);
   RUN_TEST(test_room_for_a_sensor);
   RUN_TEST(test_manual_incline);
+  RUN_TEST(test_manual_incline_leaves_the_motor_alone);
+  RUN_TEST(test_settings_during_a_workout);
   return UNITY_END();
 }

@@ -190,7 +190,7 @@ bool wanted(const Entity& e) {
   switch (e.when) {
     case SEEN: return gAnnounced & e.extra;
     case ARMING: return cfg.requireArm;
-    case MOTOR_INC: return !cfg.manualIncline;
+    case MOTOR_INC: return !cfg.fixedIncline();
     case MAINT: return statsMaintEnabled();
     case MAINT_KM: return cfg.maintKm > 0;
     case MAINT_DAYS: return cfg.maintDays > 0;
@@ -326,7 +326,7 @@ void publishState() {
   put(j, "{\"connected\":\"%\",\"app\":\"%\",\"running\":\"%\",\"speed\":%,\"incline\":%,\"distance\":%,\"elapsed\":%,\"kcal\":%,\"hr\":%,"
          "\"steps\":%,\"fs_state\":\"%\"",
       {onOff(conn), onOff(relayAppInControl()), onOff(speed > 0), {speed, 2},
-       {cfg.manualIncline ? cfg.manualInclinePct : (haveT && t.hasIncline ? t.inclinePct : (haveS ? (float)s.incline : 0)), 1},
+       {cfg.fixedIncline() ? cfg.fixedInclinePct() : (haveT && t.hasIncline ? t.inclinePct : (haveS ? (float)s.incline : 0)), 1},
        max<uint32_t>(cur.distanceM, haveT && t.hasDistance ? t.distanceM : haveS ? s.distanceRaw : 0),
        max<uint32_t>(cur.timeS, haveT && t.hasElapsed ? t.elapsedS : haveS ? s.seconds : 0),
        max<uint32_t>(cur.kcal, haveT && t.hasEnergy ? t.kcalTotal : haveS ? s.kcal : 0), hrBpm(strap) ? strap : (haveT && t.hasHeartRate ? t.heartRate : (haveS ? s.heartRate : 0)),
@@ -400,7 +400,7 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
     if (v == "ON") controlArm();
     else { gStartedByHa = false; controlDisarm(); }
   } else if (c == "speed" || c == "incline") {
-    if (c == "incline" && cfg.manualIncline) return;
+    if (c == "incline" && cfg.fixedIncline()) return;
     if (c == "speed") gWantSpeed = fminf(fmaxf(1.0f, v.toFloat()), controlMaxSpeed());  // in this order "nan" becomes 1
     else gWantIncline = constrain(v.toInt(), 0, controlMaxIncline());
     const Phase ph = controlPhaseNow();

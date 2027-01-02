@@ -57,6 +57,7 @@ bool treadmillRange(float&, int&) { return false; }
 bool treadmillLastStatus(fitshow::Status& s, uint32_t& age) {
   return s = tmi::gLastStatus, age = gNow - tmi::gLastStatusMs, true;
 }
+int treadmillOwnIncline() { return tmi::gLastStatus.incline; }
 bool treadmillLastFtms(ftms::TreadmillData&, uint32_t&) { return false; }
 bool treadmillFitshowControl(const uint8_t* p, size_t n) { return tmi::brControl(p, n); }
 bool treadmillFtmsControl(const uint8_t*, size_t) { return false; }

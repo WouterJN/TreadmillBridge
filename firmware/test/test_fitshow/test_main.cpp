@@ -120,6 +120,22 @@ void test_set_incline() {
   TEST_ASSERT_FALSE(setStatusIncline(f, n, 6));  // idle frame: no metrics
 }
 
+void test_set_target_incline() {
+  const uint8_t p[] = {CMD_CONTROL, 0x02, 70, 9};
+  uint8_t f[kMaxFrame];
+  size_t n = buildFrame(p, sizeof(p), f, sizeof(f));
+  TEST_ASSERT_TRUE(setTargetIncline(f, n, 4));
+  TEST_ASSERT_TRUE(isValidFrame(f, n));
+  TEST_ASSERT_EQUAL_UINT8(70, f[3]);
+  TEST_ASSERT_EQUAL_UINT8(4, f[4]);
+  f[4] = 9;  // wrong checksum: left alone
+  TEST_ASSERT_FALSE(setTargetIncline(f, n, 4));
+  const uint8_t stop[] = {CMD_CONTROL, 0x03}, start[] = {CMD_CONTROL, 0x01, 0, 0, 0, 0, 0, 0, 0, 0};
+  TEST_ASSERT_FALSE(setTargetIncline(f, buildFrame(stop, sizeof(stop), f, sizeof(f)), 4));
+  TEST_ASSERT_FALSE(setTargetIncline(f, buildFrame(start, sizeof(start), f, sizeof(f)), 4));
+  TEST_ASSERT_FALSE(setTargetIncline(f, makeStatus(f), 4));
+}
+
 void test_parse_short_status() {
   const uint8_t p[] = {0x51, 0x00};
   uint8_t f[kMaxFrame];
@@ -352,6 +368,7 @@ int main(int, char**) {
   RUN_TEST(test_parse_status);
   RUN_TEST(test_set_heart_rate);
   RUN_TEST(test_set_incline);
+  RUN_TEST(test_set_target_incline);
   RUN_TEST(test_parse_short_status);
   RUN_TEST(test_assembler_split_and_noise);
   RUN_TEST(test_status_is_never_cut_short);

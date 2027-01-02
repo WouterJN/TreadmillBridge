@@ -34,6 +34,7 @@ bool treadmillHasFtmsControl() { return false; }
 const char* treadmillBrand() { return ""; }
 bool treadmillRange(float& s, int& i) { return s = 18, i = 15, true; }
 bool treadmillLastStatus(fitshow::Status& s, uint32_t& age) { return s = gStatus, age = gNow - gReportAt, true; }
+int treadmillOwnIncline() { return gStatus.incline; }
 bool treadmillLastFtms(ftms::TreadmillData&, uint32_t&) { return false; }
 bool treadmillFitshowControl(const uint8_t* p, size_t n) { return gSim.control(p, n); }
 bool treadmillFtmsControl(const uint8_t*, size_t) { return false; }

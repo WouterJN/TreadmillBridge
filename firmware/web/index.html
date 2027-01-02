@@ -493,13 +493,13 @@ repeat 4          ... lines ... end</pre>
    <div id="tmlist" class="chips pick"></div>
    <div class="set wide"><div class="t"><label for="s-wifi_treadmill">ProForm / NordicTrack over Wi-Fi</label><span class="rsb" title="Takes effect after a restart; the page offers it after saving">restart</span><div class="d">Older iFit consoles with Wi-Fi: the console's IP address. Reads it and sets speed and incline; start and stop stay on the console. Empty = the treadmill is found over Bluetooth.</div></div><div class="c"><input id="s-wifi_treadmill" type="text" placeholder="e.g. 192.168.1.50"></div></div>
    <div class="set"><div class="t"><label for="s-max_speed">Max speed</label><div class="d">The belt never goes faster, whoever asks.</div></div><div class="c"><div class="in"><input id="s-max_speed" type="number" step="0.1" min="1" max="25"><span>km/h</span></div></div></div>
-   <div class="set"><div class="t"><label for="s-max_incline">Max incline</label></div><div class="c"><div class="in"><input id="s-max_incline" type="number" step="1" min="0" max="40"><span>%</span></div></div></div>
-   <div class="set"><div class="t"><label for="s-manual_incline">Manual incline</label><div class="d">For a treadmill without incline data (e.g. blocks or manual legs): send this incline to apps, Home Assistant and workout exports.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-manual_incline"><span></span></label></div></div>
-   <div class="sub" data-dep="manual_incline">
+   <div class="set"><div class="t"><label for="s-incline_mode">Incline</label><div class="d">Automatic: as the treadmill reports it. Motor: it has an incline motor, but the bridge shows no incline buttons. Set by hand: for blocks or folding legs; apps, Home Assistant and workout files use your value. None: no incline buttons, always 0 %.</div></div><div class="c"><select id="s-incline_mode"><option value="auto">Automatic</option><option value="motor">Motor</option><option value="hand">Set by hand</option><option value="none">None</option></select></div></div>
+   <div class="sub" data-dep="incline_mode=hand">
    <div class="set"><div class="t"><label for="s-manual_incline_pct">Set incline</label></div><div class="c"><div class="in"><input id="s-manual_incline_pct" type="number" step="0.1" min="0" max="40"><span>%</span></div></div></div>
    <div id="maninchips" class="chips pick"></div>
    <div class="set"><div class="t"><label for="s-manual_incline_presets">Manual incline presets</label><div class="d">Quick buttons above, comma-separated.</div></div><div class="c"><input id="s-manual_incline_presets" type="text" placeholder="0,2,4,6"></div></div>
    </div>
+   <div class="set"><div class="t"><label for="s-max_incline">Max incline</label></div><div class="c"><div class="in"><input id="s-max_incline" type="number" step="1" min="0" max="40"><span>%</span></div></div></div>
    <div class="set"><div class="t"><label for="s-max_run_min">Max run time</label><div class="d">The belt stops after this long. 0 = no limit.</div></div><div class="c"><div class="in"><input id="s-max_run_min" type="number" step="1" min="0" max="600"><span>min</span></div></div></div>
    <div class="set"><div class="t"><label for="s-auto_stop">Auto-stop</label><div class="d">Stops the belt when the page or Home Assistant that started it goes silent, e.g. a phone that locks or loses Wi-Fi. Off: the belt keeps running until STOP.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-auto_stop"><span></span></label></div></div>
    <div class="sub" data-dep="auto_stop">
@@ -757,7 +757,7 @@ function metrics(j){const m=metrics0(j),c=j.stats&&j.stats.active&&j.stats.curre
 function metrics0(j){const f=j.ftms_data||{},s=j.fitshow_status||{},fr=o=>o.age_ms!==undefined&&o.age_ms<5000,F=fr(f)?f:{},X=fr(s)?s:{},mi=j.control&&j.control.limits&&j.control.limits.manual_incline;
  return{speed:F.kmh??X.kmh??0,inc:mi!=null?mi:(F.incline_pct??X.incline_pct??X.incline??0),dist:F.distance_m??X.distance_raw??0,secs:F.seconds??X.seconds??0,
  kcal:F.kcal??X.kcal??0,hr:(j.hr_strap&&j.hr_strap.bpm)||F.hr||X.hr||0,steps:X.steps??0,state:X.state||(F.kmh>0?'running':'–'),src:[fr(f)?'FTMS':null,fr(s)?(j.brand||'FitShow'):null].filter(Boolean).join(' + ')}}
-function render(j){S=j;const c=j.control,m=metrics(j);bigNumbers();lim=c.limits||lim;chips();$('incctl').style.display=lim.manual_incline!=null?'none':'contents';
+function render(j){S=j;const c=j.control,m=metrics(j);bigNumbers();lim=c.limits||lim;chips();$('incctl').style.display=lim.max_incline===0?'none':'contents';
  // The workout is over: the next start begins at the start speed again, not where this one ended.
  const mv=m.speed>0||c.phase!=='idle';if(render.mv&&!mv){tSpeed=clampSp(lim.start_kmh||2);tInc=0;noHold();showTargets()}render.mv=mv;
  if(!render.done){render.done=1;tSpeed=clampSp(lim.start_kmh||c.target_kmh||2);showTargets()}
@@ -888,11 +888,13 @@ async function pollInsp(){try{const j=await (await fetch('/api/nearby')).json();
 $('b-near').onclick=loadNear;
 $('b-send').onclick=async()=>{const r=await fetch('/send?hex='+encodeURIComponent($('hex').value),{redirect:'manual'});toast(r.status>=400?await r.text():'Sent, see the Log tab')};
 async function restart(){if(!confirm(T('Restart the bridge? The page reconnects by itself in about 20 s.')))return;const r=await api('/api/restart');
- toast(r.ok?'Restarting…':r.error)}
+ toast(r.ok?'Restarting…':r.error);
+ // Opened by its name, and that was changed: the bridge comes back under the new one.
+ const h=S&&S.hostname?S.hostname+'.local':'';if(r.ok&&h&&/\.local$/.test(location.hostname)&&location.hostname!==h)setTimeout(()=>location.href='http://'+h+'/'+location.hash,20000)}
 $('b-restart').onclick=restart;$('b-restart2').onclick=restart;
 // settings
 document.querySelectorAll('[data-sim]').forEach(b=>b.onclick=()=>post('/api/simulator?button='+b.dataset.sim));
-const SK=['simulator','weight_kg','run_power','threshold_kmh','incline_scale','prog_manual','prog_end','prog_end_kmh','zwift_incline','zwift_intensity','dircon','require_arm','auto_stop','max_speed','max_incline','manual_incline','manual_incline_pct','manual_incline_presets','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','pod_enabled','pod_address','footpod','maint_km','maint_days','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid','hostname','web_login','debug','wifi_treadmill','strava_client_id','strava_auto','icu_auto','runalyze_auto','sporttracks_client_id','sporttracks_auto','smashrun_client_id','smashrun_auto','webhook_url','notify_type','notify_url','notify_user'];
+const SK=['simulator','weight_kg','run_power','threshold_kmh','incline_scale','prog_manual','prog_end','prog_end_kmh','zwift_incline','zwift_intensity','dircon','require_arm','auto_stop','max_speed','max_incline','incline_mode','manual_incline_pct','manual_incline_presets','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','pod_enabled','pod_address','footpod','maint_km','maint_days','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid','hostname','web_login','debug','wifi_treadmill','strava_client_id','strava_auto','icu_auto','runalyze_auto','sporttracks_client_id','sporttracks_auto','smashrun_client_id','smashrun_auto','webhook_url','notify_type','notify_url','notify_user'];
 const PW=['mqtt_password','wifi_password','admin_password','admin_password2','strava_client_secret','icu_api_key','runalyze_token','sporttracks_client_secret','smashrun_client_secret','notify_token'];
 // secrets are never sent to the page: only whether one is set (shown as the placeholder)
 const PWSET={mqtt_password:'mqtt_password_set',wifi_password:'wifi_password_set',strava_client_secret:'strava_secret_set',icu_api_key:'icu_key_set',

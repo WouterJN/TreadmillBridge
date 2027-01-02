@@ -367,7 +367,7 @@ void statsLoop() {
   uint32_t kcal = haveT && t.hasEnergy ? t.kcalTotal : (haveS ? s.kcal : 0);
   uint32_t steps = haveS ? s.steps : 0;
   float speed = haveT && t.hasSpeed ? t.speedKmh : (haveS ? s.speedKmh() : 0);
-  float incPct = cfg.manualIncline ? cfg.manualInclinePct
+  float incPct = cfg.fixedIncline() ? cfg.fixedInclinePct()
                  : haveT && t.hasIncline ? t.inclinePct
                  : haveS && s.hasMetrics ? (float)s.incline : 0.0f;
   gLastKmh = speed;

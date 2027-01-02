@@ -1,5 +1,7 @@
 // The belt control (src/control.cpp, as it is in the firmware) with a simulated treadmill.
 // Run on the laptop: pio test -e native -f test_control
+#include <array>
+#include <vector>
 #include <math.h>
 #include <unity.h>
 
@@ -35,11 +37,13 @@ bool treadmillConnected() { return true; }
 bool treadmillHasFitshow() { return !gFtms; }
 bool treadmillHasFtmsControl() { return gFtms; }
 const char* treadmillBrand() { return ""; }
-bool treadmillRange(float& s, int& i) { return s = 18, i = 15, true; }
+static int gOwnMaxIncline = 15;
+bool treadmillRange(float& s, int& i) { return s = 18, i = gOwnMaxIncline, true; }
 bool treadmillLastStatus(fitshow::Status& s, uint32_t& age) {
   if (gFtms) return false;
   return s = gStatus, age = gNow - gReportAt, true;
 }
+int treadmillOwnIncline() { return gStatus.incline; }
 bool treadmillLastFtms(ftms::TreadmillData& t, uint32_t& age) {
   if (!gFtms) return false;
   return t = gData, age = gNow - gReportAt, true;
@@ -334,8 +338,32 @@ void test_auto_stop() {
   TEST_ASSERT_EQUAL_FLOAT(0, gSim.kmh);
 }
 
+// Settings -> Incline: the treadmill's own word, or the user's.
+void test_who_sets_the_incline() {
+  const int keep = cfg.maxIncline;
+  cfg.maxIncline = 10;
+  for (auto& c : std::vector<std::array<int, 3>>{{INC_AUTO, 15, 10}, {INC_AUTO, 6, 6}, {INC_AUTO, 0, 0},     // as reported
+                                                 {INC_MOTOR, 15, 10}, {INC_MOTOR, 6, 6}, {INC_MOTOR, 0, 10},  // it has one
+                                                 {INC_HAND, 15, 0}, {INC_NONE, 15, 0}}) {
+    cfg.inclineMode = (uint8_t)c[0];
+    gOwnMaxIncline = c[1];
+    TEST_ASSERT_EQUAL(c[2], controlMaxIncline());
+  }
+  cfg.manualInclinePct = 4.5f;
+  cfg.inclineMode = INC_HAND;
+  TEST_ASSERT_EQUAL_FLOAT(4.5f, cfg.fixedInclinePct());
+  cfg.inclineMode = INC_NONE;
+  TEST_ASSERT_TRUE(cfg.fixedIncline());
+  TEST_ASSERT_EQUAL_FLOAT(0, cfg.fixedInclinePct());
+  cfg.inclineMode = INC_AUTO;
+  cfg.manualInclinePct = 0;
+  gOwnMaxIncline = 15;
+  cfg.maxIncline = keep;
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_who_sets_the_incline);
   RUN_TEST(test_pause_and_resume);
   RUN_TEST(test_real_pause_is_sent_once);
   RUN_TEST(test_lost_pause_is_sent_again);

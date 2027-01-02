@@ -69,6 +69,9 @@ bool setStatusHeartRate(uint8_t* f, size_t len, uint8_t bpm);
 // Sets the incline in a 0x51 status frame that carries metrics (fixes the checksum). False if it has none.
 bool setStatusIncline(uint8_t* f, size_t len, int8_t incline);
 
+// Sets the incline in a 0x53 02 frame (target speed and incline; fixes the checksum). False if it is another frame.
+bool setTargetIncline(uint8_t* f, size_t len, int8_t incline);
+
 const char* stateName(uint8_t state);
 
 // Re-assembles frames from BLE notifications (a frame may arrive split, or

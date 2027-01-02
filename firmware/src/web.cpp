@@ -401,7 +401,7 @@ static void statusJson(String& j) {
   if (treadmillLastStatus(s, age)) {
     put(j, ",\"fitshow_status\":{\"state\":\"%\",\"state_code\":%,\"age_ms\":%", {fitshow::stateName(s.state), s.state, age});
     if (s.hasCode) put(j, ",\"code\":%", {s.code});
-    if (cfg.manualIncline) put(j, ",\"incline_pct\":%", {{cfg.manualInclinePct, 1}});
+    if (cfg.fixedIncline()) put(j, ",\"incline_pct\":%", {{cfg.fixedInclinePct(), 1}});
     if (s.hasMetrics)
       put(j, ",\"kmh\":%,\"incline\":%,\"seconds\":%,\"distance_raw\":%,\"kcal\":%,\"steps\":%,\"hr\":%",
           {{s.speedKmh(), 1}, s.incline, s.seconds, s.distanceRaw, s.kcal, s.steps, s.heartRate});
