@@ -6,6 +6,7 @@
 #include <WiFi.h>
 #include <esp_wifi.h>
 
+#include "config.h"
 #include "control.h"
 #include "dircon.h"
 #include "log.h"
@@ -15,37 +16,52 @@
 #include "stats.h"
 #include "web.h"
 
-static const char* kHostname = "treadmill-bridge";
-
 static bool gStarted = false;
 static bool gOtaStarted = false;
 static bool gApActive = false;  // Wi-Fi setup hotspot on
 static String gApName;
 static wl_status_t gLastWifi = WL_IDLE_STATUS;
 
+const char* networkHostname() { return cfg.hostname.length() ? cfg.hostname.c_str() : BRIDGE_HOSTNAME; }
+
 void networkOtaStart() {  // needs the admin password: called again when the setup page has set one
   if (gOtaStarted || !cfg.adminPass.length()) return;
+  ArduinoOTA.setHostname(networkHostname());
   ArduinoOTA.setPassword(cfg.adminPass.c_str());
-  ArduinoOTA.begin();  // also starts mDNS as treadmill-bridge.local
+  ArduinoOTA.begin();  // also starts mDNS as <hostname>.local
   gOtaStarted = true;
 }
 
 // Once Wi-Fi (or the hotspot) is up: OTA, mDNS, the web server and the live push.
 static void startServices() {
-  ArduinoOTA.setHostname(kHostname);
+  const char* h = networkHostname();
+  ArduinoOTA.setHostname(h);
   ArduinoOTA.onStart([]() { logf("OTA update starting"); });
   ArduinoOTA.onEnd([]() { logf("OTA update done, rebooting"); });
   ArduinoOTA.onError([](ota_error_t e) { logf("OTA error %u", (unsigned)e); });
   networkOtaStart();
   if (!gOtaStarted) {
     logf("OTA: off until an admin password is set at /setup");
-    MDNS.begin(kHostname);
+    MDNS.begin(h);
   }
   MDNS.addService("http", "tcp", 80);
   dirconStartServices();
   webBegin();
   gStarted = true;
-  logf("web: http://%s/ or http://%s.local/", WiFi.localIP().toString().c_str(), kHostname);
+  logf("web: http://%s/ or http://%s.local/", WiFi.localIP().toString().c_str(), h);
+}
+
+void networkHostnameChanged() {
+  const char* h = networkHostname();
+  WiFi.setHostname(h);
+  ArduinoOTA.setHostname(h);
+  if (!gStarted) return;
+  MDNS.end();
+  MDNS.begin(h);
+  if (gOtaStarted) MDNS.enableArduino(3232, cfg.adminPass.length() > 0);
+  MDNS.addService("http", "tcp", 80);
+  dirconAdvertiseMdns();
+  logf("mDNS: http://%s.local/", h);
 }
 
 // ---------- Wi-Fi: station, with a setup hotspot as fallback ----------
@@ -235,7 +251,7 @@ static void silentWifiLoop(uint32_t now) {
 
 void networkSetup() {
   WiFi.mode(WIFI_STA);
-  WiFi.setHostname(kHostname);
+  WiFi.setHostname(networkHostname());
   WiFi.setAutoReconnect(true);
   gLastConnected = millis();
   if (!haveStoredWifi()) {
@@ -312,7 +328,7 @@ void networkClockStart() {
 }
 
 void networkWifiJson(String& j) {
-  put(j, "{\"connected\":%,\"ssid\":\"%\",\"ip\":\"%\",\"rssi\":%,\"hotspot\":%,\"hotspot_name\":\"%\",\"password_set\":%}",
-      {WiFi.status() == WL_CONNECTED, esc(WiFi.SSID()), WiFi.localIP().toString(), WiFi.RSSI(), gApActive, gApName,
-       cfg.adminPass.length() > 0});
+  put(j, "{\"connected\":%,\"ssid\":\"%\",\"ip\":\"%\",\"hostname\":\"%\",\"rssi\":%,\"hotspot\":%,\"hotspot_name\":\"%\",\"password_set\":%}",
+      {WiFi.status() == WL_CONNECTED, esc(WiFi.SSID()), WiFi.localIP().toString(), esc(networkHostname()), WiFi.RSSI(),
+       gApActive, gApName, cfg.adminPass.length() > 0});
 }

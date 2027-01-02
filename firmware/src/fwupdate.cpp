@@ -229,7 +229,7 @@ void updateModeRun() {
   setJob(JOB_NONE);  // first: a crash here must not loop
   logf("UPDATE MODE: %s (no Bluetooth meanwhile)", job == JOB_INSTALL ? "installing" : "checking");
   WiFi.mode(WIFI_STA);
-  WiFi.setHostname("treadmill-bridge");
+  WiFi.setHostname(networkHostname());
   if (cfg.wifiSsid.length()) WiFi.begin(cfg.wifiSsid.c_str(), cfg.wifiPass.c_str());
   else WiFi.begin();
   uint32_t t0 = millis();

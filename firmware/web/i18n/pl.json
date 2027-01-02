@@ -596,4 +596,15 @@
 "in {s} s":"za {s} s",
 "The simulator starts: the bridge restarts, about 20 s.":"Symulator uruchamia się: bridge uruchomi się ponownie za ok. 20 s.",
 "The simulator stops: the bridge restarts and looks for the real treadmill, about 20 s.":"Symulator zatrzymuje się: bridge uruchomi się ponownie i poszuka prawdziwej bieżni (ok. 20 s).",
-"Saved, but the simulator can only start after a restart":"Zapisano, ale symulator może uruchomić się dopiero po restarcie"}
+"Saved, but the simulator can only start after a restart":"Zapisano, ale symulator może uruchomić się dopiero po restarcie",
+"Device address":"Adres urządzenia",
+"Open":"Otwórz",
+"once connected to your Wi-Fi.":"po połączeniu z siecią Wi-Fi.",
+"Device address: letters, digits and '-' only (1–32 characters)":"Adres urządzenia: tylko litery, cyfry i '-' (1–32 znaki)",
+"Saved. Connecting to {n}… Connect to that Wi-Fi and open {u} (the IP address will also appear above if this connection stays up).":"Zapisano. Łączenie z {n}… Połącz się z tą siecią Wi-Fi i otwórz {u} (adres IP pojawi się również powyżej, jeśli połączenie zostanie utrzymane).",
+"Saved. Open {u}.":"Zapisano. Otwórz {u}.",
+"Connected to {n}. Open {u} or {ip}.":"Połączono z {n}. Otwórz {u} lub {ip}.",
+"Hostname":"Nazwa hosta",
+"Address on your network:":"Adres w Twojej sieci:",
+". Empty =":". Puste =",
+"{l}: letters, digits and '-' only (1–32 characters)":"{l}: tylko litery, cyfry i '-' (1–32 znaki)"}

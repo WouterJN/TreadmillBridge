@@ -623,6 +623,7 @@ repeat 4          ... lines ... end</pre>
  <div class="card scard" id="ss-wifi"><h2>Wi-Fi <span class="rsb" title="Changes here take effect after a restart; the page offers it after saving">restart</span></h2>
    <div class="set"><div class="t"><label for="s-wifi_ssid">Network</label><div class="d">Easier: the <a href="/setup">Wi-Fi setup page</a>, which searches networks.</div></div><div class="c"><input id="s-wifi_ssid" type="text" placeholder="stored network"></div></div>
    <div class="set"><div class="t"><label for="s-wifi_password">Password</label></div><div class="c"><input id="s-wifi_password" type="password" placeholder="unchanged" autocomplete="new-password"></div></div>
+   <div class="set"><div class="t"><label for="s-hostname">Hostname</label><div class="d">Address on your network: <span translate="no">http://&lt;name&gt;.local/</span>. Empty = <span translate="no">treadmill-bridge</span>.</div></div><div class="c"><input id="s-hostname" type="text" placeholder="treadmill-bridge" maxlength="38" autocomplete="off"></div></div>
  </div>
  <div class="card scard" id="ss-login"><h2>Web login</h2>
    <div class="set"><div class="t"><label for="s-web_login">Ask for the password</label><div class="d">Off: anyone on your network can open these pages and control the treadmill, without a password. The password stays needed for firmware uploads over Wi-Fi and on the setup hotspot.</div></div><div class="c"><label class="sw"><input type="checkbox" id="s-web_login"><span></span></label></div></div>
@@ -782,7 +783,7 @@ function render(j){S=j;const c=j.control,m=metrics(j);bigNumbers();lim=c.limits|
  else if(j.app_connected&&!running())banner(msg,T(appRun()?'App workout: speed and incline changes here are sent to the treadmill too.':'An app is connected: start the workout in the app.')+' '+T(!j.connected?'':j.stop_by==='console'?'This treadmill can only be stopped on its own console.':j.stop_by==='paddle'?'STOP here waits for a push on the treadmill\'s paddle.':'STOP works here too.'),'info');
  else if(msg.classList.contains('info'))banner(msg,'');
  if(!j._cached)hbWant=running();
- const kv=[['Treadmill',j.treadmill],['FitShow relay',j.relay],['Home Assistant',j.mqtt],['Zwift over Wi-Fi',j.dircon],['IP address',j.ip],['Wi-Fi signal',j.rssi+' dBm'],
+ const kv=[['Treadmill',j.treadmill],['FitShow relay',j.relay],['Home Assistant',j.mqtt],['Zwift over Wi-Fi',j.dircon],['Hostname',j.hostname?j.hostname+'.local':'–'],['IP address',j.ip],['Wi-Fi signal',j.rssi+' dBm'],
   ['Uptime',fmtT(j.uptime_s)],['Last start',j.start_reason],['Free memory',Math.round(j.heap/1024)+' kB'+(j.psram?' + PSRAM '+(j.psram.size/1048576).toFixed(1)+' MB ('+Math.round(j.psram.free/1024)+' kB '+T('free')+')':'')],['Firmware',j.version+' ('+j.build+')'],['Last control event',c.last_event],
   ['Limits',lim.max_kmh+' km/h · '+T('incline')+' '+lim.max_incline+' · '+(lim.max_run_s?lim.max_run_s/60+' min':T('no time limit'))+' · '+T('auto-stop')+' '+(lim.auto_stop===false?T('off'):lim.heartbeat_s+' s')]];
  $('sys').innerHTML=kv.map(([k,v])=>'<div>'+k+'</div><div>'+String(v??'–').replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</div>').join('');
@@ -882,7 +883,7 @@ async function restart(){if(!confirm(T('Restart the bridge? The page reconnects 
 $('b-restart').onclick=restart;$('b-restart2').onclick=restart;
 // settings
 document.querySelectorAll('[data-sim]').forEach(b=>b.onclick=()=>post('/api/simulator?button='+b.dataset.sim));
-const SK=['simulator','weight_kg','run_power','threshold_kmh','incline_scale','prog_manual','prog_end','prog_end_kmh','zwift_incline','zwift_intensity','dircon','require_arm','auto_stop','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','pod_enabled','pod_address','footpod','maint_km','maint_days','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid','web_login','debug','wifi_treadmill','strava_client_id','strava_auto','icu_auto','runalyze_auto','sporttracks_client_id','sporttracks_auto','smashrun_client_id','smashrun_auto','webhook_url','notify_type','notify_url','notify_user'];
+const SK=['simulator','weight_kg','run_power','threshold_kmh','incline_scale','prog_manual','prog_end','prog_end_kmh','zwift_incline','zwift_intensity','dircon','require_arm','auto_stop','max_speed','max_incline','max_run_min','start_speed','heartbeat_s','speed_presets','incline_presets','bridge_name','relay_enabled','ftms_mode','treadmill_address','hr_enabled','hr_address','hr_to_apps','pod_enabled','pod_address','footpod','maint_km','maint_days','timezone','mqtt_host','mqtt_port','mqtt_user','wifi_ssid','hostname','web_login','debug','wifi_treadmill','strava_client_id','strava_auto','icu_auto','runalyze_auto','sporttracks_client_id','sporttracks_auto','smashrun_client_id','smashrun_auto','webhook_url','notify_type','notify_url','notify_user'];
 const PW=['mqtt_password','wifi_password','admin_password','admin_password2','strava_client_secret','icu_api_key','runalyze_token','sporttracks_client_secret','smashrun_client_secret','notify_token'];
 // secrets are never sent to the page: only whether one is set (shown as the placeholder)
 const PWSET={mqtt_password:'mqtt_password_set',wifi_password:'wifi_password_set',strava_client_secret:'strava_secret_set',icu_api_key:'icu_key_set',
@@ -1066,6 +1067,8 @@ function badField(){for(const k of SK){const e=$('s-'+k),v=e.validity;
   if(e.type==='number'&&(e.value===''||v.badInput||v.rangeUnderflow||v.rangeOverflow)){const u=e.parentNode.querySelector('span');
    return[e,T('{l}: a number from {a} to {b}',{l:lab(e),a:e.min,b:e.max})+(u?' '+u.textContent:'')]}
   if(e.type==='url'&&e.value&&!/^https?:\/\//.test(e.value.trim()))return[e,T('{l}: must start with http:// or https://',{l:lab(e)})]}
+ const h=$('s-hostname').value.trim().toLowerCase().replace(/\.local$/,'');
+ if(h&&!/^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/.test(h))return[$('s-hostname'),T("{l}: letters, digits and '-' only (1–32 characters)",{l:lab($('s-hostname'))})];
  const w=$('s-wifi_password').value,a=$('s-admin_password').value;
  if(w&&(w.length<8||w.length>63))return[$('s-wifi_password'),T('Wi-Fi password: 8–63 characters')];
  if(a&&a.length<8)return[$('s-admin_password'),T('New password: at least 8 characters')];

@@ -383,10 +383,10 @@ static void statusJson(String& j) {
   j.reserve(usual + 128);
   put(j, "{\"version\":\"" FW_VERSION "\",\"chip\":\"" CHIP_NAME "\",\"uptime_s\":%,\"rssi\":%,\"connected\":%,\"fitshow\":%,"
          "\"ftms_control\":%,\"brand\":\"%\",\"stop_by\":\"%\",\"app_connected\":%,\"treadmill\":\"%\",\"relay\":\"%\",\"mqtt\":\"%\","
-         "\"ip\":\"%\",\"heap\":%",
+         "\"ip\":\"%\",\"hostname\":\"%\",\"heap\":%",
       {millis() / 1000, WiFi.RSSI(), treadmillConnected(), treadmillHasFitshow(), treadmillHasFtmsControl(), treadmillBrand(),
        treadmillStopBy(), relayAppInControl(), esc(treadmillStateText()), esc(relayStateText()), esc(mqttStateText()),
-       WiFi.localIP().toString(), ESP.getFreeHeap()});  // heap: internal RAM (what TLS and Bluetooth need)
+       WiFi.localIP().toString(), esc(networkHostname()), ESP.getFreeHeap()});  // heap: internal RAM (what TLS and Bluetooth need)
   if (psramFound()) put(j, ",\"psram\":{\"size\":%,\"free\":%}", {ESP.getPsramSize(), ESP.getFreePsram()});
   put(j, ",\"start_reason\":\"%\"", {healthResetReason()});
   put(j, ",\"build\":\"" __DATE__ " " __TIME__ "\",\"program\":");
@@ -701,15 +701,26 @@ static void handleSetupSave() {
   ssid.trim();
   if (ssid.length() > 32) return sendErr(400, "network name too long");
   if (pass.length() && (pass.length() < 8 || pass.length() > 63)) return sendErr(400, "Wi-Fi password: 8–63 characters");
+  String host = cfg.hostname;
+  bool hostChanged = false;
+  if (server.hasArg("hostname")) {
+    String err;
+    if (!settingsNormalizeHostname(server.arg("hostname"), host, err)) return sendErr(400, err);
+    hostChanged = host != cfg.hostname;
+  }
   if (admin.length()) settingsSetAdminPassword(admin);
+  if (hostChanged) settingsSetHostname(host);
+  networkOtaStart();
+  if (hostChanged) networkHostnameChanged();
   if (ssid.length()) {
     settingsSetWifi(ssid, pass);
     WiFi.disconnect(false);
     WiFi.begin(ssid.c_str(), pass.c_str());
     logf("Wi-Fi: connecting to '%s' (from setup page)", ssid.c_str());
   }
-  networkOtaStart();
-  sendOk();
+  String j;
+  put(j, "{\"ok\":true,\"hostname\":\"%\"}", {esc(networkHostname())});
+  sendJson(200, j);
 }
 
 // Captive portal: phones probe these addresses; while the hotspot is on, everything unknown goes to /setup.

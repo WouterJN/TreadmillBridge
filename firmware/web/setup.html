@@ -14,6 +14,8 @@ button{cursor:pointer}.prim{background:var(--ok);border-color:var(--ok);color:#0
 .nets button{display:flex;justify-content:space-between;text-align:left}.nets button.sel{border-color:var(--acc);color:var(--acc)}
 .mut{color:var(--mut);font-size:13px}.msg{padding:10px;border-radius:10px;margin-top:10px;display:none}
 .msg.err{display:block;background:#3a1517;color:#ffb3b5}.msg.ok{display:block;background:#123323;color:#a6f0c6}
+.msg a{color:inherit;text-decoration:underline;font-weight:700}
+.hostrow{display:flex;align-items:center;gap:6px}.hostrow input{flex:1}.hostrow span{color:var(--mut);white-space:nowrap}
 a{color:var(--acc)}
 </style>
 <script>
@@ -53,32 +55,55 @@ if(LG!=='en'){document.documentElement.lang=LG;
  <button id="rescan" style="margin-top:8px">Search again</button>
  <label for="ssid">Network name</label><input id="ssid" autocomplete="off">
  <label for="wp">Wi-Fi password</label><input id="wp" type="password" autocomplete="off">
- <div class="mut" style="margin-top:6px">Leave the network empty to keep the current one.</div></div>
+ <div class="mut" style="margin-top:6px">Leave the network empty to keep the current one.</div>
+ <label for="host">Device address</label>
+ <div class="hostrow"><input id="host" maxlength="38" autocomplete="off" placeholder="treadmill-bridge"><span translate="no">.local</span></div>
+ <div class="mut" style="margin-top:6px">Open <span translate="no" id="hosturl">http://treadmill-bridge.local/</span> once connected to your Wi-Fi.</div></div>
 <button class="prim" id="save">Save and connect</button>
 <div class="msg" id="msg"></div>
 <p class="mut" style="margin-top:16px;display:flex;justify-content:space-between;align-items:center"><a href="/">Open the dashboard</a><select id="lang-pick" style="width:auto" translate="no"><option value="auto">🌐</option><option value="en">English</option><option value="nl">Nederlands</option><option value="de">Deutsch</option><option value="es">Español</option><option value="it">Italiano</option><option value="pl">Polski</option><option value="pt">Português (Portugal)</option><option value="pt-br">Português (Brasil)</option></select></p>
 </main><script>
-const $=id=>document.getElementById(id);let W={};
+const $=id=>document.getElementById(id);let W={},authHdr={},hostDirty=false;
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
 function msg(t,ok){const m=$('msg');m.textContent=t;m.className='msg '+(ok?'ok':'err')}
-async function status(){try{W=await (await fetch('/api/wifi',{cache:'no-store'})).json();
- $('st').innerHTML=(W.connected?T('Connected to {n} ({r} dBm). Address: {a}',{n:'<b>'+esc(W.ssid)+'</b>',r:W.rssi,a:'<a href="http://'+W.ip+'/">http://'+W.ip+'/</a>'}):T('Not connected to Wi-Fi'))+
+function msgHtml(h,ok){const m=$('msg');m.innerHTML=h;m.className='msg '+(ok?'ok':'err')}
+function normHost(s){let v=String(s||'').trim().toLowerCase();if(!v)return'';if(v.endsWith('.local'))v=v.slice(0,-6);return /^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$/.test(v)?v:null}
+function updateHostUrl(){const h=normHost($('host').value);$('hosturl').textContent='http://'+(h||'treadmill-bridge')+'.local/'}
+function basicHdr(p){const b=new TextEncoder().encode('admin:'+p);let s='';b.forEach(x=>s+=String.fromCharCode(x));return{Authorization:'Basic '+btoa(s)}}
+async function probeUrl(u){const a=new AbortController(),t=setTimeout(()=>a.abort(),1800);try{await fetch(u+'i18n/pl.json',{mode:'no-cors',cache:'no-store',signal:a.signal});return true}catch(e){return false}finally{clearTimeout(t)}}
+async function status(){try{const r=await fetch('/api/wifi',{cache:'no-store',headers:authHdr});if(!r.ok)return false;W=await r.json();
+ if(!hostDirty&&!$('host').value){$('host').value=W.hostname||'treadmill-bridge';updateHostUrl()}
+ const hn=W.hostname||'treadmill-bridge',hu='http://'+hn+'.local/',iu='http://'+W.ip+'/';
+ const addrs='<a href="'+hu+'" translate="no">'+hu+'</a>'+(W.ip?' · <a href="'+iu+'" translate="no">'+iu+'</a>':'');
+ $('st').innerHTML=(W.connected?T('Connected to {n} ({r} dBm). Address: {a}',{n:'<b>'+esc(W.ssid)+'</b>',r:W.rssi,a:addrs}):T('Not connected to Wi-Fi'))+
  (W.hotspot?'<br>'+T('Setup hotspot')+': <b>'+esc(W.hotspot_name)+'</b>':'');
  $('pwhint').innerHTML=W.password_set?'A password is set. Fill in only to change it.':'Used for the web page (user <b>admin</b>) and firmware updates. At least 8 characters.';
- $('intro').textContent=W.password_set?'Change the Wi-Fi network or password.':'Welcome! Choose a password and connect the bridge to your Wi-Fi.'}catch(e){}}
+ $('intro').textContent=W.password_set?'Change the Wi-Fi network or password.':'Welcome! Choose a password and connect the bridge to your Wi-Fi.';return true}catch(e){return false}}
 async function scan(){$('nets').innerHTML='<div class="mut">Searching…</div>';for(let i=0;i<20;i++){
- try{const j=await (await fetch('/api/wifi/scan',{cache:'no-store'})).json();if(!j.scanning){
+ try{const j=await (await fetch('/api/wifi/scan',{cache:'no-store',headers:authHdr})).json();if(!j.scanning){
   const n=(j.networks||[]).sort((a,b)=>b.rssi-a.rssi);$('nets').innerHTML=n.length?'':'<div class="mut">No networks found</div>';
   n.forEach(x=>{const b=document.createElement('button');b.innerHTML='<span>'+esc(x.ssid)+(x.open?' ('+T('open')+')':'')+'</span><span class="mut">'+x.rssi+' dBm</span>';
    b.onclick=()=>{$('ssid').value=x.ssid;document.querySelectorAll('.nets button').forEach(e=>e.classList.toggle('sel',e===b));$('wp').focus()};$('nets').appendChild(b)});return}}catch(e){}
  await new Promise(r=>setTimeout(r,1000))}$('nets').innerHTML='<div class="mut">Search failed</div>'}
+$('host').oninput=()=>{hostDirty=true;updateHostUrl()};
 $('rescan').onclick=scan;
-$('save').onclick=async()=>{const a1=$('a1').value,a2=$('a2').value;
- if(a1!==a2)return msg('The two passwords are not the same');if(!W.password_set&&a1.length<8)return msg('Choose a password of at least 8 characters');
- const fd=new URLSearchParams();if(a1)fd.append('admin_password',a1);fd.append('ssid',$('ssid').value);fd.append('wifi_password',$('wp').value);
+$('save').onclick=async()=>{const a1=$('a1').value,a2=$('a2').value,hv=$('host').value,nh=normHost(hv);
+ if(a1!==a2)return msg(T('The two passwords are not the same'));if(!W.password_set&&a1.length<8)return msg(T('Choose a password of at least 8 characters'));
+ if(nh===null)return msg(T("Device address: letters, digits and '-' only (1–32 characters)"));
+ const fd=new URLSearchParams();if(a1)fd.append('admin_password',a1);fd.append('ssid',$('ssid').value);fd.append('wifi_password',$('wp').value);fd.append('hostname',hv.trim());
  try{const r=await fetch('/api/setup',{method:'POST',body:fd});const j=await r.json();if(!r.ok)return msg(T(j.error||'Failed'));
-  msg($('ssid').value?T('Saved. Connecting to {n}… the new address appears above (up to 30 s).',{n:$('ssid').value}):T('Saved.'),true);
-  for(let i=0;i<30;i++){await new Promise(r=>setTimeout(r,1000));await status();if(W.connected&&W.ssid===$('ssid').value)break}}catch(e){msg(T('No connection to the bridge')+': '+e)}};
+  if(a1)authHdr=basicHdr(a1);
+  const host=j.hostname||nh||'treadmill-bridge',url='http://'+host+'.local/',link='<a href="'+url+'" translate="no">'+url+'</a>';
+  const ssid=$('ssid').value.trim(),onHotspot=!!(W.hotspot&&location.hostname==='192.168.4.1');
+  hostDirty=false;$('host').value=host;updateHostUrl();
+  msgHtml(ssid?T('Saved. Connecting to {n}… Connect to that Wi-Fi and open {u} (the IP address will also appear above if this connection stays up).',{n:'<b>'+esc(ssid)+'</b>',u:link}):T('Saved. Open {u}.',{u:link}),true);
+  for(let i=0;i<30;i++){await new Promise(r=>setTimeout(r,1000));const ok=await status();
+   if(ok&&W.connected&&(!ssid||W.ssid===ssid)){
+    const ipLink='<a href="http://'+W.ip+'/" translate="no">http://'+W.ip+'/</a>';
+    msgHtml(T('Connected to {n}. Open {u} or {ip}.',{n:'<b>'+esc(W.ssid)+'</b>',u:link,ip:ipLink}),true);
+    if(!onHotspot&&await probeUrl(url)){location.href=url;return}
+    break}
+   if(!onHotspot&&i>=2&&await probeUrl(url)){location.href=url;return}}}catch(e){msg(T('No connection to the bridge')+': '+e)}};
 $('lang-pick').value=LGSET;$('lang-pick').onchange=()=>{try{localStorage.setItem('tb-lang',$('lang-pick').value)}catch(x){}location.reload()};
 status();scan();setInterval(status,5000);
 </script></body></html>
