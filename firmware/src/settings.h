@@ -15,6 +15,9 @@ struct Settings {
   bool requireArm;        // START needs "Arm" first (off by default)
   float maxSpeed;         // km/h, 1..25 (FitShow sends the speed x10 in one byte)
   int maxIncline;         // 0..40
+  bool manualIncline;          // report manualInclinePct instead of the treadmill's incline (off by default)
+  float manualInclinePct;      // %, 0..40 (0.1 % steps)
+  String manualInclinePresets; // quick buttons in Settings, e.g. "0,2,4,6,8,10"
   int maxRunMin;          // 0 = no limit
   bool autoStop;          // stop the belt when the controller goes silent (off by default; on for bridges set up before 0.16)
   int heartbeatS;         // ... after this long (5..120)

@@ -67,14 +67,18 @@ std::string tcxHead(const TcxLap& lap) {
 }
 
 size_t tcxPoint(const TcxLap& lap, const TcxPoint& p, char* out) {
-  char t[21], hr[56] = "";
+  char t[21], alt[48] = "", hr[56] = "";
   *iso(t, lap.start + p.t) = 0;
+  if (p.hasAlt) {
+    uint32_t am = (uint32_t)((p.altM > 0 ? p.altM : 0) * 10 + 0.5);
+    snprintf(alt, sizeof(alt), "<AltitudeMeters>%u.%u</AltitudeMeters>", (unsigned)(am / 10), (unsigned)(am % 10));
+  }
   if (p.hr) snprintf(hr, sizeof(hr), "<HeartRateBpm><Value>%u</Value></HeartRateBpm>", p.hr);
   uint32_t dm = (uint32_t)(p.distM * 10 + 0.5), v = mmps(p.speed100);
   int n = snprintf(out, kTcxPointMax,
-                   "<Trackpoint><Time>%s</Time><DistanceMeters>%u.%u</DistanceMeters>%s<Extensions><ns3:TPX><ns3:Speed>%u.%03u"
+                   "<Trackpoint><Time>%s</Time>%s<DistanceMeters>%u.%u</DistanceMeters>%s<Extensions><ns3:TPX><ns3:Speed>%u.%03u"
                    "</ns3:Speed></ns3:TPX></Extensions></Trackpoint>\n",
-                   t, (unsigned)(dm / 10), (unsigned)(dm % 10), hr, (unsigned)(v / 1000), (unsigned)(v % 1000));
+                   t, alt, (unsigned)(dm / 10), (unsigned)(dm % 10), hr, (unsigned)(v / 1000), (unsigned)(v % 1000));
   return n > 0 && n < (int)kTcxPointMax ? (size_t)n : 0;
 }
 

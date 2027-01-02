@@ -28,6 +28,7 @@ void statsLoop();
 const Totals& statsTotals();
 const Workout& statsLastWorkout();
 const Workout* statsCurrentWorkout();  // the running one, or nullptr
+float statsCurrentElevationM();        // cumulative positive climb of the running workout (m)
 bool statsWorkoutActive();
 void statsReset();                                              // all totals to 0
 void statsSet(double distanceKm, double kcal, double hours);  // e.g. take over the console odometer; negative = keep

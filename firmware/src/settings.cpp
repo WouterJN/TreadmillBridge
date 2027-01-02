@@ -51,6 +51,9 @@ const Item kItems[] = {
     {"require_arm", "reqarm", BOOL, AT(requireArm), {0}, nullptr},  // off by default: Start works without arming
     {"max_speed", "maxspd", FLOAT, AT(maxSpeed), {(long)(TEST_MAX_SPEED_KMH * 10 + 0.5)}, nullptr},
     {"max_incline", "maxinc", INT, AT(maxIncline), {TEST_MAX_INCLINE}, nullptr},
+    {"manual_incline", "maninc", BOOL, AT(manualIncline), {0}, nullptr},
+    {"manual_incline_pct", "manincv", FLOAT, AT(manualInclinePct), {0}, nullptr},
+    {"manual_incline_presets", "manincp", TEXT, AT(manualInclinePresets), TEXT_DEFAULT("0,2,4,6,8,10"), nullptr},
     {"max_run_min", "maxrun", INT, AT(maxRunMin), {TEST_MAX_RUN_S / 60}, nullptr},
     {"auto_stop", "autostop", BOOL, AT(autoStop), {0}, nullptr},  // see settingsLoad
     {"heartbeat_s", "hb", INT, AT(heartbeatS), {TEST_HEARTBEAT_S}, nullptr},
@@ -245,6 +248,9 @@ bool settingsUpdate(const std::function<bool(const char*, String&)>& get, bool& 
   flag("auto_stop", n.autoStop, false);
   f = n.maxSpeed;    if (!num("max_speed", 1, 25, f)) return false;     n.maxSpeed = roundf(f * 10) / 10;
   f = n.maxIncline;  if (!num("max_incline", 0, 40, f)) return false;   n.maxIncline = (int)f;
+  flag("manual_incline", n.manualIncline, false);
+  f = n.manualInclinePct; if (!num("manual_incline_pct", 0, 40, f)) return false; n.manualInclinePct = roundf(f * 10) / 10;
+  if (get("manual_incline_presets", v) && !cleanList(v, 0, 40, n.manualInclinePresets)) { error = "manual incline presets: numbers 0–40"; return false; }
   f = n.maxRunMin;   if (!num("max_run_min", 0, 600, f)) return false;  n.maxRunMin = (int)f;
   f = n.heartbeatS;  if (!num("heartbeat_s", 5, 120, f)) return false;  n.heartbeatS = (int)f;
   f = n.startSpeed;  if (!num("start_speed", 1, 18, f)) return false;   n.startSpeed = roundf(f * 10) / 10;

@@ -1,5 +1,6 @@
 #include "ftms.h"
 
+#include <math.h>
 #include <stdio.h>
 
 namespace ftms {
@@ -127,6 +128,35 @@ size_t withHeartRate(const uint8_t* in, size_t len, uint8_t bpm, uint8_t* out, s
   out[off] = bpm;
   for (size_t i = off + (has ? 1 : 0); i < len; i++) out[i + (has ? 0 : 1)] = in[i];
   f |= (1 << 8);
+  out[0] = f & 0xFF;
+  out[1] = f >> 8;
+  return n;
+}
+
+size_t withIncline(const uint8_t* in, size_t len, float inclinePct, uint8_t* out, size_t maxLen) {
+  TreadmillData t;
+  if (len < 2 || !parseTreadmillData(in, len, t)) return 0;
+  uint16_t f = t.flags;
+  size_t off = 2;
+  if (!(f & (1 << 0))) off += 2;
+  if (f & (1 << 1)) off += 2;
+  if (f & (1 << 2)) off += 3;
+  bool has = (f & (1 << 3)) != 0;
+  size_t n = has ? len : len + 4;
+  if (n > maxLen || off + (has ? 4 : 0) > len) return 0;
+  if (in != out) {
+    for (size_t i = 0; i < off; i++) out[i] = in[i];
+    for (size_t i = off + (has ? 4 : 0); i < len; i++) out[i + (has ? 0 : 4)] = in[i];
+  } else if (!has) {
+    for (size_t i = len; i > off; i--) out[i + 3] = out[i - 1];
+  }
+  int16_t inc10 = (int16_t)lroundf(inclinePct * 10.0f);
+  int16_t ramp10 = (int16_t)lroundf(atanf(inclinePct / 100.0f) * (1800.0f / 3.14159265f));
+  out[off] = (uint8_t)((uint16_t)inc10 & 0xFF);
+  out[off + 1] = (uint8_t)((uint16_t)inc10 >> 8);
+  out[off + 2] = (uint8_t)((uint16_t)ramp10 & 0xFF);
+  out[off + 3] = (uint8_t)((uint16_t)ramp10 >> 8);
+  f |= (1 << 3);
   out[0] = f & 0xFF;
   out[1] = f >> 8;
   return n;

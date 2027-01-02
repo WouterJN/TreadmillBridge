@@ -56,6 +56,8 @@ NimBLECharacteristic* gFtmsMachine = nullptr;
 NimBLECharacteristic* gFtmsTraining = nullptr;
 NimBLECharacteristic* gFtmsCp = nullptr;
 std::map<uint16_t, NimBLECharacteristic*> gReadable;  // 180A + FTMS read-only values, filled from the treadmill
+uint8_t gRaw2acc[8] = {};
+size_t gRaw2accLen = 0;
 
 QueueHandle_t gAppQueue = nullptr;
 volatile int gAppConnections = 0;
@@ -207,9 +209,10 @@ void emuSetValue(NimBLECharacteristic* c, const uint8_t* d, size_t n) { if (c) c
 
 void emuSetupValues() {
   // Fitness Machine Feature: total distance, inclination, expended energy, heart rate, elapsed time;
-  // target settings: speed + inclination.
+  // target settings: speed (+ inclination unless manual incline is on).
   // (+ force on belt and power output, bit 15, with the running power setting)
-  const uint8_t feat[8] = {0x0C, (uint8_t)(0x16 | (cfg.runPower ? 0x80 : 0)), 0x00, 0x00, 0x03, 0x00, 0x00, 0x00};
+  const uint8_t feat[8] = {0x0C, (uint8_t)(0x16 | (cfg.runPower ? 0x80 : 0)), 0x00, 0x00,
+                           (uint8_t)(cfg.manualIncline ? 0x01 : 0x03), 0x00, 0x00, 0x00};
   emuSetValue(gReadable[0x2acc], feat, sizeof(feat));
   uint8_t b[6];
   size_t n = 0;
@@ -218,12 +221,30 @@ void emuSetupValues() {
   put16(b, n, 10);                                        // step 0.1 km/h
   emuSetValue(gReadable[0x2ad4], b, n);
   n = 0;
+  uint16_t maxInc10 = cfg.manualIncline ? (uint16_t)lroundf(cfg.manualInclinePct * 10.0f)
+                                        : (uint16_t)(controlMaxIncline() * 10);
   put16(b, n, 0);                                         // incline 0 ..
-  put16(b, n, (uint16_t)(controlMaxIncline() * 10));      // .. max (0.1 % units)
-  put16(b, n, 10);                                        // step 1 %
+  put16(b, n, maxInc10);                                  // .. max (0.1 % units)
+  put16(b, n, cfg.manualIncline ? 1 : 10);                // step 0.1 % (manual) or 1 %
   emuSetValue(gReadable[0x2ad5], b, n);
   const uint8_t ts[2] = {0x00, 0x01};                     // training status: idle
   emuSetValue(gFtmsTraining, ts, 2);
+}
+
+void apply2acc() {
+  auto it = gReadable.find(0x2acc);
+  if (it == gReadable.end() || !gRaw2accLen) return;
+  uint8_t f[8];
+  memcpy(f, gRaw2acc, gRaw2accLen);
+  if (gRaw2accLen >= 2) {
+    if (cfg.manualIncline) {
+      f[0] |= 0x08;  // bit 3: inclination supported
+      if (gRaw2accLen >= 5) f[4] &= ~0x02;  // bit 1 of target settings: inclination target not supported
+    }
+    if (cfg.hrToApps) f[1] |= 0x04;   // bit 10: heart rate measurement supported
+    if (cfg.runPower) f[1] |= 0x80;   // bit 15: force on belt and power output supported
+  }
+  it->second->setValue(f, gRaw2accLen);
 }
 
 void cpReply(uint8_t op, uint8_t result) {
@@ -275,6 +296,7 @@ void emuControlPoint(const uint8_t* d, size_t n) {
       return cpReply(op, 0x01);
     }
     case 0x03: {  // target incline, sint16 0.1 %
+      if (cfg.manualIncline) return cpReply(op, 0x02);  // op code not supported
       if (n < 3) return cpReply(op, 0x03);
       int v = (int16_t)(d[1] | (d[2] << 8));
       int inc = (v + 5) / 10;
@@ -358,8 +380,9 @@ void emuLoop() {
   put16(b, n, m ? s.speedRaw * 10 : 0);                 // 0.01 km/h
   uint32_t dist = m ? s.distanceRaw : 0;                 // m (same unit the bridge uses everywhere)
   b[n++] = dist & 0xFF; b[n++] = (dist >> 8) & 0xFF; b[n++] = (dist >> 16) & 0xFF;
-  put16(b, n, (uint16_t)(int16_t)((m ? s.incline : 0) * 10));  // 0.1 %
-  put16(b, n, 0x7FFF);                                   // ramp angle: not available
+  const float incPct = cfg.manualIncline ? cfg.manualInclinePct : (float)(m ? s.incline : 0);
+  put16(b, n, (uint16_t)(int16_t)lroundf(incPct * 10.0f));  // 0.1 %
+  put16(b, n, cfg.manualIncline ? (uint16_t)(int16_t)lroundf(atanf(incPct / 100.0f) * (1800.0f / 3.14159265f)) : 0x7FFF);  // ramp angle
   put16(b, n, m ? s.kcal : 0);
   put16(b, n, 0xFFFF);                                   // kcal per hour: not available
   b[n++] = 0xFF;                                         // kcal per minute: not available
@@ -368,7 +391,7 @@ void emuLoop() {
   put16(b, n, m ? s.seconds : 0);
   int16_t force = 0, power = 0;
   size_t bleN = n;  // Bluetooth apps with the default packet size get it without power
-  if (powerNow(m ? s.speedKmh() : 0, m ? s.incline : 0, force, power)) {
+  if (powerNow(m ? s.speedKmh() : 0, incPct, force, power)) {
     b[1] |= 0x10;  // bit 12
     put16(b, n, (uint16_t)force);
     put16(b, n, (uint16_t)power);
@@ -513,6 +536,7 @@ void zwiftApply() {
     if (gZwHave) zwiftReset();
     return;
   }
+  if (cfg.manualIncline) return;
   if (gTreadmillReady != wasReady) {  // treadmill (re)connected: incline and control are unknown again
     wasReady = gTreadmillReady;
     gZwSent = -1;
@@ -707,15 +731,21 @@ void relaySetValue(uint16_t uuid16, const uint8_t* data, size_t len) {
   auto it = gReadable.find(uuid16);
   if (it == gReadable.end()) return;
   if (len > 128) len = 128;  // names, serials, ranges: never this long; keeps a strange device from filling memory
-  if (uuid16 == 0x2acc && (cfg.hrToApps || cfg.runPower) && len >= 2 && len <= 8) {
-    uint8_t f[8];
-    memcpy(f, data, len);
-    if (cfg.hrToApps) f[1] |= 0x04;   // bit 10: heart rate measurement supported
-    if (cfg.runPower) f[1] |= 0x80;   // bit 15: force on belt and power output supported
-    it->second->setValue(f, len);
+  if (uuid16 == 0x2acc && len <= sizeof(gRaw2acc)) {
+    memcpy(gRaw2acc, data, len);
+    gRaw2accLen = len;
+    apply2acc();
     return;
   }
   it->second->setValue(data, len);
+}
+
+void relaySettingsChanged() {
+#if RELAY_ENABLED
+  if (!gServer) return;
+  if (gEmulate) emuSetupValues();
+  else if (gRaw2accLen) apply2acc();
+#endif
 }
 
 // Treadmill connected / lost. Connected: choose passthrough or translated FTMS and advertise. Lost: stop
@@ -775,27 +805,40 @@ void relayFromTreadmill(uint8_t src, const uint8_t* data, size_t len) {
     if (gAppCpOwed) gAppCpOwed--;
   }
   uint8_t bpm = 0, buf[64];
-  if (len <= sizeof(buf) && (src == SRC_FITSHOW || src == SRC_FTMS_DATA) && strapForApps(bpm)) {
-    if (src == SRC_FITSHOW) {  // complete status frame with metrics: heart-rate byte replaced
-      memcpy(buf, data, len);
-      if (fitshow::setStatusHeartRate(buf, len, bpm)) data = buf;
-    } else {                   // FTMS treadmill data: heart-rate field replaced or added (if it still fits)
+  if (len <= sizeof(buf) && (src == SRC_FITSHOW || src == SRC_FTMS_DATA)) {
+    if (src == SRC_FITSHOW) {  // complete status frame with metrics: heart-rate / incline byte replaced
+      const bool doHr = strapForApps(bpm);
+      if (doHr || cfg.manualIncline) {
+        memcpy(buf, data, len);
+        bool mod = false;
+        if (doHr) mod |= fitshow::setStatusHeartRate(buf, len, bpm);
+        if (cfg.manualIncline) mod |= fitshow::setStatusIncline(buf, len, (int8_t)lroundf(cfg.manualInclinePct));
+        if (mod) data = buf;
+      }
+    } else if (strapForApps(bpm)) {  // FTMS treadmill data: heart-rate field replaced or added (if it still fits)
       size_t n = ftms::withHeartRate(data, len, bpm, buf, min<size_t>(sizeof(buf), bleMax()));
       if (n) { data = buf; len = n; }
     }
   }
   if (src != SRC_FITSHOW) {
     static const uint16_t kUuid[] = {0, 0x2acd, 0x2ada, 0x2ad3, 0x2ad9};
+    uint8_t ibuf[72];
+    size_t in = 0;
+    if (src == SRC_FTMS_DATA && cfg.manualIncline)
+      in = ftms::withIncline(data, len, cfg.manualInclinePct, ibuf, sizeof(ibuf));
+    const uint8_t* d2 = in ? ibuf : data;
+    size_t len2 = in ? in : len;
     // Treadmill data without power: the estimate added (Wi-Fi apps always, Bluetooth apps if it fits)
     uint8_t pbuf[72];
     ftms::TreadmillData t;
     int16_t force, power;
     size_t pn = 0;
-    if (src == SRC_FTMS_DATA && ftms::parseTreadmillData(data, len, t) && !t.hasForcePower &&
+    if (src == SRC_FTMS_DATA && ftms::parseTreadmillData(d2, len2, t) && !t.hasForcePower &&
         powerNow(t.hasSpeed ? t.speedKmh : 0, t.hasIncline ? t.inclinePct : 0, force, power))
-      pn = ftms::withPower(data, len, force, power, pbuf, sizeof(pbuf));
-    if (src < 5) dirconNotify(kUuid[src], pn ? pbuf : data, pn ? pn : len);
+      pn = ftms::withPower(d2, len2, force, power, pbuf, sizeof(pbuf));
+    if (src < 5) dirconNotify(kUuid[src], pn ? pbuf : d2, pn ? pn : len2);
     if (pn && pn <= bleMax()) { data = pbuf; len = pn; }
+    else if (in && in <= bleMax()) { data = ibuf; len = in; }
   }
   if (gAppConnections == 0) return;
   c->setValue(data, len);
@@ -828,6 +871,11 @@ void relayLoop() {
     if (w.target == TO_FTMS_CP && gEmulate) {
       logf("APP->FTMS-CP %s (translated)", hex(w.data, w.len).c_str());
       emuControlPoint(w.data, w.len);
+      gAppTx++;
+      continue;
+    }
+    if (w.target == TO_FTMS_CP && !gEmulate && cfg.manualIncline && w.len >= 1 && w.data[0] == 0x03) {
+      cpReply(0x03, 0x02);
       gAppTx++;
       continue;
     }
@@ -898,7 +946,8 @@ int estimatedPowerW() {
   float kmh = 0;
   int inc = 0;
   if (!controlReported(kmh, inc)) return 0;
-  return (int)(workout::runningPowerW(kmh, (float)inc, (float)cfg.weightKg) + 0.5f);
+  float grade = cfg.manualIncline ? cfg.manualInclinePct : (float)inc;
+  return (int)(workout::runningPowerW(kmh, grade, (float)cfg.weightKg) + 0.5f);
 }
 
 bool relayReadValue(uint16_t uuid16, std::string& out) {

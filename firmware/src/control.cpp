@@ -93,6 +93,7 @@ float maxSpeed() {
   return treadmillRange(ts, ti) && ts < cfg.maxSpeed ? ts : cfg.maxSpeed;
 }
 int maxIncline() {
+  if (cfg.manualIncline) return 0;
   float ts;
   int ti;
   return treadmillRange(ts, ti) && ti < cfg.maxIncline ? ti : cfg.maxIncline;
@@ -182,7 +183,7 @@ void sendTarget(bool withSpeed = true, bool withIncline = true) {
     uint16_t sp = (uint16_t)(gTargetSpeed * 100 + 0.5f);  // 0.01 km/h
     int16_t in = (int16_t)(gTargetIncline * 10);          // 0.1 %
     if (withSpeed) ftmsSend({0x02, (uint8_t)(sp & 0xFF), (uint8_t)(sp >> 8)});
-    if (withIncline) ftmsSend({0x03, (uint8_t)(in & 0xFF), (uint8_t)((uint16_t)in >> 8)});
+    if (withIncline && !cfg.manualIncline) ftmsSend({0x03, (uint8_t)(in & 0xFF), (uint8_t)((uint16_t)in >> 8)});
   }
 }
 
@@ -633,9 +634,9 @@ void controlJson(String& j) {
       {phaseName(gPhase), protoName(gProto), armed(), armed() ? (gArmedUntil - now) / 1000 : 0, (now - gLastHeartbeat) / 1000,
        gPhase == Phase::Running ? (now - gRunSince) / 1000 : 0, gPhase == Phase::Paused ? (now - gPausedSince) / 1000 : 0,
        {gTargetSpeed, 1}, gTargetIncline, {nowSpeed, 1}, nowIncline, fresh ? Arg(speed, 2) : Arg(nullptr), esc(gLastEvent)});
-  put(j, "\"limits\":{\"max_kmh\":%,\"max_incline\":%,\"max_run_s\":%,\"heartbeat_s\":%,\"auto_stop\":%,\"speed_presets\":\"%\","
+  put(j, "\"limits\":{\"max_kmh\":%,\"max_incline\":%,\"manual_incline\":%,\"max_run_s\":%,\"heartbeat_s\":%,\"auto_stop\":%,\"speed_presets\":\"%\","
          "\"incline_presets\":\"%\",\"start_kmh\":%,\"require_arm\":%,\"arm_s\":%}}",
-      {{maxSpeed(), 1}, maxIncline(), cfg.maxRunMin * 60, cfg.heartbeatS, cfg.autoStop, cfg.speedPresets, cfg.inclinePresets,
+      {{maxSpeed(), 1}, maxIncline(), cfg.manualIncline ? Arg(cfg.manualInclinePct, 1) : Arg(nullptr), cfg.maxRunMin * 60, cfg.heartbeatS, cfg.autoStop, cfg.speedPresets, cfg.inclinePresets,
        {cfg.startSpeed, 1}, cfg.requireArm, TEST_ARM_S});
 }
 
@@ -647,10 +648,11 @@ int controlTargetIncline() { return gTargetIncline; }
 void controlCurrent(float& speedKmh, int& incline) {
   if (gPhase == Phase::Idle && !gOutside && controlReported(speedKmh, incline) && speedKmh > 0) {
     if (speedKmh < 1.0f) speedKmh = 1.0f;  // just starting: not a speed to keep
+    if (cfg.manualIncline) incline = (int)lroundf(cfg.manualInclinePct);
     return;
   }
   speedKmh = gOwn.speed(gTargetSpeed);
-  incline = gOwn.incline(gTargetIncline);
+  incline = cfg.manualIncline ? (int)lroundf(cfg.manualInclinePct) : gOwn.incline(gTargetIncline);
 }
 
 bool controlReported(float& speedKmh, int& incline) {
@@ -658,13 +660,13 @@ bool controlReported(float& speedKmh, int& incline) {
   uint32_t age;
   if (treadmillLastStatus(s, age) && age < 3000 && s.hasMetrics) {
     speedKmh = s.speedKmh();
-    incline = s.incline;
+    incline = cfg.manualIncline ? (int)lroundf(cfg.manualInclinePct) : s.incline;
     return true;
   }
   ftms::TreadmillData t;
   if (treadmillLastFtms(t, age) && age < 3000 && t.hasSpeed) {
     speedKmh = t.speedKmh;
-    incline = t.hasIncline ? (int)(t.inclinePct + 0.5f) : 0;
+    incline = cfg.manualIncline ? (int)lroundf(cfg.manualInclinePct) : (t.hasIncline ? (int)(t.inclinePct + 0.5f) : 0);
     return true;
   }
   return false;

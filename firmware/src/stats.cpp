@@ -37,6 +37,7 @@ uint32_t gPrevDist = 0, gPrevTime = 0, gPrevKcal = 0, gPrevSteps = 0;
 Workout gCur;
 uint32_t gCurStart = 0;  // epoch, 0 = clock not set
 float gLastKmh = 0;      // speed in the last data from the treadmill
+float gCurElevM = 0;     // cumulative positive climb of the current workout (m)
 
 struct __attribute__((packed)) Record {
   uint32_t start;  // epoch (0 = unknown)
@@ -262,6 +263,7 @@ void finishWorkout(const char* why) {
   free(gSamples);
   gSamples = nullptr;
   gNSamples = 0;
+  gCurElevM = 0;
   save();
 }
 
@@ -365,6 +367,9 @@ void statsLoop() {
   uint32_t kcal = haveT && t.hasEnergy ? t.kcalTotal : (haveS ? s.kcal : 0);
   uint32_t steps = haveS ? s.steps : 0;
   float speed = haveT && t.hasSpeed ? t.speedKmh : (haveS ? s.speedKmh() : 0);
+  float incPct = cfg.manualIncline ? cfg.manualInclinePct
+                 : haveT && t.hasIncline ? t.inclinePct
+                 : haveS && s.hasMetrics ? (float)s.incline : 0.0f;
   gLastKmh = speed;
   // Counted here when the treadmill does not send it (FTMS leaves both to the maker): time and distance of the belt.
   static float ownS = 0, ownM = 0;
@@ -388,8 +393,10 @@ void statsLoop() {
       const bool count = !treadmillSimulated();
       if (count) gTot.workouts++;
       gPrevDist = dist; gPrevTime = time; gPrevKcal = kcal; gPrevSteps = steps;  // start counting from here
+      gCurElevM = 0;
       if (time <= 15) {  // we saw it start: count the first seconds too
         gCur.distanceM = dist; gCur.timeS = time; gCur.kcal = kcal; gCur.steps = steps;
+        if (incPct > 0) gCurElevM = dist * (incPct / 100.0f);
         if (count) gTot.distanceM += dist, gTot.timeS += time, gTot.kcal += kcal, gTot.steps += steps;
       }  // else: joined a running workout (e.g. after a bridge restart, already counted up to the last save)
       gHavePrev = true;
@@ -431,13 +438,14 @@ void statsLoop() {
   if (dD | dT | dK | dS) {
     if (!treadmillSimulated()) gTot.distanceM += dD, gTot.timeS += dT, gTot.kcal += dK, gTot.steps += dS;
     gCur.distanceM += dD; gCur.timeS += dT; gCur.kcal += dK; gCur.steps += dS;
+    if (dD && incPct > 0) gCurElevM += dD * (incPct / 100.0f);
     gDirty = true;
   }
   if (speed > gCur.maxKmh) gCur.maxKmh = speed;
   if (gCur.timeS >= gNextSampleT) {
     uint8_t hr = 0;
     if (!hrBpm(hr)) hr = haveT && t.hasHeartRate ? t.heartRate : (haveS && s.hasMetrics ? s.heartRate : 0);
-    int inc = haveT && t.hasIncline ? (int)lroundf(t.inclinePct) : (haveS ? s.incline : 0);
+    int inc = (int)lroundf(incPct);
     addSample(gCur.timeS, gCur.distanceM, speed, hr, inc);
   }
   if (gDirty && now - gLastSave > 60000) save();  // at most once a minute during a workout (flash wear)
@@ -446,11 +454,13 @@ void statsLoop() {
 const Totals& statsTotals() { return gTot; }
 const Workout& statsLastWorkout() { return gLast; }
 const Workout* statsCurrentWorkout() { return gActive ? &gCur : nullptr; }
+float statsCurrentElevationM() { return gActive ? gCurElevM : 0.0f; }
 bool statsWorkoutActive() { return gActive; }
 
 void statsReset() {
   gTot = Totals{};
   gLast = Workout{};
+  gCurElevM = 0;
   gHistCount = 0;
   save();
   saveHistory();
@@ -476,9 +486,12 @@ void statsSet(double distanceKm, double kcal, double hours) {
 void statsJson(String& j) {
   put(j, "{\"total_km\":%,\"total_kcal\":%,\"total_time_s\":%,\"total_steps\":%,\"workouts\":%,\"active\":%",
       {{gTot.distanceM / 1000.0, 3}, {gTot.kcal, 0}, gTot.timeS, gTot.steps, gTot.workouts, gActive});
-  if (gActive)
-    put(j, ",\"current\":{\"km\":%,\"time_s\":%,\"kcal\":%,\"steps\":%,\"max_kmh\":%}",
+  if (gActive) {
+    put(j, ",\"current\":{\"km\":%,\"time_s\":%,\"kcal\":%,\"steps\":%,\"max_kmh\":%",
         {{gCur.distanceM / 1000.0, 3}, gCur.timeS, gCur.kcal, gCur.steps, {gCur.maxKmh, 1}});
+    if (gCurElevM >= 0.1f) put(j, ",\"elev_m\":%", {{gCurElevM, 1}});
+    put(j, "}");
+  }
   if (gLast.valid) {
     put(j, ",\"last\":{\"km\":%,\"time_s\":%,\"kcal\":%,\"steps\":%,\"avg_kmh\":%,\"max_kmh\":%",
         {{gLast.distanceM / 1000.0, 3}, gLast.timeS, gLast.kcal, gLast.steps, {gLast.avgKmh, 1}, {gLast.maxKmh, 1}});
@@ -571,18 +584,38 @@ class TrackExport {
     uint32_t hrSum = 0, hrN = 0;
     // Distance per point: from the belt speed, scaled so the total matches the treadmill's counter. The counter itself
     // moves in 10 m steps on many treadmills, which Strava turns into a wobbling pace (30 m, 30 m, 40 m per 10 s).
-    double integ = 0;
-    uint32_t counter = 0;
+    double integ = 0, integAsc = 0, cntAsc = 0;
+    uint32_t counter = 0, prevCnt = 0;
+    int8_t lastInc = 0;
+    bool anyClimb = false, first = true;
     Sample sm;
     for (; rd_.next(sm); n++) {
       if (sm.hr) hrSum += sm.hr, hrN++, lap.maxHr = max<uint8_t>(lap.maxHr, sm.hr);
-      integ += run(sm);
+      double d = run(sm);
+      integ += d;
+      if (sm.incline > 0) {
+        anyClimb = true;
+        if (!first) {
+          integAsc += d * (sm.incline / 100.0);
+          if (sm.distM > prevCnt) cntAsc += (sm.distM - prevCnt) * (sm.incline / 100.0);
+        }
+      }
+      first = false;
+      prevCnt = sm.distM;
+      lastInc = sm.incline;
       counter = sm.distM;
     }
     started_ = false;
     // the counter after the last sample is in h.distM; distance up to the last sample from the counter itself
     scale_ = integ > 50 ? counter / integ : 0;
     if (scale_ <= 0.7 || scale_ >= 1.4) scale_ = 0;  // odd data: the counter as it is
+    double tailAsc = (lastInc > 0 && h.distM > counter) ? (h.distM - counter) * (lastInc / 100.0) : 0;
+    double asc = (scale_ > 0 ? integAsc * scale_ : cntAsc) + tailAsc;
+    lap.ascentM = asc >= 0.5 ? (uint16_t)min<double>(65535.0, asc + 0.5) : 0;
+    hasAlt_ = anyClimb;
+    alt_ = 0;
+    prevDist_ = 0;
+    altStarted_ = false;
     if (hrN) lap.avgHr = (uint8_t)((hrSum + hrN / 2) / hrN);
     lap.start = h.start;
     lap.timeS = h.timeS;
@@ -596,8 +629,14 @@ class TrackExport {
     Sample sm;
     if (!rd_.next(sm)) return false;
     dist_ += run(sm);
+    double curDist = scale_ > 0 ? dist_ * scale_ : (double)sm.distM;
+    if (altStarted_ && sm.incline > 0 && curDist > prevDist_) alt_ += (curDist - prevDist_) * (sm.incline / 100.0);
+    altStarted_ = true;
+    prevDist_ = curDist;
     p.t = sm.t;
-    p.distM = scale_ > 0 ? dist_ * scale_ : sm.distM;
+    p.distM = curDist;
+    p.altM = alt_;
+    p.hasAlt = hasAlt_;
     p.speed100 = sm.speed100;
     p.hr = sm.hr;
     incline = sm.incline;
@@ -614,9 +653,9 @@ class TrackExport {
     return d;
   }
   TrackReader rd_;
-  double scale_ = 0, dist_ = 0;
+  double scale_ = 0, dist_ = 0, alt_ = 0, prevDist_ = 0;
   uint16_t prevT_ = 0, prevSp_ = 0;
-  bool started_ = false;
+  bool started_ = false, altStarted_ = false, hasAlt_ = false;
 };
 
 int32_t tzOffset(uint32_t at) {
@@ -696,6 +735,7 @@ bool statsWorkoutLap(uint32_t start, bridge::TcxLap& lap) {
     if (!found) lap = t.lap;
     lap.avgHr = t.lap.avgHr;
     lap.maxHr = t.lap.maxHr;
+    lap.ascentM = t.lap.ascentM;
     found = true;
   }
   return found;

@@ -12,6 +12,7 @@ void relayZwiftJson(String& j);  // Zwift hills (beta): last gradient and the in
 
 void relaySetup();  // after NimBLEDevice::init()
 void relayLoop();   // forwards queued app writes to the treadmill
+void relaySettingsChanged();  // refresh FTMS features/ranges after settings change
 
 // ---- called by treadmill.cpp ----
 void relaySetTreadmillAdvertisement(const uint8_t* payload, size_t len);  // raw ADV (+scan response) as scanned

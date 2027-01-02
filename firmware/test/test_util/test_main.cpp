@@ -676,6 +676,70 @@ void test_advert_of_other_treadmills() {
   }
 }
 
+void test_tcx_altitude_and_fit_ascent() {
+  TcxLap lap;
+  lap.start = 1797184558;
+  lap.timeS = 600;
+  lap.distM = 1500;
+  lap.maxSpeed100 = 1000;
+  lap.kcal = 90;
+  lap.steps = 1800;
+  lap.ascentM = 90;
+  lap.avgHr = 130;
+  lap.maxHr = 150;
+
+  TcxPoint p;
+  p.t = 300;
+  p.distM = 750;
+  p.altM = 45.2;
+  p.hasAlt = true;
+  p.speed100 = 900;
+  char buf[kTcxPointMax];
+  std::string s(buf, tcxPoint(lap, p, buf));
+  const char* tPos = strstr(s.c_str(), "</Time>");
+  const char* aPos = strstr(s.c_str(), "<AltitudeMeters>45.2</AltitudeMeters>");
+  const char* dPos = strstr(s.c_str(), "<DistanceMeters>");
+  TEST_ASSERT_NOT_NULL(tPos);
+  TEST_ASSERT_NOT_NULL(aPos);
+  TEST_ASSERT_NOT_NULL(dPos);
+  TEST_ASSERT_TRUE(tPos < aPos && aPos < dPos);  // strict TCX v2 XSD ordering
+
+  p.hasAlt = false;
+  s.assign(buf, tcxPoint(lap, p, buf));
+  TEST_ASSERT_NULL(strstr(s.c_str(), "AltitudeMeters"));
+
+  std::vector<uint8_t> b;
+  FitWriter w([&](const uint8_t* ptr, size_t n) { b.insert(b.end(), ptr, ptr + n); }, lap, false, 3, 3600);
+  for (uint32_t i = 0; i < 3; i++) {
+    TcxPoint q;
+    q.t = i * 300;
+    q.distM = i * 750.0;
+    q.altM = i * 45.0;
+    q.hasAlt = true;
+    q.speed100 = 900;
+    w.point(q, 6);
+  }
+  w.finish();
+  TEST_ASSERT_EQUAL_UINT32(FitWriter::fileSize(3), b.size());
+  std::vector<FitMsg> m;
+  TEST_ASSERT_TRUE(fitDecode(b, m));
+  // RECORD (index 2,3,4): altitude field 2 = (m + 500) * 5
+  TEST_ASSERT_EQUAL_UINT32(2500, fitField(m[2], 2));  // 0 m
+  TEST_ASSERT_EQUAL_UINT32(2725, fitField(m[3], 2));  // 45 m
+  TEST_ASSERT_EQUAL_UINT32(2950, fitField(m[4], 2));  // 90 m
+  // LAP (index 6): total_ascent field 21
+  TEST_ASSERT_EQUAL(19, m[6].global);
+  TEST_ASSERT_EQUAL_UINT32(90, fitField(m[6], 21));
+  // SESSION (index 7): total_ascent field 22
+  TEST_ASSERT_EQUAL(18, m[7].global);
+  TEST_ASSERT_EQUAL_UINT32(90, fitField(m[7], 22));
+
+  // workoutText / workoutJson include elevation when ascentM > 0
+  TEST_ASSERT_NOT_NULL(strstr(workoutText(lap, false).c_str(), "\xE2\x86\x91 90 m"));
+  TEST_ASSERT_NOT_NULL(strstr(workoutJson(lap, false, "2026-12-13T18:55:58+01:00", "Bridge", "http://192.0.2.5").c_str(),
+                              "\"elevation_m\":90"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_json_value);
@@ -690,6 +754,7 @@ int main(int, char**) {
   RUN_TEST(test_iso_utc);
   RUN_TEST(test_tcx);
   RUN_TEST(test_fit);
+  RUN_TEST(test_tcx_altitude_and_fit_ascent);
   RUN_TEST(test_workout_text);
   RUN_TEST(test_rsc_measurement);
   RUN_TEST(test_cadence);
